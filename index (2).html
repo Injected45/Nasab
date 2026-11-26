@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نسب برعاص — تطبيق الأنساب والذاكرة العائلية</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    :root {
+      --emerald-950: #052319;
+      --emerald-900: #083828;
+      --emerald-800: #0c4d37;
+      --emerald-700: #116649;
+      --emerald-100: #e6f4ee;
+      --gold-600: #b88a28;
+      --gold-500: #d4a63a;
+      --gold-400: #e7be5b;
+      --gold-100: #fbf4e2;
+      --sand-50: #f8f7f3;
+      --sand-100: #f1efe9;
+      --ink-900: #12201a;
+      --ink-700: #394d44;
+      --ink-500: #687b72;
+      --border-soft: #e2dfd5;
+      --danger: #b42318;
+      --danger-bg: #fef3f2;
+      --success: #067647;
+      --success-bg: #ecfdf3;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Cairo', sans-serif;
+      background: radial-gradient(circle at top, #123b2c 0%, #061b14 55%, #04120d 100%);
+      color: var(--ink-900);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 18px;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 440px;
+      height: 860px;
+      max-height: 94vh;
+      background: var(--sand-50);
+      border-radius: 34px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(212, 166, 58, 0.35);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .top-header {
+      background: linear-gradient(135deg, var(--emerald-950) 0%, var(--emerald-800) 100%);
+      color: #fff;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 2px solid var(--gold-500);
+    }
+
+    .brand-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-title {
+      font-family: 'Amiri', serif;
+      font-size: 1.35rem;
+      color: var(--gold-400);
+      line-height: 1.1;
+    }
+
+    .brand-sub {
+      font-size: 0.7rem;
+      color: #d6ebe2;
+    }
+
+    .role-pill {
+      background: rgba(212, 166, 58, 0.16);
+      border: 1px solid rgba(231, 190, 91, 0.5);
+      color: var(--gold-400);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px 22px;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid var(--border-soft);
+      border-radius: 18px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 4px 14px rgba(8, 56, 40, 0.04);
+    }
+
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: var(--emerald-900);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+
+    .badge-gold { background: var(--gold-100); color: var(--gold-600); border: 1px solid #ecd496; }
+    .badge-green { background: var(--emerald-100); color: var(--emerald-800); }
+    .badge-danger { background: var(--danger-bg); color: var(--danger); }
+
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-family: 'Cairo', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--emerald-800); color: #fff; }
+    .btn-gold { background: var(--gold-500); color: var(--emerald-950); }
+    .btn-outline { background: transparent; border: 1px solid var(--border-soft); color: var(--ink-700); }
+    .btn-danger { background: var(--danger); color: #fff; }
+
+    .input, .select, .textarea {
+      width: 100%;
+      border: 1px solid var(--border-soft);
+      border-radius: 11px;
+      padding: 8px 10px;
+      font-family: 'Cairo', sans-serif;
+      font-size: 0.8rem;
+      background: var(--sand-50);
+      color: var(--ink-900);
+      margin-bottom: 8px;
+    }
+
+    .lineage-node {
+      border-right: 3px solid var(--gold-500);
+      background: var(--sand-50);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .lineage-node:hover { background: var(--gold-100); }
+    .lineage-node.selected { background: var(--emerald-100); border-right-color: var(--emerald-800); }
+
+    .batn-box {
+      border: 1px dashed var(--gold-600);
+      background: #fffdf8;
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .chip {
+      background: var(--emerald-100);
+      color: var(--emerald-900);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .bottom-nav {
+      background: #fff;
+      border-top: 1px solid var(--border-soft);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 6px 4px 8px;
+    }
+
+    .nav-item {
+      background: none;
+      border: none;
+      font-family: 'Cairo', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-size: 0.66rem;
+      font-weight: 700;
+      color: var(--ink-500);
+      cursor: pointer;
+      padding: 4px 2px;
+      border-radius: 10px;
+    }
+
+    .nav-item.active {
+      color: var(--emerald-800);
+      background: var(--emerald-100);
+    }
+
+    .toast {
+      position: fixed;
+      top: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--emerald-950);
+      color: var(--gold-400);
+      border: 1px solid var(--gold-500);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      z-index: 999;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+    }
+
+    .map-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .map-pin {
+      background: var(--sand-50);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 10px;
+    }
+
+    .small-muted { font-size: 0.74rem; color: var(--ink-500); }
+    .flex-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .mt-2 { margin-top: 8px; }
+    .mb-2 { margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo } = React;
+
+    // الشعار الرسمي لتطبيق نسب برعاص (SVG مدمج)
+    function NasabBaraasLogo({ size = 46 }) {
+      return (
+        <svg width={size} height={size} viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-label="شعار نسب برعاص">
+          <defs>
+            <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#083828" />
+              <stop offset="100%" stopColor="#041c14" />
+            </linearGradient>
+            <linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#f0cb69" />
+              <stop offset="100%" stopColor="#b88824" />
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="112" height="112" rx="28" fill="url(#bgGrad)" stroke="url(#goldGrad)" strokeWidth="3" />
+          <polygon points="60,18 90,34 90,74 60,102 30,74 30,34" fill="rgba(212,166,58,0.08)" stroke="url(#goldGrad)" strokeWidth="2.2" />
+          <path d="M60 88 L60 44" stroke="url(#goldGrad)" strokeWidth="4.2" strokeLinecap="round" />
+          <path d="M60 66 Q42 56 36 42" fill="none" stroke="url(#goldGrad)" strokeWidth="3" strokeLinecap="round" />
+          <path d="M60 66 Q78 56 84 42" fill="none" stroke="url(#goldGrad)" strokeWidth="3" strokeLinecap="round" />
+          <path d="M60 52 Q47 38 45 27" fill="none" stroke="#34d399" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M60 52 Q73 38 75 27" fill="none" stroke="#34d399" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="60" cy="24" r="4.5" fill="url(#goldGrad)" />
+          <circle cx="36" cy="41" r="3.5" fill="#34d399" />
+          <circle cx="84" cy="41" r="3.5" fill="#34d399" />
+        </svg>
+      );
+    }
+
+    // بيانات أولية مترابطة للنسب والبطون والمواقع والمرويات والصلاحيات
+    const INITIAL_PERSONS = [
+      {
+        id: 1,
+        firstNameAr: 'آدم',
+        nicknameAr: 'أبو البشر عليه السلام',
+        gender: 'male',
+        isAlive: false,
+        fatherId: null,
+        motherId: null,
+        marriageId: null,
+        birthYearApprox: null,
+        deathYearApprox: null,
+        birthPlace: 'الجنة ثم الأرض',
+        currentPlace: 'الأصل التاريخي',
+        burialPlace: 'مروي تاريخياً',
+        verificationLevel: 'historical_source',
+        verificationSource: 'النصوص الشرعية والتاريخية',
+        isLockedAncestor: true,
+        bioAr: 'الجذر الأعلى لسلسلة النسب البشري كما تم اعتماده في هيكلة التطبيق.',
+        phoneNumber: null,
+        audioTitle: 'مقدمة في حفظ عمود النسب',
+        audioDuration: '01:15'
+      },
+      {
+        id: 2,
+        firstNameAr: 'عدنان',
+        nicknameAr: 'جد العرب العدنانية',
+        gender: 'male',
+        isAlive: false,
+        fatherId: 1,
+        motherId: null,
+        marriageId: null,
+        birthYearApprox: -120,
+        deathYearApprox: -50,
+        birthPlace: 'الحجاز',
+        currentPlace: 'مكة المكرمة',
+        burialPlace: 'الحجاز',
+        verificationLevel: 'historical_source',
+        verificationSource: 'كتب الأنساب العربية',
+        isLockedAncestor: true,
+        bioAr: 'حلقة وصل تاريخية مرجعية في كتب الأنساب.',
+        phoneNumber: null,
+        audioTitle: 'تسلسل الأصول الكبرى',
+        audioDuration: '01:40'
+      },
+      {
+        id: 3,
+        firstNameAr: 'برعاص',
+        nicknameAr: 'الجد الجامع للفرع',
+        gender: 'male',
+        isAlive: false,
+        fatherId: 2,
+        motherId: null,
+        marriageId: null,
+        birthYearApprox: 1450,
+        deathYearApprox: 1520,
+        birthPlace: 'الجبل الأخضر',
+        currentPlace: 'البيضاء وضواحيها',
+        burialPlace: 'الجبل الأخضر',
+        verificationLevel: 'oral_tradition',
+        verificationSource: 'الموروث العائلي والروايات المتواترة',
+        isLockedAncestor: true,
+        bioAr: 'الأصل المحوري الذي تتفرع منه البطون والفروع في التطبيق.',
+        phoneNumber: null,
+        audioTitle: 'مروية الجدود حول موطن برعاص',
+        audioDuration: '02:10'
+      },
+      {
+        id: 4,
+        firstNameAr: 'سالم',
+        nicknameAr: 'أبو سالم',
+        gender: 'male',
+        isAlive: false,
+        fatherId: 3,
+        motherId: null,
+        marriageId: 101,
+        birthYearApprox: 1865,
+        deathYearApprox: 1938,
+        birthPlace: 'البيضاء',
+        currentPlace: 'البيضاء',
+        burialPlace: 'مقبرة البيضاء القديمة',
+        verificationLevel: 'documented',
+        verificationSource: 'وثائق عائلية محفوظة',
+        isLockedAncestor: true,
+        bioAr: 'مؤسس البطن الأول؛ عُرف بالحكمة وحفظ صلة الرحم.',
+        phoneNumber: null,
+        audioTitle: 'كلمة الذاكرة عن الجد سالم',
+        audioDuration: '01:55'
+      },
+      {
+        id: 5,
+        firstNameAr: 'مختار',
+        nicknameAr: 'شيخ الفرع',
+        gender: 'male',
+        isAlive: false,
+        fatherId: 3,
+        motherId: null,
+        marriageId: 102,
+        birthYearApprox: 1872,
+        deathYearApprox: 1945,
+        birthPlace: 'شحات',
+        currentPlace: 'بنغازي',
+        burialPlace: 'بنغازي',
+        verificationLevel: 'documented',
+        verificationSource: 'سجلات عائلية ومرويات موثقة',
+        isLockedAncestor: true,
+        bioAr: 'مؤسس البطن الثاني؛ انتقل جزء من ذريته إلى بنغازي وطرابلس.',
+        phoneNumber: null,
+        audioTitle: 'رحلة الانتقال إلى بنغازي',
+        audioDuration: '02:05'
+      },
+      {
+        id: 6,
+        firstNameAr: 'عبدالله',
+        nicknameAr: 'أبو المهدي',
+        gender: 'male',
+        isAlive: true,
+        fatherId: 4,
+        motherId: null,
+        marriageId: 101,
+        birthYearApprox: 1958,
+        deathYearApprox: null,
+        birthPlace: 'البيضاء',
+        currentPlace: 'البيضاء',
+        burialPlace: null,
+        verificationLevel: 'documented',
+        verificationSource: 'معرفة مباشرة ووثائق رسمية',
+        isLockedAncestor: false,
+        bioAr: 'من أبناء البطن الأول، مهتم بحفظ تاريخ العائلة.',
+        phoneNumber: '+218-91-0000001',
+        audioTitle: 'وصية للأبناء والأحفاد',
+        audioDuration: '01:30'
+      },
+      {
+        id: 7,
+        firstNameAr: 'المهدي',
+        nicknameAr: 'المشرف العام',
+        gender: 'male',
+        isAlive: true,
+        fatherId: 6,
+        motherId: null,
+        marriageId: 103,
+        birthYearApprox: 1988,
+        deathYearApprox: null,
+        birthPlace: 'البيضاء',
+        currentPlace: 'البيضاء',
+        burialPlace: null,
+        verificationLevel: 'documented',
+        verificationSource: 'سجل مباشر',
+        isLockedAncestor: false,
+        bioAr: 'متابع لتطوير وتنظيم شجرة نسب برعاص.',
+        phoneNumber: '+218-92-0000002',
+        audioTitle: 'رؤية حفظ الشجرة للأجيال القادمة',
+        audioDuration: '01:12'
+      },
+      {
+        id: 8,
+        firstNameAr: 'إبراهيم',
+        nicknameAr: 'أبو خالد',
+        gender: 'male',
+        isAlive: true,
+        fatherId: 5,
+        motherId: null,
+        marriageId: 102,
+        birthYearApprox: 1962,
+        deathYearApprox: null,
+        birthPlace: 'بنغازي',
+        currentPlace: 'طرابلس',
+        burialPlace: null,
+        verificationLevel: 'documented',
+        verificationSource: 'معرفة مباشرة',
+        isLockedAncestor: false,
+        bioAr: 'من فرع البطن الثاني المقيمين في طرابلس.',
+        phoneNumber: '+218-94-0000003',
+        audioTitle: 'ذكريات الجمعات العائلية',
+        audioDuration: '01:48'
+      },
+      {
+        id: 9,
+        firstNameAr: 'خالد',
+        nicknameAr: 'بن إبراهيم',
+        gender: 'male',
+        isAlive: true,
+        fatherId: 8,
+        motherId: null,
+        marriageId: 104,
+        birthYearApprox: 1992,
+        deathYearApprox: null,
+        birthPlace: 'طرابلس',
+        currentPlace: 'طرابلس',
+        burialPlace: null,
+        verificationLevel: 'documented',
+        verificationSource: 'سجل مباشر',
+        isLockedAncestor: false,
+        bioAr: 'عضو نشط في توثيق فرع طرابلس.',
+        phoneNumber: '+218-91-0000004',
+        audioTitle: null,
+        audioDuration: null
+      },
+      {
+        id: 10,
+        firstNameAr: 'سالم (مكرر للفحص)',
+        nicknameAr: 'نسخة قيد الدمج',
+        gender: 'male',
+        isAlive: false,
+        fatherId: 3,
+        motherId: null,
+        marriageId: 101,
+        birthYearApprox: 1865,
+        deathYearApprox: 1938,
+        birthPlace: 'البيضاء',
+        currentPlace: 'البيضاء',
+        burialPlace: 'البيضاء',
+        verificationLevel: 'oral_tradition',
+        verificationSource: 'إدخال مكرر تجريبي',
+        isLockedAncestor: false,
+        bioAr: 'سجل تجريبي لإظهار أداة دمج التكرارات دون فقدان البيانات.',
+        phoneNumber: null,
+        audioTitle: null,
+        audioDuration: null
+      }
+    ];
+
+    const INITIAL_MARRIAGES = [
+      { id: 101, husbandId: 3, wifeName: 'البطن الأول — أم سالم', originType: 'داخل العائلة/القبيلة', order: 1 },
+      { id: 102, husbandId: 3, wifeName: 'البطن الثاني — أم مختار', originType: 'من خارج العائلة/القبيلة', order: 2 },
+      { id: 103, husbandId: 6, wifeName: 'أسرة الكريمة (مصاهرة)', originType: 'من خارج العائلة/القبيلة', order: 1 },
+      { id: 104, husbandId: 8, wifeName: 'أسرة طرابلس (مصاهرة)', originType: 'من خارج العائلة/القبيلة', order: 1 }
+    ];
+
+    const INITIAL_EVENTS = [
+      { id: 1, type: 'new_birth', title: 'رزق الله الأسرة بمولود جديد', details: 'تمت إضافة المولود وربطه بفرعه بعد الاعتماد المركزي.', date: 'اليوم' },
+      { id: 2, type: 'gathering', title: 'لقاء صلة الرحم السنوي', details: 'دعوة لأبناء الفروع للتعارف وتحديث المرويات التاريخية.', date: 'هذا الشهر' },
+      { id: 3, type: 'death_notice', title: 'إنا لله وإنا إليه راجعون', details: 'نعي فقيد العائلة والدعاء له بالرحمة والمغفرة.', date: 'إعلان اجتماعي' }
+    ];
+
+    const ROLES_CONFIG = {
+      super_admin: {
+        label: 'الإدارة العليا',
+        canDirectEdit: true,
+        canEditLocked: true,
+        canApprove: true,
+        canMerge: true,
+        canViewSensitive: true,
+        scopeLabel: 'كامل الشجرة'
+      },
+      branch_supervisor: {
+        label: 'مشرف فرع محدد',
+        canDirectEdit: true,
+        canEditLocked: false,
+        canApprove: false,
+        canMerge: false,
+        canViewSensitive: true,
+        scopeLabel: 'فرع سالم فقط (ID: 4)'
+      },
+      member: {
+        label: 'عضو عائلة',
+        canDirectEdit: false,
+        canEditLocked: false,
+        canApprove: false,
+        canMerge: false,
+        canViewSensitive: false,
+        scopeLabel: 'عرض واقتراح للمراجعة'
+      }
+    };
+
+    const VERIFICATION_LABELS = {
+      documented: 'موثق',
+      oral_tradition: 'متواتر',
+      historical_source: 'مصدر تاريخي'
+    };
+
+    function App() {
+      const [tab, setTab] = useState('tree');
+      const [persons, setPersons] = useState(INITIAL_PERSONS);
+      const [selectedId, setSelectedId] = useState(7);
+      const [searchQuery, setSearchQuery] = useState('');
+      const [roleKey, setRoleKey] = useState('super_admin');
+      const [hideSensitiveForMembers, setHideSensitiveForMembers] = useState(true);
+      const [pendingRequests, setPendingRequests] = useState([]);
+      const [events, setEvents] = useState(INITIAL_EVENTS);
+      const [toast, setToast] = useState('');
+
+      // حقول إضافة شخص جديد
+      const [newName, setNewName] = useState('');
+      const [newNickname, setNewNickname] = useState('');
+      const [newFatherId, setNewFatherId] = useState(6);
+      const [newMarriageId, setNewMarriageId] = useState(101);
+      const [newBirthYear, setNewBirthYear] = useState('2025');
+      const [newPlace, setNewPlace] = useState('البيضاء');
+      const [newVerification, setNewVerification] = useState('documented');
+
+      // حاسبة القرابة
+      const [personA, setPersonA] = useState(7);
+      const [personB, setPersonB] = useState(9);
+
+      // دمج السجلات المكررة
+      const [dupId, setDupId] = useState(10);
+      const [targetId, setTargetId] = useState(4);
+
+      const notify = (msg) => {
+        setToast(msg);
+        setTimeout(() => setToast(''), 2600);
+      };
+
+      const role = ROLES_CONFIG[roleKey];
+      const byId = useMemo(() => {
+        const map = new Map();
+        persons.forEach((p) => map.set(p.id, p));
+        return map;
+      }, [persons]);
+
+      // الصعود من شخص معين حتى الجذر الأعلى (آدم عليه السلام)
+      const ascendingChain = useMemo(() => {
+        const chain = [];
+        let curr = byId.get(selectedId);
+        const visited = new Set();
+        while (curr && !visited.has(curr.id)) {
+          visited.add(curr.id);
+          chain.push(curr);
+          curr = curr.fatherId ? byId.get(curr.fatherId) : null;
+        }
+        return chain;
+      }, [byId, selectedId]);
+
+      const selectedPerson = byId.get(selectedId) || persons[0];
+
+      // تفريعات الشخص المحدد مقسمة حسب البطون (الزيجات)
+      const childrenByBatn = useMemo(() => {
+        const kids = persons.filter((p) => p.fatherId === selectedPerson.id);
+        const groups = new Map();
+        kids.forEach((k) => {
+          const key = k.marriageId || 0;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(k);
+        });
+        return Array.from(groups.entries()).map(([mId, list]) => {
+          const mInfo = INITIAL_MARRIAGES.find((m) => m.id === mId);
+          const sorted = [...list].sort((a, b) => (a.birthYearApprox || 9999) - (b.birthYearApprox || 9999));
+          return {
+            marriageId: mId,
+            title: mInfo ? `${mInfo.wifeName} (${mInfo.originType})` : 'ذرية غير مصنفة ببطن',
+            children: sorted
+          };
+        });
+      }, [persons, selectedPerson]);
+
+      // التحقق من وقوع شخص ضمن فرع سالم (ID: 4) لمحاكاة صلاحية مشرف الفرع
+      const isUnderSalimBranch = (person) => {
+        let curr = person;
+        while (curr) {
+          if (curr.id === 4) return true;
+          curr = curr.fatherId ? byId.get(curr.fatherId) : null;
+        }
+        return false;
+      };
+
+      const canModifyTarget = (target) => {
+        if (roleKey === 'super_admin') return { ok: true, direct: true };
+        if (target.isLockedAncestor && !role.canEditLocked) {
+          return { ok: false, reason: 'الأصل التاريخي مقفل للإدارة العليا فقط.' };
+        }
+        if (roleKey === 'branch_supervisor') {
+          if (!isUnderSalimBranch(target)) {
+            return { ok: false, reason: 'خارج نطاق الفرع المخصص لك (فرع سالم فقط).' };
+          }
+          return { ok: true, direct: true };
+        }
+        return { ok: true, direct: false };
+      };
+
+      const handleAddPerson = (e) => {
+        e.preventDefault();
+        if (!newName.trim()) return notify('يرجى إدخال الاسم الأول.');
+        const fatherObj = byId.get(Number(newFatherId));
+        const check = canModifyTarget(fatherObj || selectedPerson);
+        if (!check.ok) return notify(check.reason);
+
+        const newRecord = {
+          id: Date.now(),
+          firstNameAr: newName.trim(),
+          nicknameAr: newNickname.trim() || null,
+          gender: 'male',
+          isAlive: true,
+          fatherId: Number(newFatherId),
+          motherId: null,
+          marriageId: Number(newMarriageId),
+          birthYearApprox: Number(newBirthYear) || null,
+          deathYearApprox: null,
+          birthPlace: newPlace.trim() || 'البيضاء',
+          currentPlace: newPlace.trim() || 'البيضاء',
+          burialPlace: null,
+          verificationLevel: newVerification,
+          verificationSource: 'إضافة عبر التطبيق',
+          isLockedAncestor: false,
+          bioAr: 'تمت إضافته ضمن سجل نسب برعاص.',
+          phoneNumber: '+218-91-5550000',
+          audioTitle: null,
+          audioDuration: null
+        };
+
+        if (check.direct) {
+          setPersons((prev) => [...prev, newRecord]);
+          setSelectedId(newRecord.id);
+          setNewName('');
+          setNewNickname('');
+          notify('تمت إضافة الفرد مباشرة واعتماده في الشجرة.');
+        } else {
+          setPendingRequests((prev) => [...prev, { id: Date.now(), record: newRecord, by: role.label }]);
+          setNewName('');
+          setNewNickname('');
+          notify('تم إرسال الطلب إلى قائمة الاعتماد المركزي.');
+        }
+      };
+
+      const approveRequest = (reqId) => {
+        const targetReq = pendingRequests.find((r) => r.id === reqId);
+        if (!targetReq) return;
+        setPersons((prev) => [...prev, targetReq.record]);
+        setPendingRequests((prev) => prev.filter((r) => r.id !== reqId));
+        notify('تم اعتماد الطلب وإضافته للشجرة.');
+      };
+
+      const mergeDuplicates = () => {
+        if (!role.canMerge) return notify('دمج التكرارات متاح للإدارة العليا فقط.');
+        if (Number(dupId) === Number(targetId)) return notify('اختر سجلين مختلفين للدمج.');
+        const dId = Number(dupId);
+        const tId = Number(targetId);
+
+        setPersons((prev) =>
+          prev
+            .map((p) => (p.fatherId === dId ? { ...p, fatherId: tId } : p))
+            .filter((p) => p.id !== dId)
+        );
+        if (selectedId === dId) setSelectedId(tId);
+        notify('تم دمج السجل المكرر ونقل كافة التفرعات بنجاح.');
+      };
+
+      // حاسبة صلة القرابة (أقرب جد مشترك)
+      const kinshipResult = useMemo(() => {
+        const getAncestors = (id) => {
+          const list = [];
+          let curr = byId.get(id);
+          let step = 0;
+          while (curr) {
+            list.push({ person: curr, step });
+            curr = curr.fatherId ? byId.get(curr.fatherId) : null;
+            step += 1;
+          }
+          return list;
+        };
+        const aList = getAncestors(Number(personA));
+        const bList = getAncestors(Number(personB));
+        for (const aItem of aList) {
+          const match = bList.find((bItem) => bItem.person.id === aItem.person.id);
+          if (match) {
+            return {
+              common: match.person,
+              stepsA: aItem.step,
+              stepsB: match.step
+            };
+          }
+        }
+        return null;
+      }, [byId, personA, personB]);
+
+      // توزيع المواقع الجغرافية للخريطة
+      const locationsSummary = useMemo(() => {
+        const map = new Map();
+        persons.forEach((p) => {
+          const loc = p.currentPlace || 'غير محدد';
+          map.set(loc, (map.get(loc) || 0) + 1);
+        });
+        return Array.from(map.entries()).map(([place, count]) => ({ place, count }));
+      }, [persons]);
+
+      const searchResults = useMemo(() => {
+        const q = searchQuery.trim();
+        if (!q) return [];
+        return persons.filter(
+          (p) =>
+            p.firstNameAr.includes(q) ||
+            (p.nicknameAr && p.nicknameAr.includes(q)) ||
+            (p.currentPlace && p.currentPlace.includes(q))
+        );
+      }, [persons, searchQuery]);
+
+      const showSensitive = role.canViewSensitive || !hideSensitiveForMembers;
+
+      const exportData = (format) => {
+        const payload = {
+          app: 'نسب برعاص',
+          exportedAt: new Date().toISOString(),
+          format,
+          totalPersons: persons.length,
+          data: persons.map((p) => ({
+            id: p.id,
+            name: p.firstNameAr,
+            nickname: p.nicknameAr,
+            fatherId: p.fatherId,
+            birthYear: p.birthYearApprox,
+            currentPlace: p.currentPlace,
+            verification: p.verificationLevel,
+            phone: showSensitive ? p.phoneNumber : 'محجوب للخصوصية'
+          }))
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `nasab-baraas-${format.toLowerCase()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        notify(`تم تصدير نسخة (${format}) بنجاح.`);
+      };
+
+      return (
+        <div className="app-shell">
+          {toast && <div className="toast">{toast}</div>}
+
+          <header className="top-header">
+            <div className="brand-box">
+              <NasabBaraasLogo size={44} />
+              <div>
+                <div className="brand-title">نسب برعاص</div>
+                <div className="brand-sub">الأنساب • البطون • الذاكرة العائلية</div>
+              </div>
+            </div>
+            <div className="role-pill">{role.label}</div>
+          </header>
+
+          <main className="scroll-area">
+            {tab === 'tree' && (
+              <>
+                <div className="card">
+                  <div className="card-title">
+                    <span>بحث سريع في النسب والفروع</span>
+                    <span className="badge badge-gold">{persons.length} فرد</span>
+                  </div>
+                  <input
+                    className="input"
+                    placeholder="ابحث بالاسم أو اللقب أو المدينة..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                  {searchResults.length > 0 && (
+                    <div className="chip-row">
+                      {searchResults.map((r) => (
+                        <button
+                          key={r.id}
+                          className="chip"
+                          onClick={() => {
+                            setSelectedId(r.id);
+                            setSearchQuery('');
+                          }}
+                        >
+                          {r.firstNameAr} {r.nicknameAr ? `(${r.nicknameAr})` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="card">
+                  <div className="card-title">
+                    <span>عمود النسب الصاعد (حتى الجذر الأعلى)</span>
+                    <span className="badge badge-green">{ascendingChain.length} حلقات</span>
+                  </div>
+                  {ascendingChain.map((node, idx) => (
+                    <div
+                      key={node.id}
+                      className={`lineage-node ${node.id === selectedId ? 'selected' : ''}`}
+                      onClick={() => setSelectedId(node.id)}
+                    >
+                      <div className="flex-between">
+                        <div>
+                          <strong>{node.firstNameAr}</strong>{' '}
+                          {node.nicknameAr && <span className="small-muted">— {node.nicknameAr}</span>}
+                        </div>
+                        <span className="badge badge-gold">
+                          {idx === 0 ? 'المحدد' : `الجد ${idx}`}
+                        </span>
+                      </div>
+                      <div className="small-muted mt-2">
+                        التوثيق: {VERIFICATION_LABELS[node.verificationLevel]} • الموطن: {node.currentPlace || '—'}
+                        {node.isLockedAncestor ? ' • مقفل للإدارة العليا' : ''}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="card">
+                  <div className="card-title">
+                    <span>بطاقة: {selectedPerson.firstNameAr}</span>
+                    <span className="badge badge-gold">
+                      {selectedPerson.isAlive ? 'على قيد الحياة' : 'رحمه الله'}
+                    </span>
+                  </div>
+                  <p className="small-muted mb-2">{selectedPerson.bioAr}</p>
+                  <div className="small-muted">
+                    <div>الميلاد: {selectedPerson.birthYearApprox || 'غير محدد'} ({selectedPerson.birthPlace || '—'})</div>
+                    <div>الإقامة: {showSensitive ? (selectedPerson.currentPlace || '—') : 'محجوب للخصوصية'}</div>
+                    <div>الهاتف: {showSensitive ? (selectedPerson.phoneNumber || '—') : 'محجوب حسب الصلاحية'}</div>
+                  </div>
+                  {selectedPerson.audioTitle && (
+                    <div className="batn-box mt-2">
+                      <div className="flex-between">
+                        <strong>مروية صوتية: {selectedPerson.audioTitle}</strong>
+                        <span className="badge badge-green">{selectedPerson.audioDuration}</span>
+                      </div>
+                      <button
+                        className="btn btn-gold mt-2"
+                        onClick={() => notify(`تشغيل المروية الصوتية: ${selectedPerson.audioTitle}`)}
+                      >
+                        ▶ استماع للمروية
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="card">
+                  <div className="card-title">
+                    <span>تفريعات الذرية حسب البطون</span>
+                    <span className="badge badge-green">{childrenByBatn.length} بطون</span>
+                  </div>
+                  {childrenByBatn.length === 0 ? (
+                    <div className="small-muted">لا توجد ذرية مسجلة مباشرة تحت هذا الاسم في البيانات الحالية.</div>
+                  ) : (
+                    childrenByBatn.map((batn) => (
+                      <div key={batn.marriageId} className="batn-box">
+                        <div className="card-title" style={{ fontSize: '0.84rem', marginBottom: 6 }}>
+                          <span>{batn.title}</span>
+                          <span className="badge badge-gold">{batn.children.length} أبناء</span>
+                        </div>
+                        <div className="chip-row">
+                          {batn.children.map((c) => (
+                            <button key={c.id} className="chip" onClick={() => setSelectedId(c.id)}>
+                              {c.firstNameAr} ({c.birthYearApprox || 'سنة غير محددة'})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
+
+            {tab === 'tools' && (
+              <>
+                <div className="card">
+                  <div className="card-title">حاسبة صلة القرابة («كيف أرتبط بفلان؟»)</div>
+                  <label className="small-muted">الشخص الأول</label>
+                  <select className="select" value={personA} onChange={(e) => setPersonA(e.target.value)}>
+                    {persons.map((p) => (
+                      <option key={p.id} value={p.id}>{p.firstNameAr} ({p.nicknameAr || p.id})</option>
+                    ))}
+                  </select>
+                  <label className="small-muted">الشخص الثاني</label>
+                  <select className="select" value={personB} onChange={(e) => setPersonB(e.target.value)}>
+                    {persons.map((p) => (
+                      <option key={p.id} value={p.id}>{p.firstNameAr} ({p.nicknameAr || p.id})</option>
+                    ))}
+                  </select>
+                  {kinshipResult ? (
+                    <div className="batn-box">
+                      <div><strong>أقرب جد مشترك:</strong> {kinshipResult.common.firstNameAr}</div>
+                      <div className="small-muted">
+                        يبعد الأول عن الجد المشترك بـ ({kinshipResult.stepsA}) درجة، والثاني بـ ({kinshipResult.stepsB}) درجة.
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="small-muted">لا يوجد جد مشترك مباشر في المسار المسجل.</div>
+                  )}
+                </div>
+
+                <div className="card">
+                  <div className="card-title">خريطة انتشار الفروع والمواطن</div>
+                  <div className="map-grid">
+                    {locationsSummary.map((item) => (
+                      <div key={item.place} className="map-pin">
+                        <strong>{item.place}</strong>
+                        <div className="small-muted">{item.count} مسجلين</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-title">المناسبات الاجتماعية والإشعارات</div>
+                  {events.map((ev) => (
+                    <div key={ev.id} className="lineage-node" style={{ cursor: 'default' }}>
+                      <div className="flex-between">
+                        <strong>{ev.title}</strong>
+                        <span className="badge badge-gold">{ev.date}</span>
+                      </div>
+                      <div className="small-muted mt-2">{ev.details}</div>
+                    </div>
+                  ))}
+                  <button
+                    className="btn btn-primary mt-2"
+                    onClick={() =>
+                      setEvents((prev) => [
+                        { id: Date.now(), type: 'gathering', title: 'تنبيه صلة رحم جديد', details: 'تم إرسال إشعار لأعضاء العائلة.', date: 'الآن' },
+                        ...prev
+                      ])
+                    }
+                  >
+                    + نشر إشعار اجتماعي تجريبي
+                  </button>
+                </div>
+              </>
+            )}
+
+            {tab === 'add' && (
+              <>
+                <div className="card">
+                  <div className="card-title">
+                    <span>إضافة فرد جديد / اقتراح إضافة</span>
+                    <span className="badge badge-green">{role.scopeLabel}</span>
+                  </div>
+                  <form onSubmit={handleAddPerson}>
+                    <input
+                      className="input"
+                      placeholder="الاسم الأول الرسمي *"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="الكنية أو اللقب (اختياري)"
+                      value={newNickname}
+                      onChange={(e) => setNewNickname(e.target.value)}
+                    />
+                    <label className="small-muted">الأب في السلسلة</label>
+                    <select className="select" value={newFatherId} onChange={(e) => setNewFatherId(e.target.value)}>
+                      {persons.map((p) => (
+                        <option key={p.id} value={p.id}>{p.firstNameAr}</option>
+                      ))}
+                    </select>
+                    <label className="small-muted">البطن / الزواج</label>
+                    <select className="select" value={newMarriageId} onChange={(e) => setNewMarriageId(e.target.value)}>
+                      {INITIAL_MARRIAGES.map((m) => (
+                        <option key={m.id} value={m.id}>{m.wifeName}</option>
+                      ))}
+                    </select>
+                    <input
+                      className="input"
+                      placeholder="سنة الميلاد (مثال: 2025)"
+                      value={newBirthYear}
+                      onChange={(e) => setNewBirthYear(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      placeholder="مكان الإقامة / الميلاد"
+                      value={newPlace}
+                      onChange={(e) => setNewPlace(e.target.value)}
+                    />
+                    <label className="small-muted">درجة التوثيق</label>
+                    <select className="select" value={newVerification} onChange={(e) => setNewVerification(e.target.value)}>
+                      <option value="documented">موثق</option>
+                      <option value="oral_tradition">متواتر</option>
+                      <option value="historical_source">مصدر تاريخي</option>
+                    </select>
+                    <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+                      {role.canDirectEdit ? 'حفظ مباشرة في الشجرة' : 'إرسال للمراجعة المركزية'}
+                    </button>
+                  </form>
+                </div>
+
+                {pendingRequests.length > 0 && (
+                  <div className="card">
+                    <div className="card-title">طلبات بانتظار الاعتماد المركزي ({pendingRequests.length})</div>
+                    {pendingRequests.map((req) => (
+                      <div key={req.id} className="batn-box">
+                        <div><strong>{req.record.firstNameAr}</strong> — مقدم الطلب: {req.by}</div>
+                        {role.canApprove && (
+                          <button className="btn btn-gold mt-2" onClick={() => approveRequest(req.id)}>
+                            اعتماد ونشر
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="card">
+                  <div className="card-title">أداة دمج السجلات المكررة</div>
+                  <label className="small-muted">السجل المكرر المراد دمجه وحذفه بعد النقل</label>
+                  <select className="select" value={dupId} onChange={(e) => setDupId(e.target.value)}>
+                    {persons.map((p) => (
+                      <option key={p.id} value={p.id}>{p.firstNameAr} (ID: {p.id})</option>
+                    ))}
+                  </select>
+                  <label className="small-muted">السجل الأساسي المعتمد</label>
+                  <select className="select" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+                    {persons.map((p) => (
+                      <option key={p.id} value={p.id}>{p.firstNameAr} (ID: {p.id})</option>
+                    ))}
+                  </select>
+                  <button className="btn btn-danger" style={{ width: '100%' }} onClick={mergeDuplicates}>
+                    تنفيذ الدمج ونقل التفرعات
+                  </button>
+                </div>
+              </>
+            )}
+
+            {tab === 'roles' && (
+              <>
+                <div className="card">
+                  <div className="card-title">اختبار الصلاحيات والأدوار (RBAC + نطاق الفرع)</div>
+                  <div className="chip-row mb-2">
+                    <button className="btn btn-primary" onClick={() => setRoleKey('super_admin')}>الإدارة العليا</button>
+                    <button className="btn btn-gold" onClick={() => setRoleKey('branch_supervisor')}>مشرف فرع سالم</button>
+                    <button className="btn btn-outline" onClick={() => setRoleKey('member')}>عضو عائلة</button>
+                  </div>
+                  <div className="small-muted">
+                    <div>الدور الحالي: <strong>{role.label}</strong></div>
+                    <div>النطاق: <strong>{role.scopeLabel}</strong></div>
+                    <div>تعديل مباشر: {role.canDirectEdit ? 'نعم' : 'لا (عبر الاعتماد)'}</div>
+                    <div>تعديل الأصول المقفلة: {role.canEditLocked ? 'نعم' : 'لا'}</div>
+                    <div>دمج التكرارات: {role.canMerge ? 'نعم' : 'لا'}</div>
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-title">إعدادات الخصوصية للبيانات الحساسة</div>
+                  <div className="flex-between">
+                    <span className="small-muted">إخفاء الهواتف والبيانات الحساسة عن عضو العائلة</span>
+                    <button
+                      className="btn btn-outline"
+                      onClick={() => setHideSensitiveForMembers((v) => !v)}
+                    >
+                      {hideSensitiveForMembers ? 'مفعّل' : 'متاح'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-title">التصدير والنسخ الاحتياطي</div>
+                  <div className="chip-row">
+                    <button className="btn btn-primary" onClick={() => exportData('JSON')}>تصدير JSON</button>
+                    <button className="btn btn-gold" onClick={() => exportData('GEDCOM')}>تصدير GEDCOM</button>
+                    <button className="btn btn-outline" onClick={() => window.print()}>طباعة / PDF</button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {tab === 'about' && (
+              <div className="card">
+                <div style={{ textAlign: 'center', padding: '10px 0' }}>
+                  <NasabBaraasLogo size={88} />
+                  <h2 style={{ fontFamily: 'Amiri, serif', color: 'var(--emerald-900)', marginTop: 8 }}>
+                    نسب برعاص
+                  </h2>
+                  <p className="small-muted mt-2">
+                    تطبيق مخصص لحفظ النسب الأبوي، وتقسيم الذرية حسب البطون، وحاسبة القرابة، وخريطة المواطن، والمرويات الصوتية، بنظام صلاحيات دقيق وحوكمة واضحة بدون أي سجلات مالية.
+                  </p>
+                </div>
+              </div>
+            )}
+          </main>
+
+          <nav className="bottom-nav">
+            <button className={`nav-item ${tab === 'tree' ? 'active' : ''}`} onClick={() => setTab('tree')}>
+              <span>🌳</span>
+              <span>الشجرة</span>
+            </button>
+            <button className={`nav-item ${tab === 'tools' ? 'active' : ''}`} onClick={() => setTab('tools')}>
+              <span>🧭</span>
+              <span>القرابة والخريطة</span>
+            </button>
+            <button className={`nav-item ${tab === 'add' ? 'active' : ''}`} onClick={() => setTab('add')}>
+              <span>➕</span>
+              <span>إضافة ودمج</span>
+            </button>
+            <button className={`nav-item ${tab === 'roles' ? 'active' : ''}`} onClick={() => setTab('roles')}>
+              <span>🛡️</span>
+              <span>الصلاحيات</span>
+            </button>
+            <button className={`nav-item ${tab === 'about' ? 'active' : ''}`} onClick={() => setTab('about')}>
+              <span>🏅</span>
+              <span>الهوية</span>
+            </button>
+          </nav>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>

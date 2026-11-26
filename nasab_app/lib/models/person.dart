@@ -1,0 +1,156 @@
+enum Verification {
+  documented('موثق'),
+  oralTradition('متواتر'),
+  historicalSource('مصدر تاريخي');
+
+  const Verification(this.label);
+  final String label;
+}
+
+enum Gender { male, female }
+
+/// A single individual in the patrilineal tree.
+class Person {
+  const Person({
+    required this.id,
+    required this.firstName,
+    this.nickname,
+    this.gender = Gender.male,
+    this.isAlive = true,
+    this.fatherId,
+    this.marriageId,
+    this.birthYear,
+    this.deathYear,
+    this.birthPlace,
+    this.currentPlace,
+    this.burialPlace,
+    this.verification = Verification.documented,
+    this.verificationSource,
+    this.isLocked = false,
+    this.bio,
+    this.phone,
+    this.audioTitle,
+    this.audioDuration,
+  });
+
+  final int id;
+  final String firstName;
+  final String? nickname;
+  final Gender gender;
+  final bool isAlive;
+  final int? fatherId;
+  final int? marriageId;
+  final int? birthYear;
+  final int? deathYear;
+  final String? birthPlace;
+  final String? currentPlace;
+  final String? burialPlace;
+  final Verification verification;
+  final String? verificationSource;
+  final bool isLocked;
+  final String? bio;
+  final String? phone;
+  final String? audioTitle;
+  final String? audioDuration;
+
+  String get displayName =>
+      nickname == null || nickname!.isEmpty ? firstName : '$firstName — $nickname';
+
+  /// Human-friendly year, handling BCE values used for historical ancestors.
+  static String formatYear(int? y) {
+    if (y == null) return 'غير محدد';
+    return y < 0 ? '${-y} ق.م' : '$y';
+  }
+
+  static const _unset = Object();
+
+  Person copyWith({
+    int? id,
+    String? firstName,
+    Object? nickname = _unset,
+    Gender? gender,
+    bool? isAlive,
+    Object? fatherId = _unset,
+    Object? marriageId = _unset,
+    Object? birthYear = _unset,
+    Object? deathYear = _unset,
+    Object? birthPlace = _unset,
+    Object? currentPlace = _unset,
+    Object? burialPlace = _unset,
+    Verification? verification,
+    Object? verificationSource = _unset,
+    bool? isLocked,
+    Object? bio = _unset,
+    Object? phone = _unset,
+    Object? audioTitle = _unset,
+    Object? audioDuration = _unset,
+  }) {
+    T pick<T>(Object? v, T current) => identical(v, _unset) ? current : v as T;
+    return Person(
+      id: id ?? this.id,
+      firstName: firstName ?? this.firstName,
+      nickname: pick(nickname, this.nickname),
+      gender: gender ?? this.gender,
+      isAlive: isAlive ?? this.isAlive,
+      fatherId: pick(fatherId, this.fatherId),
+      marriageId: pick(marriageId, this.marriageId),
+      birthYear: pick(birthYear, this.birthYear),
+      deathYear: pick(deathYear, this.deathYear),
+      birthPlace: pick(birthPlace, this.birthPlace),
+      currentPlace: pick(currentPlace, this.currentPlace),
+      burialPlace: pick(burialPlace, this.burialPlace),
+      verification: verification ?? this.verification,
+      verificationSource: pick(verificationSource, this.verificationSource),
+      isLocked: isLocked ?? this.isLocked,
+      bio: pick(bio, this.bio),
+      phone: pick(phone, this.phone),
+      audioTitle: pick(audioTitle, this.audioTitle),
+      audioDuration: pick(audioDuration, this.audioDuration),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'firstName': firstName,
+        'nickname': nickname,
+        'gender': gender.name,
+        'isAlive': isAlive,
+        'fatherId': fatherId,
+        'marriageId': marriageId,
+        'birthYear': birthYear,
+        'deathYear': deathYear,
+        'birthPlace': birthPlace,
+        'currentPlace': currentPlace,
+        'burialPlace': burialPlace,
+        'verification': verification.name,
+        'verificationSource': verificationSource,
+        'isLocked': isLocked,
+        'bio': bio,
+        'phone': phone,
+        'audioTitle': audioTitle,
+        'audioDuration': audioDuration,
+      };
+
+  factory Person.fromJson(Map<String, dynamic> j) => Person(
+        id: j['id'] as int,
+        firstName: j['firstName'] as String,
+        nickname: j['nickname'] as String?,
+        gender: Gender.values.byName((j['gender'] as String?) ?? 'male'),
+        isAlive: (j['isAlive'] as bool?) ?? true,
+        fatherId: j['fatherId'] as int?,
+        marriageId: j['marriageId'] as int?,
+        birthYear: j['birthYear'] as int?,
+        deathYear: j['deathYear'] as int?,
+        birthPlace: j['birthPlace'] as String?,
+        currentPlace: j['currentPlace'] as String?,
+        burialPlace: j['burialPlace'] as String?,
+        verification:
+            Verification.values.byName((j['verification'] as String?) ?? 'documented'),
+        verificationSource: j['verificationSource'] as String?,
+        isLocked: (j['isLocked'] as bool?) ?? false,
+        bio: j['bio'] as String?,
+        phone: j['phone'] as String?,
+        audioTitle: j['audioTitle'] as String?,
+        audioDuration: j['audioDuration'] as String?,
+      );
+}
