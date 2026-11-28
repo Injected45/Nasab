@@ -13,12 +13,13 @@ enum UpdateStage { idle, available, downloading, verifying, needsPermission, ins
 /// Android's installer. Android's own signature check refuses any file signed
 /// with a different key, so a tampered file can never replace the app.
 class UpdateController extends ChangeNotifier {
-  UpdateController({UpdateEngine? engine, this.currentBuild = kAppBuild, this.manifestUrl = kUpdateManifestUrl})
+  UpdateController({UpdateEngine? engine, this.currentBuild = kAppBuild, this.manifestUrl = kUpdateManifestUrl, this.apiUrl = kUpdateApiUrl})
       : _engine = engine ?? PlatformUpdateEngine();
 
   final UpdateEngine _engine;
   final int currentBuild;
   final String manifestUrl;
+  final String apiUrl;
 
   UpdateStage stage = UpdateStage.idle;
   AppRelease? release;
@@ -45,7 +46,13 @@ class UpdateController extends ChangeNotifier {
     _busy = true;
     try {
       final stamp = now.millisecondsSinceEpoch; // bypass the CDN cache
-      final text = await _engine.fetchText('$manifestUrl?t=$stamp');
+      String text;
+      try {
+        text = await _engine.fetchText(apiUrl, headers: const {'Accept': 'application/vnd.github.raw+json'});
+        AppRelease.fromJson(jsonDecode(text) as Map<String, dynamic>);
+      } catch (_) {
+        text = await _engine.fetchText('$manifestUrl?t=$stamp');
+      }
       final r = AppRelease.fromJson(jsonDecode(text) as Map<String, dynamic>);
       if (r.build > currentBuild) {
         release = r;

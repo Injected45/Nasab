@@ -13,7 +13,7 @@ abstract class UpdateEngine {
   Future<void> openInstallSettings();
   Future<void> install(String path);
   Future<void> download(String url, String dest, void Function(int received, int total) onProgress);
-  Future<String> fetchText(String url);
+  Future<String> fetchText(String url, {Map<String, String> headers = const {}});
   Future<void> cleanup();
 }
 
@@ -46,10 +46,11 @@ class PlatformUpdateEngine implements UpdateEngine {
   }
 
   @override
-  Future<String> fetchText(String url) async {
+  Future<String> fetchText(String url, {Map<String, String> headers = const {}}) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       final req = await client.getUrl(_https(url));
+      headers.forEach(req.headers.set);
       final res = await req.close().timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) throw HttpException('status ${res.statusCode}');
       return await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));

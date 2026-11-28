@@ -27,7 +27,7 @@ class FakeEngine implements UpdateEngine {
   @override
   Future<void> install(String path) async => installed = path;
   @override
-  Future<String> fetchText(String url) async => manifest;
+  Future<String> fetchText(String url, {Map<String, String> headers = const {}}) async => manifest;
   @override
   Future<void> download(String url, String dest, void Function(int, int) onProgress) async {
     downloads++;
