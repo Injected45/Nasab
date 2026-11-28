@@ -75,3 +75,15 @@ it('does not leak through person detail or search', function () {
     SensitiveFields::flush();
     $this->getJson('/api/v1/persons/6')->assertJsonPath('phone', '+218-91-0000001');
 });
+
+it('does not leak through exports or the change-request list', function () {
+    \Illuminate\Support\Facades\Storage::fake('exports');
+    $this->actingAs($this->member, 'sanctum');
+    foreach (['json', 'gedcom'] as $format) {
+        $id = $this->postJson('/api/v1/exports', ['format' => $format])->json('id');
+        $content = \Illuminate\Support\Facades\Storage::disk('exports')->get(\App\Models\Export::find($id)->path);
+        expect($content)->not->toContain('0000001');
+    }
+    $this->putJson('/api/v1/persons/6', ['bio' => 'تعديل', 'version' => 1])->assertStatus(202);
+    expect($this->getJson('/api/v1/change-requests')->getContent())->not->toContain('0000001');
+});

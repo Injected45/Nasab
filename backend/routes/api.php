@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChangeRequestController;
 use App\Http\Controllers\Api\V1\EventController;
+use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\MarriageController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MergeController;
@@ -19,6 +20,8 @@ Route::prefix('v1')->group(function () {
     Route::post('auth/login', [AuthController::class, 'login']);
     Route::get('narrations/{person}', [NarrationController::class, 'stream'])
         ->whereNumber('person')->middleware('signed')->name('narrations.stream');
+    Route::get('exports/{export}/download', [ExportController::class, 'download'])
+        ->whereNumber('export')->middleware('signed')->name('exports.download');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
@@ -50,6 +53,9 @@ Route::prefix('v1')->group(function () {
         Route::put('settings', [SettingController::class, 'update']);
 
         Route::get('stats/locations', [StatsController::class, 'locations']);
+
+        Route::post('exports', [ExportController::class, 'store']);
+        Route::get('exports/{export}', [ExportController::class, 'show'])->whereNumber('export');
 
         Route::get('users', [UserController::class, 'index']);
         Route::post('users', [UserController::class, 'store']);

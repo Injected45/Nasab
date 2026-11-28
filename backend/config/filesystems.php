@@ -52,6 +52,14 @@ return [
             'report' => false,
         ],
 
+        // Generated exports, private, pruned daily (exports:prune).
+        'exports' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/exports'),
+            'throw' => false,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
