@@ -1,0 +1,15 @@
+{
+  "persons": [
+    {"id": 1, "firstName": "هاشم", "nickname": null, "gender": "male", "isAlive": false, "fatherId": null, "marriageId": null, "birthYear": null, "deathYear": null, "birthPlace": null, "currentPlace": null, "burialPlace": null, "verification": "historicalSource", "verificationSource": "مخطط", "isLocked": true, "bio": "جد", "phone": null, "audioTitle": null, "audioDuration": null, "stage": 1},
+    {"id": 2, "firstName": "عبدالمطلب", "nickname": null, "gender": "male", "isAlive": false, "fatherId": 1, "marriageId": null, "birthYear": null, "deathYear": null, "birthPlace": null, "currentPlace": null, "burialPlace": null, "verification": "oralTradition", "verificationSource": null, "isLocked": false, "bio": null, "phone": null, "audioTitle": null, "audioDuration": null, "stage": 1},
+    {"id": 5, "firstName": "فاطمة", "nickname": "الزهراء", "gender": "female", "isAlive": false, "fatherId": 2, "marriageId": 101, "birthYear": 605, "deathYear": 632, "birthPlace": "مكة المكرمة", "currentPlace": null, "burialPlace": "البقيع", "verification": "documented", "verificationSource": null, "isLocked": false, "bio": null, "phone": null, "audioTitle": null, "audioDuration": null, "stage": 2}
+  ],
+  "marriages": [
+    {"id": 101, "husbandId": 2, "wifeName": "فاطمة بنت عمرو", "originType": "من خارج العائلة/القبيلة", "order": 1}
+  ],
+  "events": [],
+  "pending": [],
+  "role": "superAdmin",
+  "hideSensitive": true,
+  "selectedId": 2
+}

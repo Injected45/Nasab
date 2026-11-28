@@ -52,6 +52,7 @@ class Person extends Model
             'version' => 'integer',
             'tree_version' => 'integer',
             'narration_duration_sec' => 'integer',
+            'stage' => 'integer',
         ];
     }
 
