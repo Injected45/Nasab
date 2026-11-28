@@ -64,3 +64,14 @@ it('does not leak through the snapshot or delta', function () {
         expect($body)->not->toContain('0000001')->and($body)->not->toContain('مصراتة');
     }
 });
+
+it('does not leak through person detail or search', function () {
+    $this->actingAs($this->member, 'sanctum');
+    $this->getJson('/api/v1/persons/6')->assertOk()->assertJsonPath('phone', null)->assertJsonPath('masked', ['phone', 'current_place']);
+    $body = $this->getJson('/api/v1/persons/search?q='.urlencode('عبد'))->assertOk()->getContent();
+    expect($body)->not->toContain('0000001');
+
+    Setting::put('hide_sensitive_for_members', false);
+    SensitiveFields::flush();
+    $this->getJson('/api/v1/persons/6')->assertJsonPath('phone', '+218-91-0000001');
+});

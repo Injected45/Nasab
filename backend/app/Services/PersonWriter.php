@@ -1,0 +1,149 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ChangeRequestStatus;
+use App\Enums\ChangeRequestType;
+use App\Exceptions\StaleVersionException;
+use App\Models\ChangeRequest;
+use App\Models\Marriage;
+use App\Models\Person;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Every person write goes through here: permission, cycle and batn checks,
+ * then either a direct change (transaction + audit + tree version) or a
+ * change request for central review (Design Decision D3).
+ */
+class PersonWriter
+{
+    public const CYCLE = 'لا يمكن جعل أحد الذرية أباً لجده.';
+
+    public function __construct(
+        private readonly PersonPermissions $perms,
+        private readonly LineageService $lineage,
+        private readonly TreeVersion $versions,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /** @param array<string,mixed> $data validated fields */
+    public function create(User $user, array $data): Person|ChangeRequest
+    {
+        $father = Person::query()->findOrFail($data['father_id']);
+        $decision = $this->perms->canAddChild($user, $father);
+        if (! $decision->ok) {
+            throw new AuthorizationException($decision->reason);
+        }
+
+        if (! $decision->direct) {
+            return ChangeRequest::query()->create([
+                'type' => ChangeRequestType::Add,
+                'payload' => $data,
+                'status' => ChangeRequestStatus::Pending,
+                'requested_by' => $user->id,
+            ]);
+        }
+
+        return $this->applyCreate($user, $data);
+    }
+
+    /** @param array<string,mixed> $data validated fields (without version) */
+    public function update(User $user, Person $person, array $data, int $version): Person|ChangeRequest
+    {
+        $newFather = array_key_exists('father_id', $data) ? $data['father_id'] : $person->father_id;
+        $decision = $this->perms->canReparent($user, $person, $newFather);
+        if (! $decision->ok) {
+            throw new AuthorizationException($decision->reason);
+        }
+        $this->assertValidPlacement($person, $data);
+        if ($version !== $person->version) {
+            throw new StaleVersionException;
+        }
+
+        if (! $decision->direct) {
+            return ChangeRequest::query()->create([
+                'type' => ChangeRequestType::Edit,
+                'person_id' => $person->id,
+                'payload' => $data,
+                'base_version' => $version,
+                'status' => ChangeRequestStatus::Pending,
+                'requested_by' => $user->id,
+            ]);
+        }
+
+        return $this->applyUpdate($user, $person, $data);
+    }
+
+    /** Used directly by approvals; callers have already authorized. */
+    public function applyCreate(User $user, array $data): Person
+    {
+        $this->assertMarriageBelongsToFather($data['marriage_id'] ?? null, $data['father_id']);
+
+        return DB::transaction(function () use ($user, $data) {
+            $person = new Person(self::normalizeLife($data));
+            $person->created_by = $user->id;
+            $person->updated_by = $user->id;
+            $this->versions->touch($person);
+            $person->save();
+            $this->audit->log($user, 'person.created', $person, after: $person->attributesToArray());
+
+            return $person;
+        });
+    }
+
+    /** Used directly by approvals; callers have already authorized. */
+    public function applyUpdate(User $user, Person $person, array $data): Person
+    {
+        $this->assertValidPlacement($person, $data);
+
+        return DB::transaction(function () use ($user, $person, $data) {
+            $locked = Person::query()->lockForUpdate()->findOrFail($person->id);
+            $before = $locked->attributesToArray();
+            $locked->fill(self::normalizeLife([...$locked->only(['is_alive']), ...$data]));
+            $locked->version = $locked->version + 1;
+            $locked->updated_by = $user->id;
+            $this->versions->touch($locked);
+            $locked->save();
+            $this->audit->log($user, 'person.updated', $locked, before: $before, after: $locked->attributesToArray());
+
+            return $locked;
+        });
+    }
+
+    private function assertValidPlacement(Person $person, array $data): void
+    {
+        $fatherId = array_key_exists('father_id', $data) ? $data['father_id'] : $person->father_id;
+        if (array_key_exists('father_id', $data) && $this->lineage->wouldCreateCycle($person->id, $fatherId)) {
+            throw ValidationException::withMessages(['father_id' => self::CYCLE]);
+        }
+        if (array_key_exists('marriage_id', $data) || array_key_exists('father_id', $data)) {
+            $marriageId = array_key_exists('marriage_id', $data) ? $data['marriage_id'] : $person->marriage_id;
+            $this->assertMarriageBelongsToFather($marriageId, $fatherId);
+        }
+    }
+
+    private function assertMarriageBelongsToFather(?int $marriageId, ?int $fatherId): void
+    {
+        if ($marriageId === null) {
+            return;
+        }
+        $ok = $fatherId !== null && Marriage::query()->whereKey($marriageId)->where('husband_id', $fatherId)->exists();
+        if (! $ok) {
+            throw ValidationException::withMessages(['marriage_id' => 'البطن المختار لا يتبع الأب المحدد.']);
+        }
+    }
+
+    /** The living have no death year or burial place. */
+    private static function normalizeLife(array $data): array
+    {
+        if (($data['is_alive'] ?? true) === true) {
+            $data['death_year'] = null;
+            $data['burial_place'] = null;
+        }
+
+        return $data;
+    }
+}

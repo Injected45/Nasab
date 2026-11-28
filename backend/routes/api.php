@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\MarriageController;
 use App\Http\Controllers\Api\V1\MeController;
+use App\Http\Controllers\Api\V1\PersonController;
 use App\Http\Controllers\Api\V1\TreeController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,5 +18,11 @@ Route::prefix('v1')->group(function () {
 
         Route::get('tree/snapshot', [TreeController::class, 'snapshot']);
         Route::get('tree/changes', [TreeController::class, 'changes']);
+
+        Route::get('persons/search', [PersonController::class, 'search']);
+        Route::get('persons/{id}', [PersonController::class, 'show'])->whereNumber('id');
+        Route::post('persons', [PersonController::class, 'store']);
+        Route::put('persons/{person}', [PersonController::class, 'update'])->whereNumber('person');
+        Route::post('persons/{person}/marriages', [MarriageController::class, 'store'])->whereNumber('person');
     });
 });
