@@ -100,6 +100,8 @@ void main() {
       expect(find.text('المناسبات الاجتماعية والإشعارات'), findsOneWidget);
 
       // a pushed screen has its own back arrow
+      await tester.ensureVisible(find.text('إضافة فرد'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('إضافة فرد'));
       await tester.pumpAndSettle();
       expect(find.byType(BackButton), findsOneWidget);
@@ -242,6 +244,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(NasabApp(store: store));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('إضافة فرد'));
+
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('إضافة فرد'));

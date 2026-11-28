@@ -169,4 +169,48 @@ void main() {
     s.toggleHideSensitive();
     expect(s.showSensitive, isTrue);
   });
+
+  test(
+    'pin toggles: select pins, unselect releases and returns to default',
+    () async {
+      final s = await fresh();
+      expect(s.isPinned(3), isFalse);
+      s.select(3);
+      expect(s.isPinned(3), isTrue);
+      expect(s.selectedId, 3);
+      s.unselect();
+      expect(s.isPinned(3), isFalse);
+      expect(s.selectedId, 7);
+      final again = await fresh(); // survives reload
+      expect(again.isPinned(3), isFalse);
+    },
+  );
+
+  test('a child entered under a woman is linked to her as his mother', () {
+    final store = FamilyStore.memory(
+      persons: const [
+        Person(id: 1, firstName: 'الجد'),
+        Person(id: 2, firstName: 'عائشة', fatherId: 1, gender: Gender.female),
+      ],
+      marriages: const [],
+      events: const [],
+      selectedId: 2,
+    );
+    final r = store.addPerson(
+      const Person(
+        id: 0,
+        firstName: 'الحريبية',
+        gender: Gender.female,
+        fatherId: 2,
+      ),
+    );
+    expect(r.ok, isTrue);
+    final child = store.persons.last;
+    expect(child.fatherId, isNull);
+    expect(child.motherId, 2);
+    expect(store.genealogy.kinship(2, child.id)!.relationAr, 'أم');
+    expect(store.genealogy.nasabOf(child.id), 'الحريبية بنت عائشة بنت الجد');
+    // deleting the mother removes the child entered under her
+    expect(store.branchIds(2), {2, child.id});
+  });
 }

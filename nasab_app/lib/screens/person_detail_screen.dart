@@ -127,15 +127,20 @@ class PersonDetailScreen extends StatelessWidget {
                   onPressed: () => _confirmDelete(context, store, p),
                 ),
               IconButton(
-                tooltip: 'تعيين كمحدد',
+                tooltip: store.isPinned(p.id) ? 'إلغاء التثبيت' : 'تعيين كمحدد',
                 icon: Icon(
-                  store.selectedId == p.id
+                  store.isPinned(p.id)
                       ? Icons.push_pin_rounded
                       : Icons.push_pin_outlined,
                 ),
                 onPressed: () {
-                  store.select(p.id);
-                  showToast(context, 'تم تعيين ${g.nameOf(p)} كشخص محدد.');
+                  if (store.isPinned(p.id)) {
+                    store.unselect();
+                    showToast(context, 'تم إلغاء تثبيت ${g.nameOf(p)}.');
+                  } else {
+                    store.select(p.id);
+                    showToast(context, 'تم تعيين ${g.nameOf(p)} كشخص محدد.');
+                  }
                 },
               ),
             ],
@@ -230,6 +235,13 @@ class PersonDetailScreen extends StatelessWidget {
                         value: p.phone ?? '—',
                         masked: !sensitive,
                       ),
+                      if (p.nationalId != null)
+                        InfoRow(
+                          icon: Icons.credit_card_outlined,
+                          label: 'الرقم الوطني',
+                          value: p.nationalId!,
+                          masked: !sensitive,
+                        ),
                       InfoRow(
                         icon: Icons.fact_check_outlined,
                         label: 'مصدر التوثيق',

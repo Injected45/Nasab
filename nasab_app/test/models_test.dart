@@ -120,10 +120,17 @@ void main() {
         g.pathToProphet(g.byId(5)!),
         isNull,
       ); // a cousin line has no parent path to him
+      // the closest tie is the direct one, through his mother Fatima
+      expect(g.kinship(7, 3)!.common.firstName, 'محمد');
+      expect(g.kinship(7, 3)!.relationAr, 'سبط (ابن ابنته)');
+      // and the nasabs also meet at Abdulmuttalib
       expect(
-        g.kinship(7, 3)!.common.firstName,
-        'عبدالمطلب',
-      ); // the nasabs meet here
+        g
+            .kinshipReport(7, 3)
+            .relations
+            .any((r) => r.common.firstName == 'عبدالمطلب'),
+        isTrue,
+      );
     },
   );
 

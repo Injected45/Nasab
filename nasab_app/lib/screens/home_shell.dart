@@ -48,23 +48,6 @@ class _HomeShellState extends State<HomeShell> {
         body: NasabBackdrop(
           child: IndexedStack(index: _index, children: pages),
         ),
-        floatingActionButton: _index <= 1
-            ? FloatingActionButton.extended(
-                heroTag: 'add',
-                onPressed: () {
-                  final store = context.read<FamilyStore>();
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          PersonFormScreen(fatherId: store.selectedId),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.person_add_alt_1_rounded),
-                label: const Text('إضافة فرد'),
-              )
-            : null,
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,
           onDestinationSelected: _goTo,

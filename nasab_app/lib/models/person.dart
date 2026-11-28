@@ -18,6 +18,7 @@ class Person {
     this.gender = Gender.male,
     this.isAlive = true,
     this.fatherId,
+    this.motherId,
     this.marriageId,
     this.birthYear,
     this.deathYear,
@@ -29,6 +30,7 @@ class Person {
     this.isLocked = false,
     this.bio,
     this.phone,
+    this.nationalId,
     this.audioTitle,
     this.audioDuration,
     this.stage = 5,
@@ -40,6 +42,10 @@ class Person {
   final Gender gender;
   final bool isAlive;
   final int? fatherId;
+
+  /// The mother's own record, for a child entered under his mother when the
+  /// father is not recorded (otherwise the mother comes from the marriage).
+  final int? motherId;
   final int? marriageId;
   final int? birthYear;
   final int? deathYear;
@@ -51,6 +57,9 @@ class Person {
   final bool isLocked;
   final String? bio;
   final String? phone;
+
+  /// الرقم الوطني (sensitive, like the phone: hidden from ordinary members).
+  final String? nationalId;
   final String? audioTitle;
   final String? audioDuration;
 
@@ -84,6 +93,7 @@ class Person {
     Gender? gender,
     bool? isAlive,
     Object? fatherId = _unset,
+    Object? motherId = _unset,
     Object? marriageId = _unset,
     Object? birthYear = _unset,
     Object? deathYear = _unset,
@@ -95,6 +105,7 @@ class Person {
     bool? isLocked,
     Object? bio = _unset,
     Object? phone = _unset,
+    Object? nationalId = _unset,
     Object? audioTitle = _unset,
     Object? audioDuration = _unset,
     int? stage,
@@ -107,6 +118,7 @@ class Person {
       gender: gender ?? this.gender,
       isAlive: isAlive ?? this.isAlive,
       fatherId: pick(fatherId, this.fatherId),
+      motherId: pick(motherId, this.motherId),
       marriageId: pick(marriageId, this.marriageId),
       birthYear: pick(birthYear, this.birthYear),
       deathYear: pick(deathYear, this.deathYear),
@@ -118,6 +130,7 @@ class Person {
       isLocked: isLocked ?? this.isLocked,
       bio: pick(bio, this.bio),
       phone: pick(phone, this.phone),
+      nationalId: pick(nationalId, this.nationalId),
       audioTitle: pick(audioTitle, this.audioTitle),
       audioDuration: pick(audioDuration, this.audioDuration),
       stage: stage ?? this.stage,
@@ -131,6 +144,7 @@ class Person {
     'gender': gender.name,
     'isAlive': isAlive,
     'fatherId': fatherId,
+    'motherId': motherId,
     'marriageId': marriageId,
     'birthYear': birthYear,
     'deathYear': deathYear,
@@ -142,6 +156,7 @@ class Person {
     'isLocked': isLocked,
     'bio': bio,
     'phone': phone,
+    'nationalId': nationalId,
     'audioTitle': audioTitle,
     'audioDuration': audioDuration,
     'stage': stage,
@@ -154,6 +169,7 @@ class Person {
     gender: Gender.values.byName((j['gender'] as String?) ?? 'male'),
     isAlive: (j['isAlive'] as bool?) ?? true,
     fatherId: j['fatherId'] as int?,
+    motherId: j['motherId'] as int?,
     marriageId: j['marriageId'] as int?,
     birthYear: j['birthYear'] as int?,
     deathYear: j['deathYear'] as int?,
@@ -167,6 +183,7 @@ class Person {
     isLocked: (j['isLocked'] as bool?) ?? false,
     bio: j['bio'] as String?,
     phone: j['phone'] as String?,
+    nationalId: j['nationalId'] as String?,
     audioTitle: j['audioTitle'] as String?,
     audioDuration: j['audioDuration'] as String?,
     stage: (j['stage'] as int?) ?? 5,

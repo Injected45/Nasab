@@ -48,9 +48,7 @@ class PersonChartView extends StatelessWidget {
     // the marriages that link back to her (wifeId); a man's through fatherId.
     List<Marriage> asWife(Person x) =>
         x.gender == Gender.female ? g.marriagesOfWife(x.id) : const [];
-    List<Person> kidsOf(Person x) => x.gender == Gender.female
-        ? [for (final m in asWife(x)) ...g.childrenOfMarriage(m)]
-        : g.childrenOf(x.id);
+    List<Person> kidsOf(Person x) => g.kidsOf(x);
 
     final children = kidsOf(p);
     final marriages = g.marriagesOf(p.id); // as a husband
@@ -84,6 +82,11 @@ class PersonChartView extends StatelessWidget {
         ? [
             for (final m in husbands)
               (g.nasabOf(m.husbandId, limit: 3), g.childrenOfMarriage(m)),
+            if (children.any((c) => c.motherId == p.id))
+              (
+                'الأب غير مسجَّل',
+                children.where((c) => c.motherId == p.id).toList(),
+              ),
           ]
         : [
             for (final b in g.childrenByBatn(p.id))
@@ -2560,7 +2563,8 @@ class _TrunkArrowPainter extends CustomPainter {
 /// The family link of a plate: «أمه مريم بنت عبدالجواد» when his mother is herself
 /// in the tree, and «زوجة محمد بن أبوفراج» for a woman whose husband is.
 String? kinLine(Genealogy g, Person node) {
-  final mother = g.motherOf(node);
+  // a child shown right under his mother needs no «أمه ...» line
+  final mother = node.motherId != null ? null : g.motherOf(node);
   if (mother != null) {
     final grand = g.byId(mother.fatherId);
     final who = node.gender == Gender.female ? 'أمها' : 'أمه';

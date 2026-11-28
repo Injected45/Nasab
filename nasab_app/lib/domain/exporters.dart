@@ -22,6 +22,7 @@ String exportJson(List<Person> persons, {required bool includeSensitive}) {
           'currentPlace': p.currentPlace,
           'verification': p.verification.name,
           'phone': includeSensitive ? p.phone : 'محجوب للخصوصية',
+          'nationalId': includeSensitive ? p.nationalId : 'محجوب للخصوصية',
         },
     ],
   };

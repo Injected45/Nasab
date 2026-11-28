@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:provider/provider.dart';
 
+import '../domain/genealogy.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -51,7 +52,8 @@ class _PickerSheetState extends State<_PickerSheet> {
               .where(
                 (p) =>
                     p.firstName.contains(_q) ||
-                    (p.nickname?.contains(_q) ?? false),
+                    (p.nickname?.contains(_q) ?? false) ||
+                    g.nasabOf(p.id, limit: 6).contains(_q),
               )
               .toList();
     return DraggableScrollableSheet(
@@ -109,7 +111,11 @@ class _PickerSheetState extends State<_PickerSheet> {
                             g.nameOf(p),
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          subtitle: Text(p.nickname ?? '—'),
+                          subtitle: Text(
+                            personLineage(g, p),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           trailing: Text(
                             '#${p.id}',
                             style: const TextStyle(color: AppColors.ink500),
@@ -124,6 +130,21 @@ class _PickerSheetState extends State<_PickerSheet> {
       ),
     );
   }
+}
+
+/// «بن فلان بن فلان بن فلان» (and the nickname): what tells two people of the
+/// same first name apart.
+String personLineage(Genealogy g, Person p) {
+  final full = g.nasabOf(p.id, limit: 5);
+  final own = g.nameOf(p);
+  final rest = full.length > own.length
+      ? full.substring(own.length).trim()
+      : '';
+  final nick = (p.nickname == null || p.nickname!.isEmpty)
+      ? ''
+      : '(${p.nickname}) ';
+  final line = '$nick$rest'.trim();
+  return line.isEmpty ? '—' : line;
 }
 
 /// A tappable field that shows the selected person and opens [pickPerson].
@@ -146,6 +167,7 @@ class PersonField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = persons.where((p) => p.id == value).firstOrNull;
+    final g = context.read<FamilyStore>().genealogy;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () async {
@@ -169,10 +191,26 @@ class PersonField extends StatelessWidget {
               const SizedBox(width: 8),
             ],
             Expanded(
-              child: Text(
-                selected?.displayName ?? 'اختر...',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    selected == null ? 'اختر...' : g.nameOf(selected),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  if (selected != null)
+                    Text(
+                      personLineage(g, selected),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.ink500,
+                      ),
+                    ),
+                ],
               ),
             ),
           ],

@@ -79,6 +79,7 @@ class FamilyStore extends ChangeNotifier {
   AppRole _role = AppRole.superAdmin;
   bool _hideSensitiveForMembers = true;
   int _selectedId;
+  bool _pinned = false;
   Genealogy? _genealogy;
 
   List<Person> get persons => List.unmodifiable(_persons);
@@ -88,6 +89,9 @@ class FamilyStore extends ChangeNotifier {
   AppRole get role => _role;
   bool get hideSensitiveForMembers => _hideSensitiveForMembers;
   int get selectedId => _selectedId;
+
+  /// Whether [id] is the person the user explicitly pinned.
+  bool isPinned(int id) => _pinned && _selectedId == id;
   bool get isEmpty => _persons.isEmpty;
   Person? get selected =>
       genealogy.byId(_selectedId) ?? (_persons.isEmpty ? null : _persons.first);
@@ -144,6 +148,7 @@ class FamilyStore extends ChangeNotifier {
     _role = AppRole.values.byName(j['role'] as String);
     _hideSensitiveForMembers = j['hideSensitive'] as bool;
     _selectedId = j['selectedId'] as int;
+    _pinned = (j['pinned'] as bool?) ?? false;
     if (_persons.every((p) => p.id != _selectedId)) {
       _selectedId = _persons.isEmpty ? 0 : _persons.first.id;
     }
@@ -157,6 +162,7 @@ class FamilyStore extends ChangeNotifier {
     _role = AppRole.superAdmin;
     _hideSensitiveForMembers = true;
     _selectedId = _seedSelectedId;
+    _pinned = false;
   }
 
   void _commit() {
@@ -172,6 +178,7 @@ class FamilyStore extends ChangeNotifier {
         'role': _role.name,
         'hideSensitive': _hideSensitiveForMembers,
         'selectedId': _selectedId,
+        'pinned': _pinned,
       }),
     );
   }
@@ -186,12 +193,24 @@ class FamilyStore extends ChangeNotifier {
 
   int _nextRequestId() => _pending.fold(0, (m, r) => r.id > m ? r.id : m) + 1;
 
+  /// A child is entered under one parent. When that parent is a woman she is his
+  /// mother, never his «father»: the link moves to [Person.motherId] so that the
+  /// nasab and the kinship calculator never call a woman a father.
+  Person _parentFix(Person p) {
+    final parent = genealogy.byId(p.fatherId);
+    if (parent == null || parent.gender != Gender.female) return p;
+    return p.copyWith(fatherId: null, motherId: parent.id, marriageId: null);
+  }
+
   /// Adds [draft] (its id is ignored) directly or as a pending proposal.
   StoreResult addPerson(Person draft) {
+    draft = _parentFix(draft);
     if (draft.firstName.trim().isEmpty) {
       return const StoreResult(false, 'يرجى إدخال الاسم الأول.');
     }
-    final father = genealogy.byId(draft.fatherId);
+    // the parent he is entered under: the father, or the mother alone
+    final father =
+        genealogy.byId(draft.fatherId) ?? genealogy.byId(draft.motherId);
     if (father == null && _persons.isNotEmpty) {
       return const StoreResult(false, 'يرجى اختيار الأب في السلسلة.');
     }
@@ -269,13 +288,15 @@ class FamilyStore extends ChangeNotifier {
   }
 
   StoreResult updatePerson(Person updated) {
+    updated = _parentFix(updated);
     final existing = genealogy.byId(updated.id);
     if (existing == null) return const StoreResult(false, 'السجل غير موجود.');
     if (updated.firstName.trim().isEmpty) {
       return const StoreResult(false, 'يرجى إدخال الاسم الأول.');
     }
-    if (updated.fatherId != null &&
-        genealogy.isUnder(updated.fatherId!, updated.id)) {
+    // neither parent may be one of his own descendants
+    final parentId = updated.fatherId ?? updated.motherId;
+    if (parentId != null && genealogy.isUnder(parentId, updated.id)) {
       return const StoreResult(false, 'لا يمكن جعل أحد الذرية أباً لجده.');
     }
     final check = canModify(_role, existing, genealogy);
@@ -373,7 +394,12 @@ class FamilyStore extends ChangeNotifier {
     while (grew) {
       grew = false;
       for (final p in _persons) {
-        if (p.fatherId != null && ids.contains(p.fatherId) && ids.add(p.id)) {
+        final under =
+            (p.fatherId != null && ids.contains(p.fatherId)) ||
+            (p.fatherId == null &&
+                p.motherId != null &&
+                ids.contains(p.motherId));
+        if (under && ids.add(p.id)) {
           grew = true;
         }
       }
@@ -394,7 +420,13 @@ class FamilyStore extends ChangeNotifier {
       return const StoreResult(false, 'السجل غير موجود.');
     }
     final ids = branchIds(id);
-    _persons = _persons.where((p) => !ids.contains(p.id)).toList();
+    _persons = [
+      for (final p in _persons)
+        if (!ids.contains(p.id))
+          (p.motherId != null && ids.contains(p.motherId))
+              ? p.copyWith(motherId: null)
+              : p,
+    ];
     _marriages = [
       for (final m in _marriages)
         if (!ids.contains(m.husbandId))
@@ -473,6 +505,16 @@ class FamilyStore extends ChangeNotifier {
   void select(int id) {
     if (genealogy.byId(id) == null) return;
     _selectedId = id;
+    _pinned = true;
+    _commit();
+  }
+
+  /// Removes the pin: the selection goes back to the default person.
+  void unselect() {
+    _pinned = false;
+    _selectedId = genealogy.byId(_seedSelectedId) != null
+        ? _seedSelectedId
+        : (_persons.isEmpty ? 0 : _persons.first.id);
     _commit();
   }
 

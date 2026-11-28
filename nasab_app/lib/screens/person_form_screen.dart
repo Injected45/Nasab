@@ -32,6 +32,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       _place,
       _burial,
       _phone,
+      _nationalId,
       _source,
       _bio;
   int? _fatherId;
@@ -62,11 +63,13 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
     );
     _burial = TextEditingController(text: e?.burialPlace);
     _phone = TextEditingController(text: e?.phone);
+    _nationalId = TextEditingController(text: e?.nationalId);
     _source = TextEditingController(
       text: e?.verificationSource ?? (e == null ? 'إضافة عبر التطبيق' : null),
     );
     _bio = TextEditingController(text: e?.bio);
-    _fatherId = e?.fatherId ?? widget.fatherId;
+    // the parent he is entered under: the father, or the mother alone
+    _fatherId = e?.fatherId ?? e?.motherId ?? widget.fatherId;
     _marriageId = e?.marriageId;
     _alive = e?.isAlive ?? true;
     _verification = e?.verification ?? Verification.documented;
@@ -95,6 +98,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       _place,
       _burial,
       _phone,
+      _nationalId,
       _source,
       _bio,
     ]) {
@@ -150,6 +154,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       currentPlace: _clean(_place),
       burialPlace: _alive ? null : _clean(_burial),
       phone: _clean(_phone),
+      nationalId: _clean(_nationalId),
       verification: _verification,
       verificationSource: _clean(_source),
       stage: _stage,
@@ -223,6 +228,9 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         ? const []
         : store.genealogy.marriagesOf(_fatherId!);
     final direct = store.role.canDirectEdit;
+    // a woman chosen here is the mother (the father is then not recorded)
+    final parentIsMother =
+        store.genealogy.byId(_fatherId)?.gender == Gender.female;
     const gap = SizedBox(height: 12);
 
     return Scaffold(
@@ -305,7 +313,9 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   PersonField(
-                    label: 'الأب في السلسلة',
+                    label: parentIsMother
+                        ? 'الأم في السلسلة (الأب غير مسجَّل)'
+                        : 'الأب في السلسلة',
                     persons: store.persons,
                     value: _fatherId,
                     excludeId: widget.editing?.id,
@@ -367,7 +377,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                       const SizedBox(width: 8),
                       IconButton.filledTonal(
                         tooltip: 'بطن جديد',
-                        onPressed: _fatherId == null
+                        onPressed: (_fatherId == null || parentIsMother)
                             ? null
                             : () => _newBatn(store),
                         icon: const Icon(Icons.add_rounded),
@@ -451,6 +461,24 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                     decoration: const InputDecoration(
                       labelText: 'رقم الهاتف (بيانات حساسة)',
                     ),
+                  ),
+                  gap,
+                  TextFormField(
+                    inputFormatters: kWesternDigits,
+                    controller: _nationalId,
+                    keyboardType: TextInputType.number,
+                    textDirection: TextDirection.ltr,
+                    decoration: const InputDecoration(
+                      labelText: 'الرقم الوطني (بيانات حساسة)',
+                      hintText: 'أرقام فقط',
+                    ),
+                    validator: (v) {
+                      final t = (v ?? '').trim();
+                      if (t.isEmpty) return null; // optional
+                      return RegExp(r'^[0-9]+$').hasMatch(t)
+                          ? null
+                          : 'الرقم الوطني أرقام فقط.';
+                    },
                   ),
                 ],
               ),

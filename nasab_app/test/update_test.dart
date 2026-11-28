@@ -27,9 +27,16 @@ class FakeEngine implements UpdateEngine {
   @override
   Future<void> install(String path) async => installed = path;
   @override
-  Future<String> fetchText(String url, {Map<String, String> headers = const {}}) async => manifest;
+  Future<String> fetchText(
+    String url, {
+    Map<String, String> headers = const {},
+  }) async => manifest;
   @override
-  Future<void> download(String url, String dest, void Function(int, int) onProgress) async {
+  Future<void> download(
+    String url,
+    String dest,
+    void Function(int, int) onProgress,
+  ) async {
     downloads++;
     await File(dest).writeAsBytes(apkBytes);
     onProgress(apkBytes.length, apkBytes.length);
@@ -39,13 +46,18 @@ class FakeEngine implements UpdateEngine {
   Future<void> cleanup() async {}
 }
 
-String manifestFor(List<int> bytes, {int build = 5, bool mandatory = true}) => jsonEncode({
+String manifestFor(List<int> bytes, {int build = 5, bool mandatory = true}) =>
+    jsonEncode({
       'build': build,
       'versionName': '1.0.$build',
       'notes': 'جديد',
       'mandatory': mandatory,
       'assets': {
-        'arm64-v8a': {'url': 'https://x/a.apk', 'sha256': sha256.convert(bytes).toString(), 'size': bytes.length},
+        'arm64-v8a': {
+          'url': 'https://x/a.apk',
+          'sha256': sha256.convert(bytes).toString(),
+          'size': bytes.length,
+        },
       },
     });
 
@@ -56,10 +68,15 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   test('parses release and picks the asset by abi', () {
-    final r = AppRelease.fromJson(jsonDecode(manifestFor(bytes)) as Map<String, dynamic>);
+    final r = AppRelease.fromJson(
+      jsonDecode(manifestFor(bytes)) as Map<String, dynamic>,
+    );
     expect(r.assetFor(['x86', 'arm64-v8a']), isNotNull);
     expect(r.assetFor(['armeabi-v7a']), isNull);
-    expect(() => AppRelease.fromJson({'build': 1, 'assets': {}}), throwsFormatException);
+    expect(
+      () => AppRelease.fromJson({'build': 1, 'assets': {}}),
+      throwsFormatException,
+    );
   });
 
   test('no update when build is current or debug (0)', () async {
@@ -103,11 +120,17 @@ void main() {
   });
 
   test('optional update can be dismissed, mandatory cannot', () async {
-    final opt = UpdateController(engine: FakeEngine(manifestFor(bytes, mandatory: false), bytes, dir), currentBuild: 4);
+    final opt = UpdateController(
+      engine: FakeEngine(manifestFor(bytes, mandatory: false), bytes, dir),
+      currentBuild: 4,
+    );
     await opt.check();
     opt.dismiss();
     expect(opt.visible, isFalse);
-    final man = UpdateController(engine: FakeEngine(manifestFor(bytes), bytes, dir), currentBuild: 4);
+    final man = UpdateController(
+      engine: FakeEngine(manifestFor(bytes), bytes, dir),
+      currentBuild: 4,
+    );
     await man.check();
     man.dismiss();
     expect(man.visible, isTrue);

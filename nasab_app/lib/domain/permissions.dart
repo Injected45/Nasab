@@ -51,7 +51,10 @@ List<Person> mergePersons(
   return [
     for (final p in persons)
       if (p.id != duplicateId)
-        p.fatherId == duplicateId ? p.copyWith(fatherId: targetId) : p,
+        p.copyWith(
+          fatherId: p.fatherId == duplicateId ? targetId : p.fatherId,
+          motherId: p.motherId == duplicateId ? targetId : p.motherId,
+        ),
   ];
 }
 

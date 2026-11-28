@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/digits.dart';
 import '../widgets/page_header.dart';
 import 'person_detail_screen.dart';
+import 'person_form_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key, required this.onOpenTree});
@@ -382,6 +383,20 @@ class _SelectedCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PersonFormScreen(fatherId: p.id),
+                ),
+              ),
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              label: const Text('إضافة فرد'),
+            ),
           ),
         ],
       ),

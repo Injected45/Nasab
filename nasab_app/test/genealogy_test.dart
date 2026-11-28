@@ -52,12 +52,12 @@ void main() {
 
     expect(g.kinship(6, 7)!.relationAr, 'أب');
     expect(g.kinship(7, 6)!.relationAr, 'ابن');
-    expect(g.kinship(4, 7)!.relationAr, 'جد');
-    expect(g.kinship(4, 5)!.relationAr, 'أخ');
+    expect(g.kinship(4, 7)!.relationAr, 'جد (أبو الأب)');
+    expect(g.kinship(4, 5)!.relationAr, 'أخ لأب'); // different batns
     expect(g.kinship(5, 6)!.relationAr, 'عم');
     expect(g.kinship(6, 8)!.relationAr, 'ابن عم');
     expect(g.kinship(7, 7)!.relationAr, 'نفس الشخص');
-    expect(g.kinship(7, 9)!.relationAr, contains('6'));
+    expect(g.kinship(7, 9)!.relationAr, 'ابن ابن عم الأب');
   });
 
   test('kinship returns null when unrelated', () {

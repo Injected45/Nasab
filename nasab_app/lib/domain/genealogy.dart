@@ -1,5 +1,6 @@
 import '../models/marriage.dart';
 import '../models/person.dart';
+import 'kinship.dart';
 
 /// Written after the name of the Prophet (صلى الله عليه وسلم).
 const kSalla = 'ﷺ';
@@ -59,7 +60,9 @@ class Genealogy {
     var curr = _byId[id];
     while (curr != null && seen.add(curr.id)) {
       chain.add(curr);
-      curr = byId(curr.fatherId);
+      // the nasab runs through the father; a child recorded under his mother
+      // alone (no father in the tree) continues through her
+      curr = curr.fatherId != null ? byId(curr.fatherId) : byId(curr.motherId);
     }
     return chain;
   }
@@ -107,8 +110,10 @@ class Genealogy {
       marriages.where((m) => m.husbandId == husbandId).toList()
         ..sort((a, b) => a.order.compareTo(b.order));
 
-  /// The mother as a person, when her marriage links to her own record.
-  Person? motherOf(Person p) => byId(marriageById(p.marriageId)?.wifeId);
+  /// The mother as a person: her own record when the child is linked to it, or
+  /// the wife of the marriage he was born of when that marriage names her record.
+  Person? motherOf(Person p) =>
+      byId(p.motherId) ?? byId(marriageById(p.marriageId)?.wifeId);
 
   /// The shortest way up from [p] to the Prophet ﷺ through fathers and mothers:
   /// each step is (person reached, true when reached through the mother).
@@ -142,6 +147,7 @@ class Genealogy {
     return [
       ...childrenOf(p.id),
       for (final m in marriagesOfWife(p.id)) ...childrenOfMarriage(m),
+      ...(persons.where((c) => c.motherId == p.id).toList()..sort(_byBirth)),
     ].where((c) => seen.add(c.id)).toList();
   }
 
@@ -158,52 +164,36 @@ class Genealogy {
   bool isUnder(int id, int ancestorId) =>
       ancestorsOf(id).any((p) => p.id == ancestorId);
 
-  KinshipResult? kinship(int a, int b) {
-    final aList = ancestorsOf(a);
-    final bList = ancestorsOf(b);
-    final bIndex = {for (var i = 0; i < bList.length; i++) bList[i].id: i};
-    for (var i = 0; i < aList.length; i++) {
-      final j = bIndex[aList[i].id];
-      if (j != null) {
-        return KinshipResult(
-          common: aList[i],
-          stepsA: i,
-          stepsB: j,
-          relationAr: _relation(i, j, female: byId(a)?.gender == Gender.female),
-          pathA: aList.sublist(0, i + 1),
-          pathB: bList.sublist(0, j + 1),
-        );
-      }
+  KinshipEngine? _engine;
+
+  /// Every way [a] and [b] are related, through fathers and recorded mothers
+  /// (see [KinshipEngine]); empty when they share no ancestor in the tree.
+  KinshipReport kinshipReport(int a, int b) {
+    final pa = byId(a);
+    final pb = byId(b);
+    if (pa == null || pb == null) {
+      return KinshipReport(
+        pa ?? pb ?? const Person(id: 0, firstName: ''),
+        pb ?? pa ?? const Person(id: 0, firstName: ''),
+        const [],
+      );
     }
-    return null;
+    return (_engine ??= KinshipEngine(this)).report(pa, pb);
   }
 
-  /// Relation of A to B given each one's distance to the common ancestor.
-  /// Feminine wording when A is a woman (عمة، بنت أخ، حفيدة ...).
-  static String _relation(int a, int b, {bool female = false}) {
-    final son = female ? 'بنت' : 'ابن';
-    if (a == 0 && b == 0) return 'نفس الشخص';
-    if (a == 0) {
-      return switch (b) {
-        1 => 'أب',
-        2 => 'جد',
-        _ => 'جد أعلى (بفارق $b أجيال)',
-      };
-    }
-    if (b == 0) {
-      return switch (a) {
-        1 => son,
-        2 => female ? 'حفيدة' : 'حفيد',
-        _ => 'من الذرية (بفارق $a أجيال)',
-      };
-    }
-    if (a == 1 && b == 1) return female ? 'أخت' : 'أخ';
-    if (a == 1 && b == 2) return female ? 'عمة' : 'عم';
-    if (a == 2 && b == 1) return '$son أخ';
-    if (a == 2 && b == 2) return '$son عم';
-    if (a == 1 && b == 3) return female ? 'عمة الأب' : 'عم الأب';
-    if (a == 3 && b == 1) return female ? 'حفيدة الأخ' : 'حفيد الأخ';
-    return 'قريب من الدرجة ${a + b}';
+  /// The closest relationship of blood between [a] and [b], or null when they
+  /// share no ancestor in the tree.
+  KinshipResult? kinship(int a, int b) {
+    final r = kinshipReport(a, b).closestByBlood;
+    if (r == null) return null;
+    return KinshipResult(
+      common: r.common,
+      stepsA: r.stepsA,
+      stepsB: r.stepsB,
+      relationAr: r.term,
+      pathA: r.pathA,
+      pathB: r.pathB,
+    );
   }
 
   /// The one Muhammad who is the son of Abdullah son of Abdulmuttalib — and
