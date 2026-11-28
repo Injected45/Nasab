@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Gender;
 use App\Enums\Verification;
+use App\Support\ArabicNormalizer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -52,6 +53,14 @@ class Person extends Model
             'tree_version' => 'integer',
             'narration_duration_sec' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Person $p) {
+            $p->first_name_normalized = ArabicNormalizer::normalize($p->first_name);
+            $p->nickname_normalized = $p->nickname === null ? null : ArabicNormalizer::normalize($p->nickname);
+        });
     }
 
     public function father(): BelongsTo
