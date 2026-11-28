@@ -40,7 +40,7 @@ class TreeController extends Controller
     {
         $since = (int) $request->validate(['since' => ['required', 'integer', 'min:0']])['since'];
         $version = $this->versions->current();
-        if ($since > $version) {
+        if ($since > $version || $since < $this->versions->resetVersion()) {
             return response()->json(['message' => 'نسخة الشجرة غير معروفة، يلزم تحميل الشجرة كاملة.'], 410);
         }
 

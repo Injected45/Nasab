@@ -2,10 +2,13 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChangeRequestController;
+use App\Http\Controllers\Api\V1\EventController;
 use App\Http\Controllers\Api\V1\MarriageController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MergeController;
 use App\Http\Controllers\Api\V1\PersonController;
+use App\Http\Controllers\Api\V1\SettingController;
+use App\Http\Controllers\Api\V1\StatsController;
 use App\Http\Controllers\Api\V1\TreeController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,5 +35,14 @@ Route::prefix('v1')->group(function () {
         Route::get('change-requests/count', [ChangeRequestController::class, 'count']);
         Route::post('change-requests/{id}/approve', [ChangeRequestController::class, 'approve'])->whereNumber('id');
         Route::post('change-requests/{id}/reject', [ChangeRequestController::class, 'reject'])->whereNumber('id');
+
+        Route::get('events', [EventController::class, 'index']);
+        Route::post('events', [EventController::class, 'store']);
+        Route::delete('events/{event}', [EventController::class, 'destroy'])->whereNumber('event');
+
+        Route::get('settings', [SettingController::class, 'show']);
+        Route::put('settings', [SettingController::class, 'update']);
+
+        Route::get('stats/locations', [StatsController::class, 'locations']);
     });
 });

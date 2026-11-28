@@ -15,6 +15,14 @@ class TreeVersion
 {
     public const KEY = 'tree_version';
 
+    /** Deltas from before this version are refused (410): reload the snapshot. */
+    public const RESET_KEY = 'tree_reset_version';
+
+    public function resetVersion(): int
+    {
+        return (int) Setting::get(self::RESET_KEY, 0);
+    }
+
     public function current(): int
     {
         return (int) Setting::get(self::KEY, 0);
