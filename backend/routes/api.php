@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\ChangeRequestController;
 use App\Http\Controllers\Api\V1\MarriageController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PersonController;
@@ -24,5 +25,10 @@ Route::prefix('v1')->group(function () {
         Route::post('persons', [PersonController::class, 'store']);
         Route::put('persons/{person}', [PersonController::class, 'update'])->whereNumber('person');
         Route::post('persons/{person}/marriages', [MarriageController::class, 'store'])->whereNumber('person');
+
+        Route::get('change-requests', [ChangeRequestController::class, 'index']);
+        Route::get('change-requests/count', [ChangeRequestController::class, 'count']);
+        Route::post('change-requests/{id}/approve', [ChangeRequestController::class, 'approve'])->whereNumber('id');
+        Route::post('change-requests/{id}/reject', [ChangeRequestController::class, 'reject'])->whereNumber('id');
     });
 });
