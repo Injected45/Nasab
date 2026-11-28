@@ -275,7 +275,8 @@ class Genealogy {
           (p) =>
               p.firstName.contains(q) ||
               (p.nickname?.contains(q) ?? false) ||
-              (p.currentPlace?.contains(q) ?? false),
+              (p.currentPlace?.contains(q) ?? false) ||
+              nasabOf(p.id, limit: 6).contains(q),
         )
         .toList();
   }

@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
 import '../widgets/page_header.dart';
+import '../widgets/person_picker.dart' show personLineage;
 import 'person_detail_screen.dart';
 import 'person_form_screen.dart';
 
@@ -82,14 +83,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
+                                // the line of fathers tells two people of the
+                                // same name apart
                                 subtitle: Text(
                                   [
-                                    p.nickname,
+                                    personLineage(store.genealogy, p),
                                     p.currentPlace,
-                                  ].whereType<String>().join(' • '),
+                                  ].whereType<String>().join('\n'),
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                trailing: const Icon(
-                                  Icons.chevron_left_rounded,
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '#${p.id}',
+                                      style: const TextStyle(
+                                        color: AppColors.ink500,
+                                      ),
+                                    ),
+                                    const Icon(Icons.chevron_left_rounded),
+                                  ],
                                 ),
                                 onTap: () {
                                   store.select(p.id);
