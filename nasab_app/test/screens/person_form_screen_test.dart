@@ -88,4 +88,27 @@ void main() {
     await openForm(tester, fatherId: 3);
     expect(find.byTooltip('بطن جديد'), findsNothing);
   });
+
+  // Final review #5: reloading after a conflict must not revert the other edit.
+  testWidgets("after a conflict reload, only the user's own edits are sent", (tester) async {
+    final repo = FakeFamilyRepository();
+    await pumpApp(tester, repo: repo, size: const Size(430, 1900));
+    final person = await repo.person(9);
+    await openForm(tester, editing: person);
+
+    // Someone else changes the residence meanwhile.
+    repo.serverEdit(repo.persons[9]!.copyWith(currentPlace: 'مصراتة', version: 2));
+    repo.failNextWrite = const ApiException(409, 'تم تعديل هذا السجل من مستخدم آخر، حدّث الصفحة.');
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'نبذة'), 'نبذة خالد');
+    await save(tester);
+    await tester.tap(find.text('تحديث'));
+    await tester.pumpAndSettle();
+    await save(tester);
+
+    final w = repo.writes.last;
+    expect(w['version'], 2);
+    expect(w['fields'], {'bio': 'نبذة خالد'});
+    expect(repo.persons[9]!.currentPlace, 'مصراتة');
+  });
 }

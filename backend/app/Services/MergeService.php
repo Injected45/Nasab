@@ -63,10 +63,10 @@ class MergeService
 
             User::query()->where('branch_root_person_id', $dup->id)->update(['branch_root_person_id' => $keep->id]);
             User::query()->where('linked_person_id', $dup->id)->update(['linked_person_id' => $keep->id]);
-            // Pending additions under the duplicate now go under the kept record.
+            // Pending additions and edits that name the duplicate as father now
+            // name the kept record. (Edits OF the duplicate fail at approval.)
             ChangeRequest::query()
                 ->where('status', ChangeRequestStatus::Pending)
-                ->where('type', ChangeRequestType::Add)
                 ->get()
                 ->filter(fn (ChangeRequest $cr) => ($cr->payload['father_id'] ?? null) === $dup->id)
                 ->each(fn (ChangeRequest $cr) => $cr->update(['payload' => [...$cr->payload, 'father_id' => $keep->id]]));

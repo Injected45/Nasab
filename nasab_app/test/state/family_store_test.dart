@@ -128,4 +128,15 @@ void main() {
     expect(s.locations, {'غير محدد': 10});
     expect(s.knownPlaceCount, 0);
   });
+
+  // Final review #2: another account's cached (unmasked) tree must not load.
+  test('a cache written for another account is discarded', () async {
+    await make().start(owner: 'u1:branch_supervisor:s');
+    final s = make();
+    await s.start(owner: 'u2:member:m', preferredSelectedId: 9);
+    expect(repo.snapshotCalls, 2, reason: 'full reload, not a delta on the old tree');
+    expect(repo.changesCalls, 0);
+    expect(s.selectedId, 9, reason: 'old selection discarded with the cache');
+    expect(cache.data!['owner'], 'u2:member:m');
+  });
 }

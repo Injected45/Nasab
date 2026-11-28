@@ -177,14 +177,72 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       ),
     );
     if (reload != true || !mounted) return;
+    // What this user changed, relative to the version they started from.
+    final mine = _original!.changedFields(_draft());
     try {
       final fresh = await context.read<FamilyRepository>().person(_original!.id);
       if (!mounted) return;
-      setState(() => _original = fresh);
+      // Rebase: take the other user's values, then re-apply only our edits.
+      setState(() {
+        _original = fresh;
+        _fill(fresh);
+        _applyApiFields(mine);
+      });
       showToast(context, 'تم تحديث السجل، راجع التعديلات ثم احفظ.');
     } on ApiException catch (e) {
       if (mounted) showToast(context, e.message);
     }
+  }
+
+  void _fill(Person p) {
+    _name.text = p.firstName;
+    _nick.text = p.nickname ?? '';
+    _birth.text = p.birthYear?.toString() ?? '';
+    _death.text = p.deathYear?.toString() ?? '';
+    _birthPlace.text = p.birthPlace ?? '';
+    _place.text = p.currentPlace ?? '';
+    _burial.text = p.burialPlace ?? '';
+    _phone.text = p.phone ?? '';
+    _source.text = p.verificationSource ?? '';
+    _bio.text = p.bio ?? '';
+    _fatherId = p.fatherId;
+    _marriageId = p.marriageId;
+    _alive = p.isAlive;
+    _gender = p.gender;
+    _verification = p.verification;
+  }
+
+  /// Puts API-named field values (from [Person.changedFields]) back into the form.
+  void _applyApiFields(Map<String, dynamic> f) {
+    String t(Object? v) => v?.toString() ?? '';
+    final controllers = {
+      'first_name': _name,
+      'nickname': _nick,
+      'birth_year': _birth,
+      'death_year': _death,
+      'birth_place': _birthPlace,
+      'current_place': _place,
+      'burial_place': _burial,
+      'phone': _phone,
+      'verification_source': _source,
+      'bio': _bio,
+    };
+    f.forEach((k, v) {
+      final c = controllers[k];
+      if (c != null) {
+        c.text = t(v);
+      } else if (k == 'father_id') {
+        _fatherId = v as int?;
+      } else if (k == 'marriage_id') {
+        _marriageId = v as int?;
+      } else if (k == 'is_alive') {
+        _alive = v as bool;
+      } else if (k == 'gender') {
+        _gender = v == 'female' ? Gender.female : Gender.male;
+      } else if (k == 'verification') {
+        _verification = Verification.fromApi(v as String?);
+      }
+    });
   }
 
   Future<void> _newBatn(FamilyStore store) async {

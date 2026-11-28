@@ -30,10 +30,18 @@ class AuthStore extends ChangeNotifier {
       return;
     }
     try {
-      _set(AuthStatus.signedIn, await _api.me());
+      final me = await _api.me();
+      await _tokens.writeMe(me.toJson());
+      _set(AuthStatus.signedIn, me);
     } on ApiException catch (e) {
-      // Offline with a token: let the cached tree open; 401 clears it.
-      if (e.isNetwork && _me != null) return;
+      // Offline with a saved session: open with the last known profile and
+      // the cached tree; the next 401 still signs out.
+      final saved = e.isNetwork ? await _tokens.readMe() : null;
+      if (saved != null) {
+        _set(AuthStatus.signedIn, Me.fromJson(saved));
+        return;
+      }
+      if (!e.isNetwork) await _tokens.clear();
       _set(AuthStatus.signedOut, null);
     }
   }
@@ -45,6 +53,7 @@ class AuthStore extends ChangeNotifier {
     try {
       final (token, me) = await _api.login(phone.trim(), password);
       await _tokens.write(token);
+      await _tokens.writeMe(me.toJson());
       _busy = false;
       _set(AuthStatus.signedIn, me);
       return null;
@@ -75,6 +84,8 @@ class AuthStore extends ChangeNotifier {
 
   /// Called by ApiClient on any 401.
   void onUnauthorized() {
+    // The token is dead: forget it and the saved profile.
+    _tokens.clear();
     if (_status == AuthStatus.signedOut) return;
     _set(AuthStatus.signedOut, null);
   }

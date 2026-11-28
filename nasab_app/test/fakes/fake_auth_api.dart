@@ -22,6 +22,7 @@ class FakeAuthApi implements AuthApi {
   String? validPassword = 'password';
   bool tokenValid = true;
   Map<String, dynamic>? meOverride;
+  bool offline = false;
 
   @override
   ApiClient get api => throw UnimplementedError();
@@ -34,6 +35,7 @@ class FakeAuthApi implements AuthApi {
 
   @override
   Future<Me> me() async {
+    if (offline) throw const ApiException(0, ApiException.connection);
     if (!tokenValid) throw const ApiException(401, 'يرجى تسجيل الدخول.');
     return Me.fromJson(meOverride ?? meJson);
   }

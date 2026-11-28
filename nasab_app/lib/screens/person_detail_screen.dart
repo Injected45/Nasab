@@ -71,7 +71,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final lite = g.byId(widget.personId);
     final p = _full ?? lite;
 
-    if (_gone || p == null) {
+    // Also gone when a sync removed it (e.g. merged) while this card was open.
+    final removed = lite == null && store.persons.isNotEmpty;
+    if (_gone || removed || p == null) {
       return Scaffold(
         appBar: AppBar(),
         body: const Center(child: EmptyHint('هذا السجل لم يعد موجوداً (ربما تم دمجه).')),

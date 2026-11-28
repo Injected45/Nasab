@@ -18,13 +18,25 @@ class SessionScope extends StatefulWidget {
 }
 
 class _SessionScopeState extends State<SessionScope> {
+  late final FamilyStore _store;
+
   @override
   void initState() {
     super.initState();
+    _store = context.read<FamilyStore>();
     final me = context.read<AuthStore>().me;
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => context.read<FamilyStore>().start(preferredSelectedId: me?.linkedPersonId),
+      (_) => _store.start(preferredSelectedId: me?.linkedPersonId, owner: me?.cacheOwner),
     );
+  }
+
+  /// Leaving the session for any reason (logout, 401, deactivation) must
+  /// not leave this account's tree in memory or on disk.
+  @override
+  void dispose() {
+    final store = _store;
+    WidgetsBinding.instance.addPostFrameCallback((_) => store.clear());
+    super.dispose();
   }
 
   @override

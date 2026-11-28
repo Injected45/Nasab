@@ -92,4 +92,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('login-submit')), findsOneWidget);
   });
+
+  // Final review #6: offline launch with a saved session opens the app.
+  testWidgets('offline launch with a saved session skips login', (tester) async {
+    tokens = MemoryTokenStore();
+    await tokens.write('saved');
+    await tokens.writeMe(meJson);
+    api = FakeAuthApi()..offline = true;
+    auth = AuthStore(api, tokens);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: auth,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const AuthGate(signedIn: Scaffold(body: Text('HOME'))),
+        ),
+      ),
+    );
+    await auth.bootstrap();
+    await tester.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget);
+    expect(auth.me!.name, 'مدير');
+  });
+
+  testWidgets('a 401 forgets the saved token and profile', (tester) async {
+    await pump(tester, savedToken: 'saved');
+    auth.onUnauthorized();
+    await tester.pumpAndSettle();
+    expect(await tokens.read(), isNull);
+    expect(await tokens.readMe(), isNull);
+  });
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/data/repositories/family_repository.dart';
+import 'package:nasab_app/state/auth_store.dart';
+import 'package:provider/provider.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
@@ -87,5 +89,14 @@ void main() {
 
     expect(store.persons, isEmpty);
     expect(find.text('تسجيل الدخول'), findsWidgets);
+  });
+
+  // Final review #2: any sign-out (401, deactivation) clears the tree.
+  testWidgets('a 401 clears the cached tree too', (tester) async {
+    final store = await pumpApp(tester);
+    final auth = Provider.of<AuthStore>(tester.element(find.byType(Scaffold).first), listen: false);
+    auth.onUnauthorized();
+    await tester.pumpAndSettle();
+    expect(store.persons, isEmpty);
   });
 }

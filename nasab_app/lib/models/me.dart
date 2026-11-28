@@ -15,6 +15,14 @@ class Capabilities {
   final bool merge;
   final bool viewSensitive;
 
+  Map<String, dynamic> toJson() => {
+        'direct_edit': directEdit,
+        'edit_locked': editLocked,
+        'approve': approve,
+        'merge': merge,
+        'view_sensitive': viewSensitive,
+      };
+
   factory Capabilities.fromJson(Map<String, dynamic> j) => Capabilities(
         directEdit: j['direct_edit'] == true,
         editLocked: j['edit_locked'] == true,
@@ -47,6 +55,22 @@ class Me {
   final Capabilities capabilities;
   final int? branchRootPersonId;
   final int? linkedPersonId;
+
+  /// Same shape as `GET /me`.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phone': phone,
+        'role': role.apiValue,
+        'role_label': roleLabel,
+        'scope_label': scopeLabel,
+        'branch_root_person_id': branchRootPersonId,
+        'linked_person_id': linkedPersonId,
+        'capabilities': capabilities.toJson(),
+      };
+
+  /// Which cached tree this account may reuse: same user, same privacy view.
+  String get cacheOwner => '$id:${role.apiValue}:${capabilities.viewSensitive ? 's' : 'm'}';
 
   factory Me.fromJson(Map<String, dynamic> j) => Me(
         id: j['id'] as int,

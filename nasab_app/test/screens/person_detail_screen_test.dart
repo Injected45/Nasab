@@ -64,4 +64,19 @@ void main() {
     expect(find.textContaining('فاطمة بنت المهدي'), findsOneWidget);
     expect(find.text('رحمها الله'), findsOneWidget);
   });
+
+  // Final review #3: a card already open when its person is merged away.
+  testWidgets('an open card turns into the gone message after a merge', (tester) async {
+    final repo = FakeFamilyRepository();
+    final store = await pumpApp(tester, repo: repo);
+    await openCard(tester, 10);
+    expect(find.text('اقتراح تعديل'), findsNothing);
+    expect(find.text('تعديل'), findsOneWidget);
+
+    repo.serverDelete(10);
+    await store.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('هذا السجل لم يعد موجوداً (ربما تم دمجه).'), findsOneWidget);
+    expect(find.text('تعديل'), findsNothing);
+  });
 }

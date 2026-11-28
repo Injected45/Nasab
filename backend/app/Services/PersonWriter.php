@@ -116,6 +116,10 @@ class PersonWriter
     private function assertValidPlacement(Person $person, array $data): void
     {
         $fatherId = array_key_exists('father_id', $data) ? $data['father_id'] : $person->father_id;
+        // Approvals apply old payloads: the father may have been removed since.
+        if (array_key_exists('father_id', $data) && $fatherId !== null && ! Person::query()->whereKey($fatherId)->exists()) {
+            throw ValidationException::withMessages(['father_id' => 'الأب لم يعد موجوداً في الشجرة.']);
+        }
         if (array_key_exists('father_id', $data) && $this->lineage->wouldCreateCycle($person->id, $fatherId)) {
             throw ValidationException::withMessages(['father_id' => self::CYCLE]);
         }

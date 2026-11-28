@@ -49,8 +49,14 @@ class PersonPermissions
     public function canReparent(User $user, Person $target, ?int $newFatherId): EditDecision
     {
         $base = $this->canModify($user, $target);
-        if (! $base->ok || $newFatherId === null || $newFatherId === $target->father_id) {
+        if (! $base->ok || $newFatherId === $target->father_id) {
             return $base;
+        }
+        // Detaching cuts a whole subtree out of the tree (and out of any branch).
+        if ($newFatherId === null) {
+            return $user->role === Role::SuperAdmin
+                ? $base
+                : EditDecision::deny('فصل الشخص عن أبيه متاح للإدارة العليا فقط.');
         }
         if ($user->role === Role::BranchSupervisor) {
             return $this->inBranch($user, $newFatherId) ?? $base;

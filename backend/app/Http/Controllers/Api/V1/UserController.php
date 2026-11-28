@@ -56,8 +56,12 @@ class UserController extends Controller
             }
 
             $before = $user->attributesToArray();
-            $user->fill($data)->save();
-            if ($user->is_active === false) {
+            $user->fill($data);
+            // A new role or branch changes what this account may see: end its
+            // sessions so devices reload the tree under the new privacy class.
+            $scopeChanged = $user->isDirty(['role', 'branch_root_person_id']);
+            $user->save();
+            if ($user->is_active === false || $scopeChanged) {
                 $user->tokens()->delete();
             }
             $this->audit->log($request->user(), 'user.updated', $user, before: $before, after: $user->attributesToArray());

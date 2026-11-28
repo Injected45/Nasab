@@ -41,6 +41,10 @@ class FamilyStore extends ChangeNotifier {
   int? _selectedId;
   Genealogy? _genealogy;
 
+  /// Account the cache belongs to ([Me.cacheOwner]); another account's
+  /// cache (possibly unmasked) is never shown.
+  String? _owner;
+
   LoadState get state => _state;
   String? get error => _error;
   bool get offline => _offline;
@@ -61,8 +65,13 @@ class FamilyStore extends ChangeNotifier {
   Person get selected => genealogy.byId(_selectedId) ?? _persons.values.first;
 
   /// Cache first (instant, offline-capable), then sync with the server.
-  Future<void> start({int? preferredSelectedId}) async {
-    final cached = await cache.read();
+  Future<void> start({int? preferredSelectedId, String? owner}) async {
+    _owner = owner;
+    var cached = await cache.read();
+    if (cached != null && cached['owner'] != owner) {
+      await cache.clear();
+      cached = null;
+    }
     if (cached != null) {
       _restore(cached);
       _state = LoadState.ready;
@@ -165,6 +174,10 @@ class FamilyStore extends ChangeNotifier {
     _version = null;
     _selectedId = null;
     _genealogy = null;
+    _owner = null;
+    _syncedAt = null;
+    _offline = false;
+    _pendingCount = 0;
     _state = LoadState.loading;
     await cache.clear();
     notifyListeners();
@@ -217,6 +230,7 @@ class FamilyStore extends ChangeNotifier {
   Future<void> _persist() async {
     if (_version == null) return;
     await cache.write({
+      'owner': _owner,
       'version': _version,
       'selected_id': _selectedId,
       'synced_at': _syncedAt?.toIso8601String(),
