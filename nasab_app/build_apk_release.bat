@@ -23,17 +23,16 @@ if errorlevel 1 goto fail
 
 echo [4/4] Copying APKs...
 if not exist "release" mkdir "release"
-del /q "release\Nasab-64.apk" "release\Nasab-32.apk" 2>nul
-copy /y "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk" "release\Nasab-64.apk" >nul
+copy /y "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk" "release\Nasab-64-%VNAME%.apk" >nul
 if errorlevel 1 goto fail
-copy /y "build\app\outputs\flutter-apk\app-armeabi-v7a-release.apk" "release\Nasab-32.apk" >nul
+copy /y "build\app\outputs\flutter-apk\app-armeabi-v7a-release.apk" "release\Nasab-32-%VNAME%.apk" >nul
 if errorlevel 1 goto fail
 powershell -NoProfile -Command "[IO.File]::WriteAllText('release\build.json', (@{build=%BUILD%; versionName='%VNAME%'; builtAt=(Get-Date).ToString('o')} | ConvertTo-Json))"
 
 echo.
 echo Done. Build %BUILD% (%VNAME%):
-echo   %~dp0release\Nasab-64.apk   (64-bit phones: almost all)
-echo   %~dp0release\Nasab-32.apk   (old 32-bit phones)
+echo   %~dp0release\Nasab-64-%VNAME%.apk   (64-bit phones: almost all)
+echo   %~dp0release\Nasab-32-%VNAME%.apk   (old 32-bit phones)
 echo To update every installed phone by itself: publish_update.bat
 endlocal
 exit /b 0

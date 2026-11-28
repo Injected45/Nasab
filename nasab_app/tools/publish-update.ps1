@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $rel = Join-Path $root 'release'
 $info = Get-Content (Join-Path $rel 'build.json') -Raw | ConvertFrom-Json
-$apks = @{ 'arm64-v8a' = 'Nasab-64.apk'; 'armeabi-v7a' = 'Nasab-32.apk' }
+$apks = @{ 'arm64-v8a' = "Nasab-64-$($info.versionName).apk"; 'armeabi-v7a' = "Nasab-32-$($info.versionName).apk" }
 foreach ($f in $apks.Values) { if (-not (Test-Path (Join-Path $rel $f))) { throw "$f is missing: run build_apk_release.bat first" } }
 
 $remote = (git -C $root remote get-url origin).Trim()
