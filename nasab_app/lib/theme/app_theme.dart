@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 abstract final class AppColors {
   static const emerald950 = Color(0xFF052319);
@@ -26,16 +25,16 @@ abstract final class AppColors {
     end: Alignment.bottomLeft,
     colors: [emerald950, emerald800],
   );
-  static const goldGradient = LinearGradient(colors: [Color(0xFFF0CB69), Color(0xFFB88824)]);
+  static const goldGradient = LinearGradient(
+    colors: [Color(0xFFF0CB69), Color(0xFFB88824)],
+  );
 }
 
 abstract final class AppTheme {
-  /// Disabled in tests to avoid network font fetching.
-  static bool useGoogleFonts = true;
-
   static ThemeData light() {
     final base = ThemeData(
       useMaterial3: true,
+      fontFamily: 'Amiri',
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.emerald800,
         primary: AppColors.emerald800,
@@ -48,10 +47,15 @@ abstract final class AppTheme {
       ),
       scaffoldBackgroundColor: AppColors.sand50,
     );
-    final text = useGoogleFonts ? GoogleFonts.cairoTextTheme(base.textTheme) : base.textTheme;
-    final body = text.apply(bodyColor: AppColors.ink900, displayColor: AppColors.emerald900);
+    final body = base.textTheme.apply(
+      fontFamily: 'Amiri',
+      bodyColor: AppColors.ink900,
+      displayColor: AppColors.emerald900,
+    );
 
-    final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+    final rounded = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
     return base.copyWith(
       textTheme: body,
       appBarTheme: AppBarTheme(
@@ -59,7 +63,10 @@ abstract final class AppTheme {
         foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: body.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
+        titleTextStyle: body.titleLarge?.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+        ),
       ),
       cardTheme: CardThemeData(
         color: Colors.white,
@@ -88,7 +95,10 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.border),
@@ -110,19 +120,26 @@ abstract final class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith(
           (s) => body.labelSmall?.copyWith(
             fontWeight: FontWeight.w700,
-            color: s.contains(WidgetState.selected) ? AppColors.emerald800 : AppColors.ink500,
+            color: s.contains(WidgetState.selected)
+                ? AppColors.emerald800
+                : AppColors.ink500,
           ),
         ),
         iconTheme: WidgetStateProperty.resolveWith(
           (s) => IconThemeData(
-            color: s.contains(WidgetState.selected) ? AppColors.emerald800 : AppColors.ink500,
+            color: s.contains(WidgetState.selected)
+                ? AppColors.emerald800
+                : AppColors.ink500,
           ),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: AppColors.emerald950,
-        contentTextStyle: body.bodyMedium?.copyWith(color: AppColors.gold400, fontWeight: FontWeight.w700),
+        contentTextStyle: body.bodyMedium?.copyWith(
+          color: AppColors.gold400,
+          fontWeight: FontWeight.w700,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: AppColors.gold500),
@@ -139,8 +156,57 @@ abstract final class AppTheme {
     );
   }
 
-  static TextStyle brand(BuildContext context, {double size = 24, Color color = AppColors.gold400}) {
-    final style = TextStyle(fontSize: size, color: color, fontWeight: FontWeight.w700, height: 1.2);
-    return useGoogleFonts ? GoogleFonts.amiri(textStyle: style) : style;
+  /// Classical Naskh (Amiri, bundled) for names and lineage lines.
+  static TextStyle naskh({
+    double size = 16,
+    FontWeight weight = FontWeight.w700,
+    Color? color,
+    double height = 1.55,
+  }) => TextStyle(
+    fontFamily: 'Amiri',
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    height: height,
+  );
+
+  static TextStyle brand(
+    BuildContext context, {
+    double size = 24,
+    Color color = AppColors.gold400,
+  }) {
+    return TextStyle(
+      fontFamily: 'Amiri',
+      fontSize: size,
+      color: color,
+      fontWeight: FontWeight.w700,
+      height: 1.2,
+    );
   }
+}
+
+/// Makes small text larger than big text (Amiri looks small at small sizes),
+/// while still honouring the phone's own font-size setting.
+class NaskhTextScaler extends TextScaler {
+  const NaskhTextScaler(this.base);
+  final TextScaler base;
+
+  @override
+  double scale(double fontSize) {
+    // 1.28 at 10px easing down to 1.08 from 18px up.
+    final t = ((fontSize - 10) / 8).clamp(0.0, 1.0);
+    final boost = 1.28 - 0.20 * t;
+    return base.scale(fontSize * boost);
+  }
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => base.scale(1) * 1.15;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NaskhTextScaler && other.base == base;
+
+  @override
+  int get hashCode => Object.hash(NaskhTextScaler, base);
 }

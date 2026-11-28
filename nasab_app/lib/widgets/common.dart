@@ -6,12 +6,24 @@ import '../theme/app_theme.dart';
 void showToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(milliseconds: 2600)));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(milliseconds: 2600),
+      ),
+    );
 }
 
 /// White rounded card with an optional header row.
 class SectionCard extends StatelessWidget {
-  const SectionCard({super.key, this.title, this.icon, this.trailing, required this.child, this.padding});
+  const SectionCard({
+    super.key,
+    this.title,
+    this.icon,
+    this.trailing,
+    required this.child,
+    this.padding,
+  });
   final String? title;
   final IconData? icon;
   final Widget? trailing;
@@ -43,10 +55,10 @@ class SectionCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title!,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w800, color: AppColors.emerald900),
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.emerald900,
+                      ),
                     ),
                   ),
                   ?trailing,
@@ -65,7 +77,12 @@ class SectionCard extends StatelessWidget {
 enum BadgeTone { gold, green, danger, neutral }
 
 class PillBadge extends StatelessWidget {
-  const PillBadge(this.label, {super.key, this.tone = BadgeTone.gold, this.icon});
+  const PillBadge(
+    this.label, {
+    super.key,
+    this.tone = BadgeTone.gold,
+    this.icon,
+  });
   final String label;
   final BadgeTone tone;
   final IconData? icon;
@@ -80,16 +97,28 @@ class PillBadge extends StatelessWidget {
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 4)],
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: fg),
+            const SizedBox(width: 4),
+          ],
           Flexible(
-            child: Text(label,
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
-                style: TextStyle(color: fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: TextStyle(
+                color: fg,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ],
       ),
@@ -103,15 +132,32 @@ class VerificationBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (v) {
-        Verification.documented => PillBadge(v.label, tone: BadgeTone.green, icon: Icons.verified_rounded),
-        Verification.oralTradition => PillBadge(v.label, tone: BadgeTone.gold, icon: Icons.record_voice_over_rounded),
-        Verification.historicalSource => PillBadge(v.label, tone: BadgeTone.neutral, icon: Icons.menu_book_rounded),
-      };
+    Verification.documented => PillBadge(
+      v.label,
+      tone: BadgeTone.green,
+      icon: Icons.verified_rounded,
+    ),
+    Verification.oralTradition => PillBadge(
+      v.label,
+      tone: BadgeTone.gold,
+      icon: Icons.record_voice_over_rounded,
+    ),
+    Verification.historicalSource => PillBadge(
+      v.label,
+      tone: BadgeTone.neutral,
+      icon: Icons.menu_book_rounded,
+    ),
+  };
 }
 
 /// Monogram avatar; deceased persons get a gold ring, living a green one.
 class PersonAvatar extends StatelessWidget {
-  const PersonAvatar(this.person, {super.key, this.size = 44, this.highlighted = false});
+  const PersonAvatar(
+    this.person, {
+    super.key,
+    this.size = 44,
+    this.highlighted = false,
+  });
   final Person person;
   final double size;
   final bool highlighted;
@@ -131,7 +177,9 @@ class PersonAvatar extends StatelessWidget {
         border: Border.all(color: ring, width: highlighted ? 3 : 2),
       ),
       child: CircleAvatar(
-        backgroundColor: highlighted ? AppColors.emerald800 : AppColors.emerald100,
+        backgroundColor: highlighted
+            ? AppColors.emerald800
+            : AppColors.emerald100,
         child: Text(
           initial,
           style: TextStyle(
@@ -146,7 +194,13 @@ class PersonAvatar extends StatelessWidget {
 }
 
 class InfoRow extends StatelessWidget {
-  const InfoRow({super.key, required this.icon, required this.label, required this.value, this.masked = false});
+  const InfoRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.masked = false,
+  });
   final IconData icon;
   final String label;
   final String value;
@@ -162,16 +216,39 @@ class InfoRow extends StatelessWidget {
           const SizedBox(width: 10),
           SizedBox(
             width: 92,
-            child: Text(label, style: const TextStyle(color: AppColors.ink500, fontSize: 13)),
+            child: Text(
+              label,
+              style: const TextStyle(color: AppColors.ink500, fontSize: 13),
+            ),
           ),
           Expanded(
             child: masked
-                ? const Row(children: [
-                    Icon(Icons.lock_outline_rounded, size: 14, color: AppColors.ink500),
-                    SizedBox(width: 4),
-                    Flexible(child: Text('محجوب حسب الصلاحية', style: TextStyle(color: AppColors.ink500, fontSize: 13))),
-                  ])
-                : Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                ? const Row(
+                    children: [
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 14,
+                        color: AppColors.ink500,
+                      ),
+                      SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'محجوب حسب الصلاحية',
+                          style: TextStyle(
+                            color: AppColors.ink500,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(
+                    value,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
           ),
         ],
       ),
@@ -180,19 +257,28 @@ class InfoRow extends StatelessWidget {
 }
 
 class EmptyHint extends StatelessWidget {
-  const EmptyHint(this.text, {super.key, this.icon = Icons.info_outline_rounded});
+  const EmptyHint(
+    this.text, {
+    super.key,
+    this.icon = Icons.info_outline_rounded,
+  });
   final String text;
   final IconData icon;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: [
-            Icon(icon, color: AppColors.ink500, size: 18),
-            const SizedBox(width: 8),
-            Expanded(child: Text(text, style: const TextStyle(color: AppColors.ink500, fontSize: 13))),
-          ],
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Row(
+      children: [
+        Icon(icon, color: AppColors.ink500, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(color: AppColors.ink500, fontSize: 13),
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }

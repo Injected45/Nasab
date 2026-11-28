@@ -23,18 +23,18 @@ class FamilyEvent {
   final String date;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type.name,
-        'title': title,
-        'details': details,
-        'date': date,
-      };
+    'id': id,
+    'type': type.name,
+    'title': title,
+    'details': details,
+    'date': date,
+  };
 
   factory FamilyEvent.fromJson(Map<String, dynamic> j) => FamilyEvent(
-        id: j['id'] as int,
-        type: EventType.values.byName(j['type'] as String),
-        title: j['title'] as String,
-        details: j['details'] as String,
-        date: j['date'] as String,
-      );
+    id: j['id'] as int,
+    type: EventType.values.byName(j['type'] as String),
+    title: j['title'] as String,
+    details: j['details'] as String,
+    date: j['date'] as String,
+  );
 }

@@ -1,3 +1,4 @@
+import 'fixtures/sample_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/models/person.dart';
@@ -7,7 +8,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<FamilyStore> fresh() async => FamilyStore.load(await SharedPreferences.getInstance());
+  Future<FamilyStore> fresh() async => FamilyStore.load(
+    await SharedPreferences.getInstance(),
+    persons: samplePersons,
+    marriages: sampleMarriages,
+    events: sampleEvents,
+    selectedId: 7,
+  );
 
   const draft = Person(id: 0, firstName: 'يوسف', fatherId: 7);
 
@@ -16,6 +23,52 @@ void main() {
     expect(s.persons.length, 10);
     expect(s.role, AppRole.superAdmin);
     expect(s.selectedId, 7);
+  });
+
+  test(
+    'addFatherOf puts a new father above a root; refuses when one exists',
+    () async {
+      final s = await fresh();
+      final root = s.persons.firstWhere((p) => p.fatherId == null);
+      final r = s.addFatherOf(root.id, '  جد أعلى ');
+      expect(r.ok, isTrue);
+      final father = s.persons.firstWhere((p) => p.firstName == 'جد أعلى');
+      expect(s.genealogy.byId(root.id)!.fatherId, father.id);
+      expect(s.persons.where((p) => p.fatherId == null).single.id, father.id);
+      expect(s.addFatherOf(root.id, 'آخر').ok, isFalse);
+      expect(s.addFatherOf(father.id, '').ok, isFalse);
+      s.setRole(AppRole.member);
+      expect(s.addFatherOf(father.id, 'فوقه').ok, isFalse);
+    },
+  );
+
+  test(
+    'deletePerson removes the person, descendants, and their marriages',
+    () async {
+      final s = await fresh();
+      expect(s.addPerson(draft).ok, isTrue);
+      final newId = s.persons.last.id;
+      final before = s.persons.length;
+      expect(s.deletePerson(newId).ok, isTrue);
+      expect(s.persons.length, before - 1);
+      expect(s.genealogy.byId(newId), isNull);
+
+      final branch = s.branchIds(7);
+      expect(s.deletePerson(7).ok, isTrue);
+      expect(s.persons.where((p) => branch.contains(p.id)), isEmpty);
+      expect(s.marriages.where((m) => branch.contains(m.husbandId)), isEmpty);
+      expect(
+        s.genealogy.byId(s.selectedId) != null || s.persons.isEmpty,
+        isTrue,
+      );
+    },
+  );
+
+  test('only super admin may delete', () async {
+    final s = await fresh();
+    s.setRole(AppRole.values.firstWhere((r) => r != AppRole.superAdmin));
+    expect(s.deletePerson(7).ok, isFalse);
+    expect(s.persons.length, 10);
   });
 
   test('admin adds directly with a fresh id', () async {
@@ -27,20 +80,26 @@ void main() {
     expect(s.pending, isEmpty);
   });
 
-  test('member proposals go to pending; approve publishes, reject drops', () async {
-    final s = await fresh();
-    s.setRole(AppRole.member);
-    expect(s.addPerson(draft).message, 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.');
-    s.addPerson(draft.copyWith(firstName: 'زيد'));
-    expect(s.persons.length, 10);
-    expect(s.pending.length, 2);
-    s.setRole(AppRole.superAdmin);
-    s.approve(s.pending.first.id);
-    s.reject(s.pending.first.id);
-    expect(s.pending, isEmpty);
-    expect(s.persons.where((p) => p.firstName == 'يوسف').length, 1);
-    expect(s.persons.any((p) => p.firstName == 'زيد'), isFalse);
-  });
+  test(
+    'member proposals go to pending; approve publishes, reject drops',
+    () async {
+      final s = await fresh();
+      s.setRole(AppRole.member);
+      expect(
+        s.addPerson(draft).message,
+        'تم إرسال الطلب إلى قائمة الاعتماد المركزي.',
+      );
+      s.addPerson(draft.copyWith(firstName: 'زيد'));
+      expect(s.persons.length, 10);
+      expect(s.pending.length, 2);
+      s.setRole(AppRole.superAdmin);
+      s.approve(s.pending.first.id);
+      s.reject(s.pending.first.id);
+      expect(s.pending, isEmpty);
+      expect(s.persons.where((p) => p.firstName == 'يوسف').length, 1);
+      expect(s.persons.any((p) => p.firstName == 'زيد'), isFalse);
+    },
+  );
 
   test('approve requires approver role', () async {
     final s = await fresh();
@@ -95,7 +154,9 @@ void main() {
   });
 
   test('corrupt storage falls back to seed', () async {
-    SharedPreferences.setMockInitialValues({FamilyStore.storageKey: '{not json'});
+    SharedPreferences.setMockInitialValues({
+      FamilyStore.storageKey: '{not json',
+    });
     final s = await fresh();
     expect(s.persons.length, 10);
   });

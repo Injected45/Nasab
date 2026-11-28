@@ -1,17 +1,28 @@
 import 'package:flutter/material.dart';
 
+import 'package:provider/provider.dart';
+
 import '../models/person.dart';
+import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
+import 'digits.dart';
 
 /// Opens a searchable bottom sheet and returns the chosen person's id.
-Future<int?> pickPerson(BuildContext context, {required List<Person> persons, String title = 'اختر شخصاً', int? excludeId}) {
+Future<int?> pickPerson(
+  BuildContext context, {
+  required List<Person> persons,
+  String title = 'اختر شخصاً',
+  int? excludeId,
+}) {
   return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: AppColors.sand50,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
     builder: (_) => _PickerSheet(
       title: title,
       persons: persons.where((p) => p.id != excludeId).toList(),
@@ -33,30 +44,53 @@ class _PickerSheetState extends State<_PickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final g = context.read<FamilyStore>().genealogy;
     final list = _q.isEmpty
         ? widget.persons
         : widget.persons
-            .where((p) => p.firstName.contains(_q) || (p.nickname?.contains(_q) ?? false))
-            .toList();
+              .where(
+                (p) =>
+                    p.firstName.contains(_q) ||
+                    (p.nickname?.contains(_q) ?? false),
+              )
+              .toList();
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.7,
       maxChildSize: 0.95,
       builder: (context, controller) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: Column(
           children: [
             const SizedBox(height: 10),
-            Container(width: 42, height: 4, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(4))),
+            Container(
+              width: 42,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-              child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+              child: Text(
+                widget.title,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
+                inputFormatters: kWesternDigits,
                 autofocus: false,
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'ابحث بالاسم أو اللقب...'),
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search_rounded),
+                  hintText: 'ابحث بالاسم أو اللقب...',
+                ),
                 onChanged: (v) => setState(() => _q = v.trim()),
               ),
             ),
@@ -71,9 +105,15 @@ class _PickerSheetState extends State<_PickerSheet> {
                         final p = list[i];
                         return ListTile(
                           leading: PersonAvatar(p, size: 40),
-                          title: Text(p.firstName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          title: Text(
+                            g.nameOf(p),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                           subtitle: Text(p.nickname ?? '—'),
-                          trailing: Text('#${p.id}', style: const TextStyle(color: AppColors.ink500)),
+                          trailing: Text(
+                            '#${p.id}',
+                            style: const TextStyle(color: AppColors.ink500),
+                          ),
                           onTap: () => Navigator.pop(context, p.id),
                         );
                       },
@@ -109,14 +149,25 @@ class PersonField extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () async {
-        final id = await pickPerson(context, persons: persons, title: label, excludeId: excludeId);
+        final id = await pickPerson(
+          context,
+          persons: persons,
+          title: label,
+          excludeId: excludeId,
+        );
         if (id != null) onChanged(id);
       },
       child: InputDecorator(
-        decoration: InputDecoration(labelText: label, suffixIcon: const Icon(Icons.unfold_more_rounded)),
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: const Icon(Icons.unfold_more_rounded),
+        ),
         child: Row(
           children: [
-            if (selected != null) ...[PersonAvatar(selected, size: 28), const SizedBox(width: 8)],
+            if (selected != null) ...[
+              PersonAvatar(selected, size: 28),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Text(
                 selected?.displayName ?? 'اختر...',

@@ -22,7 +22,7 @@ String exportJson(List<Person> persons, {required bool includeSensitive}) {
           'currentPlace': p.currentPlace,
           'verification': p.verification.name,
           'phone': includeSensitive ? p.phone : 'محجوب للخصوصية',
-        }
+        },
     ],
   };
   return const JsonEncoder.withIndent('  ').convert(payload);
@@ -57,7 +57,10 @@ String exportGedcom(List<Person> persons, List<Marriage> marriages) {
   for (final p in persons) {
     final k = famKey(p);
     if (k == null) continue;
-    families.putIfAbsent(k, () => (husband: p.fatherId!, children: [])).children.add(p.id);
+    families
+        .putIfAbsent(k, () => (husband: p.fatherId!, children: []))
+        .children
+        .add(p.id);
   }
   final famIndex = <String, int>{};
   var n = 1;

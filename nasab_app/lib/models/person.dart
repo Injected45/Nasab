@@ -31,6 +31,7 @@ class Person {
     this.phone,
     this.audioTitle,
     this.audioDuration,
+    this.stage = 5,
   });
 
   final int id;
@@ -53,8 +54,20 @@ class Person {
   final String? audioTitle;
   final String? audioDuration;
 
-  String get displayName =>
-      nickname == null || nickname!.isEmpty ? firstName : '$firstName — $nickname';
+  /// Documentation stage (1-5); see [kStages]. Existing records are stage 5.
+  final int stage;
+
+  String get displayName => nickname == null || nickname!.isEmpty
+      ? firstName
+      : '$firstName — $nickname';
+
+  /// Name as it reads after «بن»: «أبو بكر» becomes «أبي بكر» (genitive).
+  String get asFather => firstName.startsWith('أبو ')
+      ? 'أبي ${firstName.substring(4)}'
+      : firstName;
+
+  /// «بن» for a male, «بنت» for a female.
+  String get sonOrDaughter => gender == Gender.female ? 'بنت' : 'بن';
 
   /// Human-friendly year, handling BCE values used for historical ancestors.
   static String formatYear(int? y) {
@@ -84,6 +97,7 @@ class Person {
     Object? phone = _unset,
     Object? audioTitle = _unset,
     Object? audioDuration = _unset,
+    int? stage,
   }) {
     T pick<T>(Object? v, T current) => identical(v, _unset) ? current : v as T;
     return Person(
@@ -106,51 +120,55 @@ class Person {
       phone: pick(phone, this.phone),
       audioTitle: pick(audioTitle, this.audioTitle),
       audioDuration: pick(audioDuration, this.audioDuration),
+      stage: stage ?? this.stage,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'firstName': firstName,
-        'nickname': nickname,
-        'gender': gender.name,
-        'isAlive': isAlive,
-        'fatherId': fatherId,
-        'marriageId': marriageId,
-        'birthYear': birthYear,
-        'deathYear': deathYear,
-        'birthPlace': birthPlace,
-        'currentPlace': currentPlace,
-        'burialPlace': burialPlace,
-        'verification': verification.name,
-        'verificationSource': verificationSource,
-        'isLocked': isLocked,
-        'bio': bio,
-        'phone': phone,
-        'audioTitle': audioTitle,
-        'audioDuration': audioDuration,
-      };
+    'id': id,
+    'firstName': firstName,
+    'nickname': nickname,
+    'gender': gender.name,
+    'isAlive': isAlive,
+    'fatherId': fatherId,
+    'marriageId': marriageId,
+    'birthYear': birthYear,
+    'deathYear': deathYear,
+    'birthPlace': birthPlace,
+    'currentPlace': currentPlace,
+    'burialPlace': burialPlace,
+    'verification': verification.name,
+    'verificationSource': verificationSource,
+    'isLocked': isLocked,
+    'bio': bio,
+    'phone': phone,
+    'audioTitle': audioTitle,
+    'audioDuration': audioDuration,
+    'stage': stage,
+  };
 
   factory Person.fromJson(Map<String, dynamic> j) => Person(
-        id: j['id'] as int,
-        firstName: j['firstName'] as String,
-        nickname: j['nickname'] as String?,
-        gender: Gender.values.byName((j['gender'] as String?) ?? 'male'),
-        isAlive: (j['isAlive'] as bool?) ?? true,
-        fatherId: j['fatherId'] as int?,
-        marriageId: j['marriageId'] as int?,
-        birthYear: j['birthYear'] as int?,
-        deathYear: j['deathYear'] as int?,
-        birthPlace: j['birthPlace'] as String?,
-        currentPlace: j['currentPlace'] as String?,
-        burialPlace: j['burialPlace'] as String?,
-        verification:
-            Verification.values.byName((j['verification'] as String?) ?? 'documented'),
-        verificationSource: j['verificationSource'] as String?,
-        isLocked: (j['isLocked'] as bool?) ?? false,
-        bio: j['bio'] as String?,
-        phone: j['phone'] as String?,
-        audioTitle: j['audioTitle'] as String?,
-        audioDuration: j['audioDuration'] as String?,
-      );
+    id: j['id'] as int,
+    firstName: j['firstName'] as String,
+    nickname: j['nickname'] as String?,
+    gender: Gender.values.byName((j['gender'] as String?) ?? 'male'),
+    isAlive: (j['isAlive'] as bool?) ?? true,
+    fatherId: j['fatherId'] as int?,
+    marriageId: j['marriageId'] as int?,
+    birthYear: j['birthYear'] as int?,
+    deathYear: j['deathYear'] as int?,
+    birthPlace: j['birthPlace'] as String?,
+    currentPlace: j['currentPlace'] as String?,
+    burialPlace: j['burialPlace'] as String?,
+    verification: Verification.values.byName(
+      (j['verification'] as String?) ?? 'documented',
+    ),
+    verificationSource: j['verificationSource'] as String?,
+    isLocked: (j['isLocked'] as bool?) ?? false,
+    bio: j['bio'] as String?,
+    phone: j['phone'] as String?,
+    audioTitle: j['audioTitle'] as String?,
+    audioDuration: j['audioDuration'] as String?,
+    stage: (j['stage'] as int?) ?? 5,
+  );
 }

@@ -23,7 +23,9 @@ EditDecision canModify(AppRole role, Person target, Genealogy g) {
   }
   if (role == AppRole.branchSupervisor) {
     if (!g.isUnder(target.id, kSupervisorBranchRootId)) {
-      return const EditDecision.deny('خارج نطاق الفرع المخصص لك (فرع سالم فقط).');
+      return const EditDecision.deny(
+        'خارج نطاق الفرع المخصص لك (فرع سالم فقط).',
+      );
     }
     return const EditDecision.allow(direct: true);
   }
@@ -31,8 +33,11 @@ EditDecision canModify(AppRole role, Person target, Genealogy g) {
 }
 
 /// Moves all children of [duplicateId] to [targetId], then removes the duplicate.
-List<Person> mergePersons(List<Person> persons,
-    {required int duplicateId, required int targetId}) {
+List<Person> mergePersons(
+  List<Person> persons, {
+  required int duplicateId,
+  required int targetId,
+}) {
   if (duplicateId == targetId) {
     throw ArgumentError('اختر سجلين مختلفين للدمج.');
   }
@@ -57,7 +62,9 @@ EditDecision canAddChild(AppRole role, Person father, Genealogy g) {
   if (role == AppRole.superAdmin) return const EditDecision.allow(direct: true);
   if (role == AppRole.branchSupervisor) {
     if (!g.isUnder(father.id, kSupervisorBranchRootId)) {
-      return const EditDecision.deny('خارج نطاق الفرع المخصص لك (فرع سالم فقط).');
+      return const EditDecision.deny(
+        'خارج نطاق الفرع المخصص لك (فرع سالم فقط).',
+      );
     }
     return const EditDecision.allow(direct: true);
   }

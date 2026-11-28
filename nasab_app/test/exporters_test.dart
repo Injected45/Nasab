@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nasab_app/data/seed_data.dart';
+import 'fixtures/sample_data.dart';
 import 'package:nasab_app/domain/exporters.dart';
 
 void main() {
   test('JSON export masks phones when not sensitive', () {
-    final out = jsonDecode(exportJson(seedPersons, includeSensitive: false)) as Map;
+    final out =
+        jsonDecode(exportJson(samplePersons, includeSensitive: false)) as Map;
     expect(out['app'], 'نسب برعاص');
     expect(out['totalPersons'], 10);
     final p6 = (out['data'] as List).firstWhere((e) => e['id'] == 6);
@@ -14,13 +15,14 @@ void main() {
   });
 
   test('JSON export keeps phones when sensitive', () {
-    final out = jsonDecode(exportJson(seedPersons, includeSensitive: true)) as Map;
+    final out =
+        jsonDecode(exportJson(samplePersons, includeSensitive: true)) as Map;
     final p6 = (out['data'] as List).firstWhere((e) => e['id'] == 6);
     expect(p6['phone'], '+218-91-0000001');
   });
 
   test('GEDCOM export is structurally valid', () {
-    final ged = exportGedcom(seedPersons, seedMarriages);
+    final ged = exportGedcom(samplePersons, sampleMarriages);
     final lines = ged.trim().split('\n');
     expect(lines.first, '0 HEAD');
     expect(lines.last, '0 TRLR');

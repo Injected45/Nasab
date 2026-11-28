@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nasab_app/data/seed_data.dart';
+import 'fixtures/sample_data.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/person.dart';
 
 void main() {
-  final g = Genealogy(seedPersons, seedMarriages);
+  final g = Genealogy(samplePersons, sampleMarriages);
 
   test('ancestorsOf walks to the root, self first', () {
     expect(g.ancestorsOf(7).map((p) => p.id), [7, 6, 4, 3, 2, 1]);

@@ -5,6 +5,7 @@ import '../models/family_event.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/digits.dart';
 import '../widgets/page_header.dart';
 import 'person_detail_screen.dart';
 
@@ -41,6 +42,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: 'نسب برعاص',
           subtitle: 'الأنساب • البطون • الذاكرة العائلية',
           bottom: TextField(
+            inputFormatters: kWesternDigits,
             controller: _search,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
@@ -73,9 +75,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 leading: PersonAvatar(p, size: 40),
-                                title: Text(p.firstName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                subtitle: Text([p.nickname, p.currentPlace].whereType<String>().join(' • ')),
-                                trailing: const Icon(Icons.chevron_left_rounded),
+                                title: Text(
+                                  store.genealogy.nameOf(p),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  [
+                                    p.nickname,
+                                    p.currentPlace,
+                                  ].whereType<String>().join(' • '),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_left_rounded,
+                                ),
                                 onTap: () {
                                   store.select(p.id);
                                   setState(_search.clear);
@@ -96,10 +110,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 crossAxisSpacing: 10,
                 childAspectRatio: 1.75,
                 children: [
-                  _StatTile(icon: Icons.groups_rounded, value: '${store.persons.length}', label: 'فرد مسجل', sub: '$living على قيد الحياة'),
-                  _StatTile(icon: Icons.stacked_line_chart_rounded, value: '${g.maxDepth + 1}', label: 'جيل في العمود'),
-                  _StatTile(icon: Icons.diversity_3_rounded, value: '$batnCount', label: 'بطن / زواج'),
-                  _StatTile(icon: Icons.place_rounded, value: '$places', label: 'موطن للفروع'),
+                  _StatTile(
+                    icon: Icons.groups_rounded,
+                    value: '${store.persons.length}',
+                    label: 'فرد مسجل',
+                    sub: '$living على قيد الحياة',
+                  ),
+                  _StatTile(
+                    icon: Icons.stacked_line_chart_rounded,
+                    value: '${g.maxDepth + 1}',
+                    label: 'جيل في العمود',
+                  ),
+                  _StatTile(
+                    icon: Icons.diversity_3_rounded,
+                    value: '$batnCount',
+                    label: 'بطن / زواج',
+                  ),
+                  _StatTile(
+                    icon: Icons.place_rounded,
+                    value: '$places',
+                    label: 'موطن للفروع',
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -115,7 +146,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 child: Column(
                   children: [
-                    if (store.events.isEmpty) const EmptyHint('لا توجد إشعارات حالياً.'),
+                    if (store.events.isEmpty)
+                      const EmptyHint('لا توجد إشعارات حالياً.'),
                     for (final ev in store.events) _EventTile(ev),
                   ],
                 ),
@@ -141,19 +173,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               SegmentedButton<EventType>(
                 showSelectedIcon: false,
-                segments: [for (final t in EventType.values) ButtonSegment(value: t, label: Text(t.label))],
+                segments: [
+                  for (final t in EventType.values)
+                    ButtonSegment(value: t, label: Text(t.label)),
+                ],
                 selected: {type},
                 onSelectionChanged: (s) => setLocal(() => type = s.first),
               ),
               const SizedBox(height: 12),
-              TextField(controller: title, decoration: const InputDecoration(labelText: 'العنوان')),
+              TextField(
+                inputFormatters: kWesternDigits,
+                controller: title,
+                decoration: const InputDecoration(labelText: 'العنوان'),
+              ),
               const SizedBox(height: 8),
-              TextField(controller: details, maxLines: 3, decoration: const InputDecoration(labelText: 'التفاصيل')),
+              TextField(
+                inputFormatters: kWesternDigits,
+                controller: details,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'التفاصيل'),
+              ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نشر')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('نشر'),
+            ),
           ],
         ),
       ),
@@ -162,7 +212,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (title.text.trim().isEmpty) {
         showToast(context, 'يرجى كتابة عنوان للإشعار.');
       } else {
-        context.read<FamilyStore>().postEvent(type: type, title: title.text.trim(), details: details.text.trim());
+        context.read<FamilyStore>().postEvent(
+          type: type,
+          title: title.text.trim(),
+          details: details.text.trim(),
+        );
         showToast(context, 'تم إرسال إشعار لأعضاء العائلة.');
       }
     }
@@ -172,7 +226,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.icon, required this.value, required this.label, this.sub});
+  const _StatTile({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.sub,
+  });
   final IconData icon;
   final String value;
   final String label;
@@ -191,7 +250,10 @@ class _StatTile extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: AppColors.emerald100, borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(
+              color: AppColors.emerald100,
+              borderRadius: BorderRadius.circular(14),
+            ),
             child: Icon(icon, color: AppColors.emerald800),
           ),
           const SizedBox(width: 10),
@@ -200,10 +262,30 @@ class _StatTile extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.emerald900, height: 1.1)),
-                Text(label, style: const TextStyle(fontSize: 12, color: AppColors.ink500), overflow: TextOverflow.ellipsis),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.emerald900,
+                    height: 1.1,
+                  ),
+                ),
+                Text(
+                  label,
+                  style: const TextStyle(fontSize: 12, color: AppColors.ink500),
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (sub != null)
-                  Text(sub!, style: const TextStyle(fontSize: 10.5, color: AppColors.gold600, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                  Text(
+                    sub!,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.gold600,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),
@@ -220,12 +302,14 @@ class _SelectedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
-    final p = store.selected;
+    final p = store.selected!;
     final chain = store.genealogy.ancestorsOf(p.id);
-    final nasab = chain.take(5).map((e) => e.firstName).join(' بن ');
+    final nasab = store.genealogy.nasabOf(p.id, limit: 5);
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [AppColors.gold100, Colors.white]),
+        gradient: const LinearGradient(
+          colors: [AppColors.gold100, Colors.white],
+        ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFFECD496)),
       ),
@@ -241,9 +325,29 @@ class _SelectedCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('الشخص المحدد', style: TextStyle(fontSize: 11.5, color: AppColors.gold600, fontWeight: FontWeight.w700)),
-                    Text(p.firstName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    if (p.nickname != null) Text(p.nickname!, style: const TextStyle(color: AppColors.ink500, fontSize: 12.5)),
+                    const Text(
+                      'الشخص المحدد',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.gold600,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      store.genealogy.nameOf(p),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (p.nickname != null)
+                      Text(
+                        p.nickname!,
+                        style: const TextStyle(
+                          color: AppColors.ink500,
+                          fontSize: 12.5,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -253,7 +357,11 @@ class _SelectedCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             chain.length > 5 ? '$nasab …' : nasab,
-            style: AppTheme.brand(context, size: 17, color: AppColors.emerald900),
+            style: AppTheme.brand(
+              context,
+              size: 17,
+              color: AppColors.emerald900,
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -311,13 +419,24 @@ class _EventTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(ev.title, style: const TextStyle(fontWeight: FontWeight.w800))),
+                    Expanded(
+                      child: Text(
+                        ev.title,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
                     PillBadge(ev.date),
                   ],
                 ),
                 if (ev.details.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(ev.details, style: const TextStyle(color: AppColors.ink500, fontSize: 12.5)),
+                  Text(
+                    ev.details,
+                    style: const TextStyle(
+                      color: AppColors.ink500,
+                      fontSize: 12.5,
+                    ),
+                  ),
                 ],
               ],
             ),
