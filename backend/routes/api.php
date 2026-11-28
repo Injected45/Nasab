@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\PersonController;
 use App\Http\Controllers\Api\V1\SettingController;
 use App\Http\Controllers\Api\V1\StatsController;
 use App\Http\Controllers\Api\V1\TreeController;
+use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -44,5 +45,9 @@ Route::prefix('v1')->group(function () {
         Route::put('settings', [SettingController::class, 'update']);
 
         Route::get('stats/locations', [StatsController::class, 'locations']);
+
+        Route::get('users', [UserController::class, 'index']);
+        Route::post('users', [UserController::class, 'store']);
+        Route::put('users/{user}', [UserController::class, 'update'])->whereNumber('user');
     });
 });
