@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChangeRequestController;
 use App\Http\Controllers\Api\V1\EventController;
@@ -56,6 +57,8 @@ Route::prefix('v1')->group(function () {
 
         Route::post('exports', [ExportController::class, 'store']);
         Route::get('exports/{export}', [ExportController::class, 'show'])->whereNumber('export');
+
+        Route::get('audit-logs', [AuditLogController::class, 'index']);
 
         Route::get('users', [UserController::class, 'index']);
         Route::post('users', [UserController::class, 'store']);
