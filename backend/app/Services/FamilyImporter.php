@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Event;
 use App\Models\Marriage;
 use App\Models\Person;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,12 @@ class FamilyImporter
         'historicalSource' => 'historical_source', 'historical_source' => 'historical_source',
     ];
 
+    private const EVENT_TYPES = [
+        'new_birth' => 'new_birth', 'newBirth' => 'new_birth',
+        'gathering' => 'gathering',
+        'death_notice' => 'death_notice', 'deathNotice' => 'death_notice',
+    ];
+
     private const ORIGIN = [
         'inside' => 'inside', 'داخل العائلة/القبيلة' => 'inside',
         'outside' => 'outside', 'من خارج العائلة/القبيلة' => 'outside',
@@ -33,15 +40,16 @@ class FamilyImporter
     ) {}
 
     /**
-     * @return array{persons:int, marriages:int, kept_ids:bool}
+     * @return array{persons:int, marriages:int, events:int, kept_ids:bool}
      *
      * @throws \InvalidArgumentException with an explanation when the file is invalid
      */
     public function import(array $data): array
     {
         [$persons, $marriages] = $this->validate($data);
+        $events = $this->validateEvents($data['events'] ?? []);
 
-        return DB::transaction(function () use ($persons, $marriages) {
+        return DB::transaction(function () use ($persons, $marriages, $events) {
             $keep = Person::withTrashed()->doesntExist() && Marriage::withTrashed()->doesntExist();
             $version = $this->versions->bump();
             $personIds = [];
@@ -76,6 +84,7 @@ class FamilyImporter
             foreach ($marriages as $m) {
                 $row = new Marriage([
                     'husband_id' => $personIds[$m['husband_id']],
+                    'wife_id' => $m['wife_id'] === null ? null : $personIds[$m['wife_id']],
                     'wife_name' => $m['wife_name'],
                     'origin_type' => $m['origin_type'],
                     'order' => $m['order'],
@@ -88,16 +97,21 @@ class FamilyImporter
                 $marriageIds[$m['id']] = $row->id;
             }
             foreach ($persons as $p) {
-                if ($p['father_id'] === null && $p['marriage_id'] === null) {
+                if ($p['father_id'] === null && $p['mother_id'] === null && $p['marriage_id'] === null) {
                     continue;
                 }
                 Person::query()->whereKey($personIds[$p['id']])->update([
                     'father_id' => $p['father_id'] === null ? null : $personIds[$p['father_id']],
+                    'mother_id' => $p['mother_id'] === null ? null : $personIds[$p['mother_id']],
                     'marriage_id' => $p['marriage_id'] === null ? null : $marriageIds[$p['marriage_id']],
                 ]);
             }
 
-            $result = ['persons' => count($persons), 'marriages' => count($marriages), 'kept_ids' => $keep];
+            foreach ($events as $e) {
+                Event::query()->create($e);
+            }
+
+            $result = ['persons' => count($persons), 'marriages' => count($marriages), 'events' => count($events), 'kept_ids' => $keep];
             $this->audit->log(null, 'tree.imported', 'tree', null, null, $result);
 
             return $result;
@@ -141,6 +155,7 @@ class FamilyImporter
                 'gender' => $gender,
                 'is_alive' => (bool) ($p['isAlive'] ?? true),
                 'father_id' => $p['fatherId'] ?? null,
+                'mother_id' => $p['motherId'] ?? null,
                 'marriage_id' => $p['marriageId'] ?? null,
                 'birth_year' => $p['birthYear'] ?? null,
                 'death_year' => $p['deathYear'] ?? null,
@@ -169,9 +184,14 @@ class FamilyImporter
             if ($origin === null) {
                 throw new \InvalidArgumentException("marriage $id: unknown originType \"{$m['originType']}\".");
             }
+            $wifeId = $m['wifeId'] ?? null;
+            if ($wifeId !== null && ! isset($persons[$wifeId])) {
+                throw new \InvalidArgumentException("marriage $id: wife $wifeId is not in the file.");
+            }
             $marriages[$id] = [
                 'id' => $id,
                 'husband_id' => $m['husbandId'],
+                'wife_id' => $wifeId,
                 'wife_name' => trim((string) ($m['wifeName'] ?? '')) ?: '—',
                 'origin_type' => $origin,
                 'order' => (int) ($m['order'] ?? 1),
@@ -181,6 +201,9 @@ class FamilyImporter
         foreach ($persons as $id => $p) {
             if ($p['father_id'] !== null && ! isset($persons[$p['father_id']])) {
                 throw new \InvalidArgumentException("person $id: father {$p['father_id']} is not in the file.");
+            }
+            if ($p['mother_id'] !== null && ! isset($persons[$p['mother_id']])) {
+                throw new \InvalidArgumentException("person $id: mother {$p['mother_id']} is not in the file.");
             }
             if ($p['marriage_id'] !== null) {
                 $m = $marriages[$p['marriage_id']] ?? null;
@@ -203,6 +226,32 @@ class FamilyImporter
         }
 
         return [array_values($persons), array_values($marriages)];
+    }
+
+    /** @return list<array{type:string,title:string,details:?string,event_date:?string}> */
+    private function validateEvents(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            throw new \InvalidArgumentException('"events" must be a list.');
+        }
+        $out = [];
+        foreach ($raw as $i => $e) {
+            $type = self::EVENT_TYPES[$e['type'] ?? ''] ?? null;
+            $title = trim((string) ($e['title'] ?? ''));
+            if ($type === null || $title === '') {
+                throw new \InvalidArgumentException("events[$i]: unknown type or empty title.");
+            }
+            $date = $e['eventDate'] ?? $e['event_date'] ?? null;
+            $out[] = [
+                'type' => $type,
+                'title' => $title,
+                'details' => self::text($e['details'] ?? null),
+                // Older app exports carried display text such as «اليوم»; keep real dates only.
+                'event_date' => is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : null,
+            ];
+        }
+
+        return $out;
     }
 
     private static function text(mixed $v): ?string

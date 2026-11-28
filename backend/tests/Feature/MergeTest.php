@@ -60,3 +60,13 @@ it('is admin only', function () {
     merge(User::factory()->supervisor(4)->create(), 10, 4)
         ->assertStatus(403)->assertJsonPath('message', 'دمج التكرارات متاح للإدارة العليا فقط.');
 });
+
+it('re-points mother and wife links to the kept record', function () {
+    $child = Person::create(['first_name' => 'ابن الأم', 'father_id' => 7, 'mother_id' => 10]);
+    $m = Marriage::create(['husband_id' => 7, 'wife_id' => 10, 'wife_name' => 'الزوجة', 'origin_type' => 'inside']);
+
+    merge($this->admin, 10, 4)->assertOk();
+    expect($child->fresh()->mother_id)->toBe(4)
+        ->and($m->fresh()->wife_id)->toBe(4);
+});
+

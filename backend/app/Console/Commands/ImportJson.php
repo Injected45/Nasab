@@ -33,9 +33,10 @@ class ImportJson extends Command
         }
 
         $this->info(sprintf(
-            'Imported %d persons and %d marriages (%s).',
+            'Imported %d persons, %d marriages and %d events (%s).',
             $result['persons'],
             $result['marriages'],
+            $result['events'],
             $result['kept_ids'] ? 'original ids kept' : 'ids remapped',
         ));
 

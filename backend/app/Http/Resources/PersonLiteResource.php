@@ -25,6 +25,7 @@ class PersonLiteResource extends JsonResource
             'gender' => $this->gender->value,
             'is_alive' => $this->is_alive,
             'father_id' => $this->father_id,
+            'mother_id' => $this->mother_id,
             'marriage_id' => $this->marriage_id,
             'birth_year' => $this->birth_year,
             'death_year' => $this->death_year,

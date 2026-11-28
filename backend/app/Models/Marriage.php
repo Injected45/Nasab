@@ -27,6 +27,7 @@ class Marriage extends Model
         return [
             'origin_type' => OriginType::class,
             'husband_id' => 'integer',
+            'wife_id' => 'integer',
             'order' => 'integer',
             'version' => 'integer',
             'tree_version' => 'integer',

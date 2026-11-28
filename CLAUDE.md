@@ -1,0 +1,133 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+**نسب برعاص (Nasab Baraas)** is an Arabic, right-to-left family-genealogy system for the Baraasa Ashraf. The lineage runs patrilineally from آدم through the Prophet ﷺ's line to محمد «برعاص» (person id 66) and the local families under him. It is a monorepo:
+
+- `backend/`: Laravel 12 REST API (PHP 8.2+, MySQL 8 / MariaDB), Sanctum bearer tokens, Pest tests.
+- `nasab_app/`: Flutter 3.41 client (Android/iOS/web/Windows), `provider` for state.
+- `docs/`:
+  - `operations.md`: deploy, backups, monitoring, privacy.
+  - `release.md`: app builds and signing.
+  - `superpowers/plans/`: the design plans. `2026-11-28-laravel-mysql-backend.md` holds the API contract, schema and design decisions.
+- `index (2).html`: the original single-file React prototype the app was ported from. It is historical, not used.
+
+All user-facing text, including API error messages, is Arabic. Reuse existing wording rather than inventing new strings.
+
+## Commands
+
+### Backend (run in `backend/`)
+
+```bash
+./vendor/bin/pest                                   # full suite (needs MySQL; DB nasab_testing, see phpunit.xml)
+./vendor/bin/pest tests/Feature/MergeTest.php       # one file
+./vendor/bin/pest --filter="re-parents children"    # one test by name
+php artisan migrate:fresh --seed                    # local DB "nasab": real family data + 3 dev accounts
+php artisan serve --host=0.0.0.0 --port=8000        # API at http://127.0.0.1:8000/api/v1
+php artisan queue:work                              # needed for exports (queue driver = database)
+php artisan nasab:import-json <file.json>           # import a family file (all-or-nothing)
+php artisan nasab:create-admin "<name>" <phone>     # first production account
+```
+
+Locally, MySQL is XAMPP MariaDB 10.4 (`root`, no password). CI runs MySQL 8.0 (`.github/workflows/ci.yml`).
+
+Dev accounts created by `db:seed` all use the password `password`:
+
+| Role | Phone |
+|---|---|
+| `super_admin` | `+218910000000` |
+| `branch_supervisor` (branch rooted at 66) | `+218910000001` |
+| `member` | `+218910000002` |
+
+Never run `db:seed` in production.
+
+### Shared database data (team seed)
+
+Everyone on the team gets the same data from one committed file: `backend/database/data/prophet_family.json`. It holds the real tree: 247 persons, 25 marriages, wife/mother links and `stage`.
+
+- **Get the shared data:** `php artisan migrate:fresh --seed` (in `backend/`). It wipes your local DB and loads that file plus the 3 dev accounts.
+- **Share your local data changes:**
+  1. Run `php artisan nasab:export-json`. This overwrites the seed file from your DB.
+  2. Review `git diff backend/database/data/prophet_family.json`, then commit and push.
+  3. Teammates pull and run `migrate:fresh --seed`.
+  - The round trip is lossless: export → reseed → export gives a byte-identical file (`tests/Feature/ExportJsonTest.php`).
+- **Privacy:** by default the export **omits phones and living persons' `current_place`**, because the file goes into git. `--include-private` keeps them; use it only with a path outside the repo, e.g. `php artisan nasab:export-json ~/nasab-full.json --include-private`.
+- **Not in the seed:** users, change requests, audit logs, exports and narration audio. Merged (soft-deleted) persons are not exported either.
+- **Load another family file:** `php artisan nasab:import-json <file>`. It validates everything first, keeps ids on an empty tree and remaps them otherwise.
+- **Full local snapshot** (everything, including users, for your own machine; don't commit it):
+
+  ```bash
+  "C:/xampp/mysql/bin/mysqldump.exe" -uroot --single-transaction --default-character-set=utf8mb4 nasab > nasab-backup.sql
+  "C:/xampp/mysql/bin/mysql.exe" -uroot --default-character-set=utf8mb4 nasab < nasab-backup.sql
+  ```
+
+  Production backups: `backend/deploy/backup.sh`, described in `docs/operations.md`.
+
+### App (run in `nasab_app/`)
+
+```bash
+flutter analyze
+flutter test                                        # all tests
+flutter test test/state/family_store_test.dart      # one file
+flutter test --plain-name "410 triggers a full reload"
+flutter run -d emulator-5554                        # debug: talks to http://10.0.2.2:8000/api/v1
+flutter build apk --release --dart-define=API_BASE_URL=https://api.<domain>/api/v1
+```
+
+`API_BASE_URL` is required for release builds; `lib/core/config.dart` asserts it. Debug builds allow cleartext HTTP through `android/app/src/debug/AndroidManifest.xml` only.
+
+## Architecture
+
+### The server is the single authority
+Permissions and privacy are enforced in the API. The app only hides buttons, using flags the server sends.
+
+- **Permissions:** `app/Services/PersonPermissions.php` returns an `EditDecision{ok, direct, reason}`. `PersonPolicy` is a thin Gate adapter over it.
+- **Roles:**
+  - `super_admin` writes directly.
+  - `branch_supervisor` writes directly inside their branch. The branch is `users.branch_root_person_id`; never hardcode a person id. When re-parenting, both the old and the new father must be in scope.
+  - `member` writes become `change_requests` (HTTP 202) that a super admin approves. Approval re-validates the payload against the *current* tree (`ChangeRequestReviewer`).
+- **Locked ancestors** (`is_locked`) can only be edited by a super admin, but locking does not block adding children under them.
+- **Privacy:** `app/Support/SensitiveFields.php` decides who sees `phone` and the `current_place` of *living* persons. The rule is: role `view_sensitive`, or the setting `hide_sensitive_for_members = false`. Resources null out masked fields and list them in `masked`. The setting is memoized per request: call `SensitiveFields::flush()` after changing it; `tests/TestCase.php` does this between tests. `tests/Feature/SensitiveDataLeakTest.php` checks every read path. Extend it whenever you add an endpoint that returns persons.
+
+### Every tree write goes through one path
+`PersonWriter` (create/update), `MergeService`, `ChangeRequestReviewer`, `NarrationController` and `MarriageController` each do the same four things:
+1. Run in a DB transaction.
+2. Bump the person/marriage `version` (optimistic lock: a stale `version` gets 409).
+3. Call `TreeVersion::touch()`.
+4. Write an `AuditLogger` row.
+
+`TreeVersion::bump()` row-locks the `settings.tree_version` counter until commit, so versions become visible in order. That ordering is what makes delta sync safe. Merges soft-delete the duplicate and set `merged_into_id`; nothing is hard-deleted.
+
+### Sync protocol (app ⇄ API)
+The app holds the whole tree on the device:
+- `GET /tree/snapshot` downloads it, with an ETag per privacy class.
+- `GET /tree/changes?since=<version>` then returns only the changed rows plus `deleted.persons`.
+- A `410` means the client must re-download the snapshot. It happens when `since` is in the future, or older than `tree_reset_version`, which is bumped when the privacy setting changes.
+
+Changing a user's role or branch revokes their tokens, so devices reload under the new privacy class.
+
+### App layers (`nasab_app/lib/`)
+- `core/`: `ApiClient` (Dio; maps errors to `ApiException` with the Arabic message and field errors; a 401 triggers `AuthStore.onUnauthorized`) and `TokenStore` (secure storage for the token and the last `/me`, so the app can open offline).
+- `data/repositories/`: `FamilyRepository` interface, with one method per endpoint; `ApiFamilyRepository`; `SnapshotCache` (a file, or shared_preferences on web).
+- `state/`:
+  - `AuthStore`: session status.
+  - `FamilyStore`: cache first, then delta sync, offline flag, server-first writes followed by `refresh()`. The cache is tagged with an owner (`Me.cacheOwner`) and discarded for another account. `SessionScope` clears the store on any sign-out.
+- `domain/`: pure client-side queries over the cached tree (`Genealogy`: ancestors, batns, kinship, search) and `arabic_normalizer.dart`. That file must stay identical to `backend/app/Support/ArabicNormalizer.php`; tests on both sides pin the same cases.
+- `screens/`: home shell with 4 tabs (dashboard, tree, kinship, admin), plus person detail, person form, users, login, splash. The person card trusts the server's `can{update, direct, add_child, reason}`. Edits send only `Person.changedFields()`, which never includes masked fields, so a hidden phone can't be overwritten.
+
+### Data model notes
+- **Batn (بطن):** a `marriages` row. Children point to `father_id` and `marriage_id`, and the marriage must belong to that father.
+- **Women:** the data has women (`gender`), but fathers must be male.
+- **Mother and wife links:** `persons.mother_id` traces a few families through a mother. `marriages.wife_id` links a wife who has her own person record. Both are imported, exported, returned by the API and re-pointed on merge; the app does not display them yet.
+- **`persons.stage`:** preserved from the source data file. Its values are 1 (Prophet's lineage), 2 (Ashraf line to برعاص) and 5 (local families). The app doesn't use it.
+- **Seed data:**
+  - Real data: `backend/database/data/prophet_family.json`, about 247 persons and 80 generations deep. UI that recurses per generation breaks on it; the full-tree view is a flat list for that reason.
+  - Test fixture: `DevFamilySeeder`, the 10-person demo family from the prototype. Backend tests use it, and so does the app via `test/fixtures/seed_data.dart`. Server and client tests share its ids and expectations.
+
+## Testing conventions
+
+- **Widget tests:** use `test/helpers.dart` (`pumpApp(tester, role:, repo:)`) with `test/fakes/fake_family_repository.dart` and `fake_auth_api.dart`. Never use Dio inside `testWidgets`: its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
+- **`setState`:** never use an arrow closure that returns an assigned `Future` (`setState(() => _f = repo.x())`). Debug builds reject it and the screen silently never refreshes.
+- **Dialog text controllers:** give dialogs their own `StatefulWidget` that owns the controllers. Disposing them right after `showDialog` returns crashes during the closing animation.

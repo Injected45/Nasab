@@ -48,6 +48,7 @@ class Person extends Model
             'birth_year' => 'integer',
             'death_year' => 'integer',
             'father_id' => 'integer',
+            'mother_id' => 'integer',
             'marriage_id' => 'integer',
             'version' => 'integer',
             'tree_version' => 'integer',
@@ -67,6 +68,11 @@ class Person extends Model
     public function father(): BelongsTo
     {
         return $this->belongsTo(Person::class, 'father_id');
+    }
+
+    public function mother(): BelongsTo
+    {
+        return $this->belongsTo(Person::class, 'mother_id');
     }
 
     public function children(): HasMany

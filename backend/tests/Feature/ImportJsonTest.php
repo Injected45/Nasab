@@ -89,3 +89,34 @@ it('imports the real Baraasa family file intact', function () use ($real) {
         expect(Person::find($p['id'])->father_id)->toBe($p['fatherId']);
     }
 });
+
+// The source file links wives (marriages.wifeId) and mothers (persons.motherId)
+// to person records; both must survive import, remapping and export.
+it('keeps wife and mother links from the family file', function () use ($real) {
+    $this->artisan('nasab:import-json', ['path' => $real])->assertSuccessful();
+
+    expect(Marriage::find(115)->wife_id)->toBe(29)       // فاطمة الزهراء, wife of علي
+        ->and(Marriage::find(120)->wife_id)->toBeNull()
+        ->and(Person::find(238)->mother_id)->toBe(133)
+        ->and(Person::whereNotNull('mother_id')->count())->toBe(4)
+        ->and(Marriage::whereNotNull('wife_id')->count())->toBe(7);
+});
+
+it('remaps wife and mother links when ids are remapped', function () use ($real) {
+    $this->seed(DevFamilySeeder::class);
+    $this->artisan('nasab:import-json', ['path' => $real])->assertSuccessful();
+
+    $hareebiya = Person::where('first_name', 'الحريبية')->first();
+    $source = collect(json_decode(file_get_contents($real), true)['persons'])->keyBy('id');
+    expect(Person::find($hareebiya->mother_id)->first_name)->toBe($source[133]['firstName']);
+});
+
+it('refuses a mother or wife missing from the file', function () {
+    $bad = tempnam(sys_get_temp_dir(), 'fam');
+    file_put_contents($bad, json_encode(['persons' => [
+        ['id' => 1, 'firstName' => 'أ', 'gender' => 'male', 'isAlive' => false, 'verification' => 'documented', 'isLocked' => false, 'motherId' => 99],
+    ], 'marriages' => []]));
+    $this->artisan('nasab:import-json', ['path' => $bad])->assertFailed();
+    expect(Person::count())->toBe(0);
+});
+
