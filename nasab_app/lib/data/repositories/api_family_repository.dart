@@ -65,6 +65,20 @@ class ApiFamilyRepository implements FamilyRepository {
       );
 
   @override
+  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname}) async {
+    final j = (await api.post('/persons/$childId/father', data: {
+      'first_name': name,
+      'nickname': ?nickname,
+    }))
+        .json;
+    return Applied(Person.fromApi(j), j['message'] as String? ?? 'تمت إضافة الأب.');
+  }
+
+  @override
+  Future<String> deletePerson(int id) async =>
+      (await api.delete('/persons/$id')).json['message'] as String;
+
+  @override
   Future<Person> uploadNarration(int personId, List<int> bytes, String filename, String title,
       {int? durationSec, void Function(double progress)? onProgress}) async {
     final form = FormData.fromMap({

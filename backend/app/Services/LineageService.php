@@ -12,16 +12,19 @@ class LineageService
 {
     private const MAX_DEPTH = 500;
 
-    /** @return list<int> the person first, then each father up to the root. */
+    /**
+     * @return list<int> the person first, then each parent up to the root: the
+     *  father, or the mother for a child recorded under her alone.
+     */
     public function ancestorIds(int $personId): array
     {
         $rows = DB::select(
-            'WITH RECURSIVE chain (id, father_id, depth, path) AS (
-                SELECT id, father_id, 0, CAST(id AS CHAR(4000))
+            'WITH RECURSIVE chain (id, parent_id, depth, path) AS (
+                SELECT id, COALESCE(father_id, mother_id), 0, CAST(id AS CHAR(4000))
                 FROM persons WHERE id = ? AND deleted_at IS NULL
                 UNION ALL
-                SELECT p.id, p.father_id, c.depth + 1, CONCAT(c.path, \',\', p.id)
-                FROM persons p JOIN chain c ON p.id = c.father_id
+                SELECT p.id, COALESCE(p.father_id, p.mother_id), c.depth + 1, CONCAT(c.path, \',\', p.id)
+                FROM persons p JOIN chain c ON p.id = c.parent_id
                 WHERE p.deleted_at IS NULL
                   AND c.depth < ?
                   AND FIND_IN_SET(p.id, c.path) = 0

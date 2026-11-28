@@ -2,6 +2,9 @@ import '../models/app_role.dart';
 import '../models/person.dart';
 import 'genealogy.dart';
 
+/// UI hints only: the server (backend/app/Services/PersonPermissions.php)
+/// decides every write. A supervisor's branch comes from the signed-in
+/// account ([branchRootId]), never a fixed id.
 class EditDecision {
   const EditDecision.allow({required this.direct}) : ok = true, reason = null;
   const EditDecision.deny(this.reason) : ok = false, direct = false;
@@ -13,29 +16,57 @@ class EditDecision {
   final String? reason;
 }
 
-/// UI hint only; the server re-checks every write. A supervisor's branch
-/// comes from the signed-in account ([branchRootId]).
-EditDecision canModify(AppRole role, Person target, Genealogy g, {int? branchRootId}) {
+EditDecision canModify(
+  AppRole role,
+  Person target,
+  Genealogy g, {
+  int? branchRootId,
+}) {
   if (role == AppRole.superAdmin) return const EditDecision.allow(direct: true);
   if (target.isLocked && !role.canEditLocked) {
     return const EditDecision.deny('الأصل التاريخي مقفل للإدارة العليا فقط.');
   }
   if (role == AppRole.branchSupervisor) {
-    return _inBranch(g, target.id, branchRootId) ?? const EditDecision.allow(direct: true);
+    return _inBranch(g, target.id, branchRootId) ??
+        const EditDecision.allow(direct: true);
+  }
+  return const EditDecision.allow(direct: false);
+}
+
+/// Adding a child only requires the parent to be inside the role's scope;
+/// a locked ancestor's record is protected, not its ability to have
+/// descendants recorded.
+EditDecision canAddChild(
+  AppRole role,
+  Person father,
+  Genealogy g, {
+  int? branchRootId,
+}) {
+  if (role == AppRole.superAdmin) return const EditDecision.allow(direct: true);
+  if (role == AppRole.branchSupervisor) {
+    return _inBranch(g, father.id, branchRootId) ??
+        const EditDecision.allow(direct: true);
   }
   return const EditDecision.allow(direct: false);
 }
 
 EditDecision? _inBranch(Genealogy g, int personId, int? branchRootId) {
   final root = g.byId(branchRootId);
-  if (root == null) return const EditDecision.deny('لم يُحدد فرع لهذا المشرف.');
+  if (root == null) {
+    return const EditDecision.deny('لم يُحدد فرع لهذا المشرف.');
+  }
   if (g.isUnder(personId, root.id)) return null;
-  return EditDecision.deny('خارج نطاق الفرع المخصص لك (فرع ${root.firstName} فقط).');
+  return EditDecision.deny(
+    'خارج نطاق الفرع المخصص لك (فرع ${root.firstName} فقط).',
+  );
 }
 
 /// Moves all children of [duplicateId] to [targetId], then removes the duplicate.
-List<Person> mergePersons(List<Person> persons,
-    {required int duplicateId, required int targetId}) {
+List<Person> mergePersons(
+  List<Person> persons, {
+  required int duplicateId,
+  required int targetId,
+}) {
   if (duplicateId == targetId) {
     throw ArgumentError('اختر سجلين مختلفين للدمج.');
   }
@@ -49,17 +80,9 @@ List<Person> mergePersons(List<Person> persons,
   return [
     for (final p in persons)
       if (p.id != duplicateId)
-        p.fatherId == duplicateId ? p.copyWith(fatherId: targetId) : p,
+        p.copyWith(
+          fatherId: p.fatherId == duplicateId ? targetId : p.fatherId,
+          motherId: p.motherId == duplicateId ? targetId : p.motherId,
+        ),
   ];
-}
-
-/// Adding a child only requires the father to be inside the role's scope;
-/// a locked ancestor's record is protected, not its ability to have
-/// descendants recorded.
-EditDecision canAddChild(AppRole role, Person father, Genealogy g, {int? branchRootId}) {
-  if (role == AppRole.superAdmin) return const EditDecision.allow(direct: true);
-  if (role == AppRole.branchSupervisor) {
-    return _inBranch(g, father.id, branchRootId) ?? const EditDecision.allow(direct: true);
-  }
-  return const EditDecision.allow(direct: false);
 }

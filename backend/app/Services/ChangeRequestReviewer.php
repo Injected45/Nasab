@@ -30,7 +30,8 @@ class ChangeRequestReviewer
             $warning = null;
 
             if ($cr->type === ChangeRequestType::Add) {
-                $fatherId = $cr->payload['father_id'] ?? null;
+                // The parent the child was proposed under: father, or mother alone.
+                $fatherId = $cr->payload['father_id'] ?? $cr->payload['mother_id'] ?? null;
                 if ($fatherId === null || ! Person::query()->whereKey($fatherId)->exists()) {
                     throw ValidationException::withMessages(['father_id' => 'الأب لم يعد موجوداً في الشجرة.']);
                 }

@@ -44,7 +44,8 @@ it('refuses a supervisor adding outside the branch', function () use ($draft) {
 });
 
 it('validates in Arabic', function () {
-    $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/persons', ['first_name' => ' '])
+    // A parent is required except for the super admin (a line's first ancestor).
+    $this->actingAs($this->supervisor, 'sanctum')->postJson('/api/v1/persons', ['first_name' => ' '])
         ->assertStatus(422)
         ->assertJsonPath('errors.first_name.0', 'يرجى إدخال الاسم الأول.')
         ->assertJsonPath('errors.father_id.0', 'يرجى اختيار الأب في السلسلة.');

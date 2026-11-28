@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/api_client.dart';
@@ -10,10 +11,14 @@ import 'data/repositories/api_family_repository.dart';
 import 'data/repositories/snapshot_cache.dart';
 import 'state/auth_store.dart';
 import 'state/family_store.dart';
+import 'state/ui_memory.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  UiMemory.init(await SharedPreferences.getInstance());
 
+  // The tree comes from the Laravel API (cached on the device for offline
+  // use); see CLAUDE.md. Release builds need --dart-define=API_BASE_URL=...
   final tokens = SecureTokenStore();
   final api = ApiClient(
     dio: Dio(BaseOptions(
@@ -25,7 +30,10 @@ Future<void> main() async {
   );
   final auth = AuthStore(AuthApi(api), tokens);
   api.onUnauthorized = auth.onUnauthorized;
-  final store = FamilyStore(repo: ApiFamilyRepository(api), cache: await SnapshotCache.platformDefault());
+  final store = FamilyStore(
+    repo: ApiFamilyRepository(api),
+    cache: await SnapshotCache.platformDefault(),
+  );
 
   runApp(NasabApp(auth: auth, store: store));
   await auth.bootstrap();

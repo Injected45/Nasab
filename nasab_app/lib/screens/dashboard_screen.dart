@@ -3,12 +3,14 @@ import 'package:provider/provider.dart';
 
 import '../models/family_event.dart';
 import '../models/app_role.dart';
-import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/digits.dart';
 import '../widgets/page_header.dart';
+import '../widgets/person_picker.dart' show personLineage;
 import 'person_detail_screen.dart';
+import 'person_form_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key, required this.onOpenTree});
@@ -33,8 +35,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final g = store.genealogy;
     final results = g.search(_search.text);
     final batnCount = store.marriages.length;
+    // Server aggregate; «غير محدد» (no place recorded) is not a place.
     final places = store.knownPlaceCount;
-    final canPost = context.select<AuthStore, bool>((a) => a.me != null && a.me!.role != AppRole.member);
+    final canPost = store.role != AppRole.member;
     final living = store.persons.where((p) => p.isAlive).length;
 
     return RefreshIndicator(
@@ -47,6 +50,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: 'نسب برعاص',
           subtitle: 'الأنساب • البطون • الذاكرة العائلية',
           bottom: TextField(
+            inputFormatters: kWesternDigits,
             controller: _search,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
@@ -79,9 +83,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 leading: PersonAvatar(p, size: 40),
-                                title: Text(p.firstName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                subtitle: Text([p.nickname, p.currentPlace].whereType<String>().join(' • ')),
-                                trailing: const Icon(Icons.chevron_left_rounded),
+                                title: Text(
+                                  store.genealogy.nameOf(p),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                // the line of fathers tells two people of the
+                                // same name apart
+                                subtitle: Text(
+                                  [
+                                    personLineage(store.genealogy, p),
+                                    p.currentPlace,
+                                  ].whereType<String>().join('\n'),
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '#${p.id}',
+                                      style: const TextStyle(
+                                        color: AppColors.ink500,
+                                      ),
+                                    ),
+                                    const Icon(Icons.chevron_left_rounded),
+                                  ],
+                                ),
                                 onTap: () {
                                   store.select(p.id);
                                   setState(_search.clear);
@@ -102,10 +131,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 crossAxisSpacing: 10,
                 childAspectRatio: 1.75,
                 children: [
-                  _StatTile(icon: Icons.groups_rounded, value: '${store.persons.length}', label: 'فرد مسجل', sub: '$living على قيد الحياة'),
-                  _StatTile(icon: Icons.stacked_line_chart_rounded, value: '${g.maxDepth + 1}', label: 'جيل في العمود'),
-                  _StatTile(icon: Icons.diversity_3_rounded, value: '$batnCount', label: 'بطن / زواج'),
-                  _StatTile(icon: Icons.place_rounded, value: '$places', label: 'موطن للفروع'),
+                  _StatTile(
+                    icon: Icons.groups_rounded,
+                    value: '${store.persons.length}',
+                    label: 'فرد مسجل',
+                    sub: '$living على قيد الحياة',
+                  ),
+                  _StatTile(
+                    icon: Icons.stacked_line_chart_rounded,
+                    value: '${g.maxDepth + 1}',
+                    label: 'جيل في العمود',
+                  ),
+                  _StatTile(
+                    icon: Icons.diversity_3_rounded,
+                    value: '$batnCount',
+                    label: 'بطن / زواج',
+                  ),
+                  _StatTile(
+                    icon: Icons.place_rounded,
+                    value: '$places',
+                    label: 'موطن للفروع',
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -123,7 +169,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     : null,
                 child: Column(
                   children: [
-                    if (store.events.isEmpty) const EmptyHint('لا توجد إشعارات حالياً.'),
+                    if (store.events.isEmpty)
+                      const EmptyHint('لا توجد إشعارات حالياً.'),
                     for (final ev in store.events) _EventTile(ev),
                   ],
                 ),
@@ -143,17 +190,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
       showToast(context, 'يرجى كتابة عنوان للإشعار.');
       return;
     }
-    final store = context.read<FamilyStore>();
-    final r = await store.run(() async {
-      await store.repo.postEvent(type: draft.type, title: draft.title, details: draft.details, date: draft.date);
-      return 'تم إرسال إشعار لأعضاء العائلة.';
-    });
+    final r = await context.read<FamilyStore>().postEvent(
+      type: draft.type,
+      title: draft.title,
+      details: draft.details,
+      date: draft.date,
+    );
     if (context.mounted) showToast(context, r.message);
   }
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.icon, required this.value, required this.label, this.sub});
+  const _StatTile({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.sub,
+  });
   final IconData icon;
   final String value;
   final String label;
@@ -172,7 +225,10 @@ class _StatTile extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: AppColors.emerald100, borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(
+              color: AppColors.emerald100,
+              borderRadius: BorderRadius.circular(14),
+            ),
             child: Icon(icon, color: AppColors.emerald800),
           ),
           const SizedBox(width: 10),
@@ -181,10 +237,30 @@ class _StatTile extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.emerald900, height: 1.1)),
-                Text(label, style: const TextStyle(fontSize: 12, color: AppColors.ink500), overflow: TextOverflow.ellipsis),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.emerald900,
+                    height: 1.1,
+                  ),
+                ),
+                Text(
+                  label,
+                  style: const TextStyle(fontSize: 12, color: AppColors.ink500),
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (sub != null)
-                  Text(sub!, style: const TextStyle(fontSize: 10.5, color: AppColors.gold600, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                  Text(
+                    sub!,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.gold600,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
               ],
             ),
           ),
@@ -201,12 +277,14 @@ class _SelectedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
-    final p = store.selected;
+    final p = store.selected!;
     final chain = store.genealogy.ancestorsOf(p.id);
-    final nasab = chain.take(5).map((e) => e.firstName).join(' بن ');
+    final nasab = store.genealogy.nasabOf(p.id, limit: 5);
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [AppColors.gold100, Colors.white]),
+        gradient: const LinearGradient(
+          colors: [AppColors.gold100, Colors.white],
+        ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFFECD496)),
       ),
@@ -222,9 +300,29 @@ class _SelectedCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('الشخص المحدد', style: TextStyle(fontSize: 11.5, color: AppColors.gold600, fontWeight: FontWeight.w700)),
-                    Text(p.firstName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    if (p.nickname != null) Text(p.nickname!, style: const TextStyle(color: AppColors.ink500, fontSize: 12.5)),
+                    const Text(
+                      'الشخص المحدد',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.gold600,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      store.genealogy.nameOf(p),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (p.nickname != null)
+                      Text(
+                        p.nickname!,
+                        style: const TextStyle(
+                          color: AppColors.ink500,
+                          fontSize: 12.5,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -234,7 +332,11 @@ class _SelectedCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             chain.length > 5 ? '$nasab …' : nasab,
-            style: AppTheme.brand(context, size: 17, color: AppColors.emerald900),
+            style: AppTheme.brand(
+              context,
+              size: 17,
+              color: AppColors.emerald900,
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -255,6 +357,20 @@ class _SelectedCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PersonFormScreen(fatherId: p.id),
+                ),
+              ),
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              label: const Text('إضافة فرد'),
+            ),
           ),
         ],
       ),
@@ -292,13 +408,24 @@ class _EventTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(ev.title, style: const TextStyle(fontWeight: FontWeight.w800))),
+                    Expanded(
+                      child: Text(
+                        ev.title,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
                     PillBadge(ev.date),
                   ],
                 ),
                 if (ev.details.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(ev.details, style: const TextStyle(color: AppColors.ink500, fontSize: 12.5)),
+                  Text(
+                    ev.details,
+                    style: const TextStyle(
+                      color: AppColors.ink500,
+                      fontSize: 12.5,
+                    ),
+                  ),
                 ],
                 if (ev.authorName != null) ...[
                   const SizedBox(height: 4),
@@ -329,11 +456,7 @@ class _EventTile extends StatelessWidget {
           ),
         );
         if (ok != true || !context.mounted) return;
-        final store = context.read<FamilyStore>();
-        final r = await store.run(() async {
-          await store.repo.deleteEvent(ev.id);
-          return 'تم حذف الإشعار.';
-        });
+        final r = await context.read<FamilyStore>().removeEvent(ev.id);
         if (context.mounted) showToast(context, r.message);
       },
       child: tile,
@@ -379,9 +502,18 @@ class _EventDialogState extends State<_EventDialog> {
               onSelectionChanged: (s) => setState(() => _type = s.first),
             ),
             const SizedBox(height: 12),
-            TextField(controller: _title, decoration: const InputDecoration(labelText: 'العنوان')),
+            TextField(
+              inputFormatters: kWesternDigits,
+              controller: _title,
+              decoration: const InputDecoration(labelText: 'العنوان'),
+            ),
             const SizedBox(height: 8),
-            TextField(controller: _details, maxLines: 3, decoration: const InputDecoration(labelText: 'التفاصيل')),
+            TextField(
+              inputFormatters: kWesternDigits,
+              controller: _details,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'التفاصيل'),
+            ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: () async {

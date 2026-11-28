@@ -46,6 +46,8 @@ class PersonResource extends JsonResource
             'is_locked' => $this->is_locked,
             'bio' => $this->bio,
             'phone' => $hidden('phone') ? null : $this->phone,
+            'national_id' => $hidden('national_id') ? null : $this->national_id,
+            'stage' => $this->stage,
             'narration' => $this->narration(),
             'has_narration' => $this->narration_path !== null,
             'version' => $this->version,

@@ -45,11 +45,15 @@ class PersonPermissions
         return EditDecision::queued();
     }
 
-    /** Editing plus moving under a new father: both ends must be in scope. */
-    public function canReparent(User $user, Person $target, ?int $newFatherId): EditDecision
+    /**
+     * Editing plus moving under a new parent (father, or mother alone): both
+     * ends must be in scope. [$currentParentId] defaults to the father.
+     */
+    public function canReparent(User $user, Person $target, ?int $newFatherId, ?int $currentParentId = null): EditDecision
     {
         $base = $this->canModify($user, $target);
-        if (! $base->ok || $newFatherId === $target->father_id) {
+        $current = func_num_args() >= 4 ? $currentParentId : $target->father_id;
+        if (! $base->ok || $newFatherId === $current) {
             return $base;
         }
         // Detaching cuts a whole subtree out of the tree (and out of any branch).

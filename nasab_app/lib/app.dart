@@ -8,6 +8,7 @@ import 'screens/session_scope.dart';
 import 'state/auth_store.dart';
 import 'state/family_store.dart';
 import 'theme/app_theme.dart';
+import 'update/update_gate.dart';
 
 class NasabApp extends StatelessWidget {
   const NasabApp({super.key, required this.auth, required this.store});
@@ -35,29 +36,38 @@ class NasabApp extends StatelessWidget {
         ],
         // On wide screens (web/desktop) keep a phone-width column on a deep
         // emerald backdrop, echoing the original prototype's device frame.
-        builder: (context, child) => LayoutBuilder(
-          builder: (context, c) {
-            if (c.maxWidth <= 600) return child!;
-            return DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment.topCenter,
-                  radius: 1.4,
-                  colors: [Color(0xFF123B2C), Color(0xFF061B14), Color(0xFF04120D)],
-                ),
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(28),
-                    child: child,
+        builder: (context, child) => UpdateGate(child: MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: NaskhTextScaler(MediaQuery.textScalerOf(context)),
+          ),
+          child: LayoutBuilder(
+            builder: (context, c) {
+              if (c.maxWidth <= 600) return child!;
+              return DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment.topCenter,
+                    radius: 1.4,
+                    colors: [
+                      Color(0xFF123B2C),
+                      Color(0xFF061B14),
+                      Color(0xFF04120D),
+                    ],
                   ),
                 ),
-              ),
-            );
-          },
-        ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(28),
+                      child: child,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        )),
         home: const AuthGate(signedIn: SessionScope(child: HomeShell())),
       ),
     );

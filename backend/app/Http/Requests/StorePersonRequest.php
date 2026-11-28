@@ -13,7 +13,12 @@ class StorePersonRequest extends FormRequest
     {
         $rules = $this->fieldRules();
         $rules['first_name'] = ['required', ...$rules['first_name']];
-        $rules['father_id'] = ['required', 'integer', Rule::exists('persons', 'id')->whereNull('deleted_at')];
+        // A child needs a parent (father, or mother alone); only the super
+        // admin may add a person with none (the first ancestor of a line).
+        $rules['father_id'] = [
+            Rule::requiredIf(fn () => ! $this->filled('mother_id') && ! $this->user()?->isSuperAdmin()),
+            'nullable', 'integer', Rule::exists('persons', 'id')->whereNull('deleted_at'),
+        ];
 
         return $rules;
     }

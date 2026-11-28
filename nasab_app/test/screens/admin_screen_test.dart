@@ -56,6 +56,8 @@ void main() {
     await openAdmin(tester);
 
     expect(find.text('إضافة «يوسف» ابن المهدي'), findsOneWidget);
+    await tester.ensureVisible(find.text('اعتماد ونشر'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('اعتماد ونشر'));
     await tester.pumpAndSettle();
 
@@ -70,6 +72,8 @@ void main() {
     await pumpApp(tester, repo: repo, size: const Size(430, 2400));
     await openAdmin(tester);
 
+    await tester.ensureVisible(find.text('GEDCOM'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('GEDCOM'));
     await tester.pump();
     expect(find.text('جارٍ تجهيز الملف…'), findsOneWidget);
@@ -84,6 +88,8 @@ void main() {
   testWidgets('logout clears the cached tree', (tester) async {
     final store = await pumpApp(tester, size: const Size(430, 1600));
     await openAdmin(tester);
+    await tester.ensureVisible(find.text('تسجيل الخروج'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('تسجيل الخروج'));
     await tester.pumpAndSettle();
 

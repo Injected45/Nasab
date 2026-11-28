@@ -39,7 +39,7 @@ it('masks phone and living current place in the full resource for members', func
     $out = render(new PersonResource(Person::find(6)), $this->member);
     expect($out['phone'])->toBeNull()
         ->and($out['current_place'])->toBeNull()
-        ->and($out['masked'])->toBe(['phone', 'current_place']);
+        ->and($out['masked'])->toBe(['phone', 'national_id', 'current_place']);
 });
 
 it('keeps the place of the deceased visible', function () {
@@ -67,7 +67,7 @@ it('does not leak through the snapshot or delta', function () {
 
 it('does not leak through person detail or search', function () {
     $this->actingAs($this->member, 'sanctum');
-    $this->getJson('/api/v1/persons/6')->assertOk()->assertJsonPath('phone', null)->assertJsonPath('masked', ['phone', 'current_place']);
+    $this->getJson('/api/v1/persons/6')->assertOk()->assertJsonPath('phone', null)->assertJsonPath('masked', ['phone', 'national_id', 'current_place']);
     $body = $this->getJson('/api/v1/persons/search?q='.urlencode('عبد'))->assertOk()->getContent();
     expect($body)->not->toContain('0000001');
 

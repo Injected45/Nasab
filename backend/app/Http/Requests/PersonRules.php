@@ -29,6 +29,9 @@ trait PersonRules
             'verification_source' => ['nullable', 'string', 'max:255'],
             'bio' => ['nullable', 'string', 'max:2000'],
             'phone' => ['nullable', 'string', 'regex:/^\+?[0-9\-]{7,20}$/'],
+            'national_id' => ['nullable', 'string', 'regex:/^[0-9]{6,20}$/'],
+            'stage' => ['integer', 'between:1,5'],
+            'mother_id' => ['nullable', 'integer', Rule::exists('persons', 'id')->whereNull('deleted_at')],
             'is_locked' => $this->user()?->isSuperAdmin() ? ['boolean'] : ['prohibited'],
         ];
     }
@@ -44,6 +47,8 @@ trait PersonRules
             'birth_year.integer' => 'أدخل سنة صحيحة (أرقام فقط)',
             'death_year.integer' => 'أدخل سنة صحيحة (أرقام فقط)',
             'phone.regex' => 'رقم الهاتف غير صالح.',
+            'national_id.regex' => 'الرقم الوطني أرقام فقط.',
+            'stage.between' => 'المرحلة من 1 إلى 5.',
             'is_locked.prohibited' => 'قفل السجلات متاح للإدارة العليا فقط.',
         ];
     }
@@ -64,6 +69,16 @@ trait PersonRules
             $death = $data['death_year'] ?? null;
             if (is_int($birth) && is_int($death) && $death < $birth && ! $v->errors()->has('death_year')) {
                 $v->errors()->add('death_year', 'سنة الوفاة قبل سنة الميلاد.');
+            }
+            // A father is a man and a mother a woman (the app moves a child
+            // entered under a woman to mother_id before sending).
+            // toBase(): the raw column, not the enum cast.
+            $gender = fn ($id) => is_int($id) ? \App\Models\Person::query()->whereKey($id)->toBase()->value('gender') : null;
+            if (isset($data['father_id']) && ! $v->errors()->has('father_id') && $gender($data['father_id']) === 'female') {
+                $v->errors()->add('father_id', 'الأب يجب أن يكون ذكرًا؛ اختر الأم كوالدة.');
+            }
+            if (isset($data['mother_id']) && ! $v->errors()->has('mother_id') && $gender($data['mother_id']) === 'male') {
+                $v->errors()->add('mother_id', 'الأم يجب أن تكون أنثى.');
             }
         }];
     }

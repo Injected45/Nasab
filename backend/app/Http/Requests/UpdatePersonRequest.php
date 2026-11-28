@@ -14,6 +14,7 @@ class UpdatePersonRequest extends FormRequest
         $rules = array_map(fn ($r) => ['sometimes', ...$r], $this->fieldRules());
         $rules['first_name'] = ['sometimes', 'required', 'string', 'max:80'];
         $rules['father_id'] = ['sometimes', 'nullable', 'integer', Rule::exists('persons', 'id')->whereNull('deleted_at')];
+        $rules['mother_id'] = ['sometimes', 'nullable', 'integer', Rule::exists('persons', 'id')->whereNull('deleted_at')];
         $rules['version'] = ['required', 'integer', 'min:1'];
 
         return $rules;

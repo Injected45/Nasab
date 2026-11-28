@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../domain/genealogy.dart';
+import '../domain/kinship.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -11,32 +11,44 @@ import '../widgets/person_picker.dart';
 import 'person_detail_screen.dart';
 
 class KinshipScreen extends StatefulWidget {
-  const KinshipScreen({super.key});
+  const KinshipScreen({super.key, this.onBack});
+  final VoidCallback? onBack;
 
   @override
   State<KinshipScreen> createState() => _KinshipScreenState();
 }
 
 class _KinshipScreenState extends State<KinshipScreen> {
-  // First person defaults to the selected person; second to their father.
-  late int _a = context.read<FamilyStore>().selectedId;
-  late int _b = context.read<FamilyStore>().selected.fatherId ?? _a;
+  int? _a;
+  int? _b;
 
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
     final g = store.genealogy;
-    // Fall back gracefully if a chosen person was merged away.
-    if (g.byId(_a) == null) _a = store.persons.first.id;
-    if (g.byId(_b) == null) _b = store.persons.last.id;
-    final result = g.kinship(_a, _b);
-    final locations = store.locations;
+    // Start from the selected person and the Prophet ﷺ (when he is in the tree);
+    // also falls back gracefully if a chosen person was merged away.
+    if (g.byId(_a) == null) _a = store.selected?.id ?? store.persons.first.id;
+    if (g.byId(_b) == null) {
+      final prophet = g.persons.where(g.isProphet).firstOrNull;
+      _b = (prophet != null && prophet.id != _a)
+          ? prophet.id
+          : store.persons.last.id;
+    }
+    final a = g.byId(_a)!;
+    final b = g.byId(_b)!;
+    final report = g.kinshipReport(a.id, b.id);
+    final locations = g.locations();
     final maxCount = locations.values.fold(1, (m, v) => v > m ? v : m);
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 40),
       children: [
-        const PageHeader(title: 'القرابة والخريطة', subtitle: '«كيف أرتبط بفلان؟»'),
+        PageHeader(
+          title: 'القرابة والخريطة',
+          subtitle: '«كيف أرتبط بفلان؟»',
+          onBack: widget.onBack,
+        ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -48,11 +60,19 @@ class _KinshipScreenState extends State<KinshipScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    PersonField(label: 'الشخص الأول', persons: store.persons, value: _a, onChanged: (v) => setState(() => _a = v)),
+                    PersonField(
+                      label: 'الشخص الأول',
+                      persons: store.persons,
+                      value: _a,
+                      onChanged: (v) => setState(() => _a = v),
+                    ),
                     Center(
                       child: IconButton(
                         tooltip: 'تبديل',
-                        icon: const Icon(Icons.swap_vert_rounded, color: AppColors.gold600),
+                        icon: const Icon(
+                          Icons.swap_vert_rounded,
+                          color: AppColors.gold600,
+                        ),
                         onPressed: () => setState(() {
                           final t = _a;
                           _a = _b;
@@ -60,12 +80,67 @@ class _KinshipScreenState extends State<KinshipScreen> {
                         }),
                       ),
                     ),
-                    PersonField(label: 'الشخص الثاني', persons: store.persons, value: _b, onChanged: (v) => setState(() => _b = v)),
+                    PersonField(
+                      label: 'الشخص الثاني',
+                      persons: store.persons,
+                      value: _b,
+                      onChanged: (v) => setState(() => _b = v),
+                    ),
                     const SizedBox(height: 14),
-                    if (result == null)
-                      const EmptyHint('لا يوجد جد مشترك مباشر في المسار المسجل.')
-                    else
-                      _KinshipResultView(result: result, a: g.byId(_a)!, b: g.byId(_b)!),
+                    if (report.relations.isEmpty)
+                      const EmptyHint(
+                        'لا توجد صلة نسب بينهما في الأسماء المسجَّلة حاليًا.',
+                      )
+                    else ...[
+                      // The closest tie first and in full; any further ties (through
+                      // another line of the family) are folded underneath.
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _KinshipResultView(
+                          result: report.relations.first,
+                          a: a,
+                          b: b,
+                        ),
+                      ),
+                      if (report.relations.length > 1)
+                        Theme(
+                          data: Theme.of(
+                            context,
+                          ).copyWith(dividerColor: Colors.transparent),
+                          child: ExpansionTile(
+                            tilePadding: EdgeInsets.zero,
+                            childrenPadding: EdgeInsets.zero,
+                            title: Text(
+                              'صلات أخرى بينهما من جهة ثانية (${report.relations.length - 1})',
+                              style: const TextStyle(
+                                color: AppColors.ink700,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                            children: [
+                              for (final r in report.relations.skip(1))
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: _KinshipResultView(
+                                    result: r,
+                                    a: a,
+                                    b: b,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      const Text(
+                        'النتيجة مبنية على الآباء والأمهات المسجَّلين في الشجرة فقط؛ '
+                        'الأم التي لم تُسجَّل ببطاقتها لا تظهر الصلة من جهتها.',
+                        style: TextStyle(
+                          color: AppColors.ink500,
+                          fontSize: 12,
+                          height: 1.6,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -73,7 +148,7 @@ class _KinshipScreenState extends State<KinshipScreen> {
               SectionCard(
                 title: 'خريطة انتشار الفروع والمواطن',
                 icon: Icons.map_rounded,
-                trailing: PillBadge('${store.knownPlaceCount} مواطن'),
+                trailing: PillBadge('${locations.length} مواطن'),
                 child: Column(
                   children: [
                     for (final e in locations.entries)
@@ -81,11 +156,22 @@ class _KinshipScreenState extends State<KinshipScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Row(
                           children: [
-                            const Icon(Icons.location_on_rounded, size: 18, color: AppColors.gold600),
+                            const Icon(
+                              Icons.location_on_rounded,
+                              size: 18,
+                              color: AppColors.gold600,
+                            ),
                             const SizedBox(width: 6),
                             SizedBox(
                               width: 110,
-                              child: Text(e.key, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13), overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                e.key,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                             Expanded(
                               child: ClipRRect(
@@ -101,7 +187,13 @@ class _KinshipScreenState extends State<KinshipScreen> {
                             const SizedBox(width: 8),
                             SizedBox(
                               width: 54,
-                              child: Text('${e.value} مسجل', style: const TextStyle(color: AppColors.ink500, fontSize: 12)),
+                              child: Text(
+                                '${e.value} مسجل',
+                                style: const TextStyle(
+                                  color: AppColors.ink500,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -118,13 +210,18 @@ class _KinshipScreenState extends State<KinshipScreen> {
 }
 
 class _KinshipResultView extends StatelessWidget {
-  const _KinshipResultView({required this.result, required this.a, required this.b});
-  final KinshipResult result;
+  const _KinshipResultView({
+    required this.result,
+    required this.a,
+    required this.b,
+  });
+  final Relationship result;
   final Person a;
   final Person b;
 
   @override
   Widget build(BuildContext context) {
+    final g = context.read<FamilyStore>().genealogy;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -136,46 +233,111 @@ class _KinshipResultView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text.rich(
-            TextSpan(children: [
-              TextSpan(text: '${a.firstName} هو '),
-              TextSpan(text: result.relationAr, style: const TextStyle(color: AppColors.gold600, fontWeight: FontWeight.w800)),
-              TextSpan(text: ' بالنسبة إلى ${b.firstName}'),
-            ]),
+            TextSpan(
+              children: [
+                TextSpan(
+                  text:
+                      '${g.nasabOf(a.id, limit: 2)} ${a.gender == Gender.female ? 'هي' : 'هو'} ',
+                ),
+                TextSpan(
+                  text: result.term,
+                  style: const TextStyle(
+                    color: AppColors.gold600,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                TextSpan(text: ' بالنسبة إلى ${g.nasabOf(b.id, limit: 2)}'),
+              ],
+            ),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 12),
-          InkWell(
-            onTap: () => openPerson(context, result.common.id),
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(gradient: AppColors.heroGradient, borderRadius: BorderRadius.circular(14)),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  PersonAvatar(result.common, size: 36, highlighted: true),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('أقرب جد مشترك', style: TextStyle(color: AppColors.gold400, fontSize: 11)),
-                      Text(result.common.firstName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-                    ],
-                  ),
-                ],
+          // marriage is said in the sentence alone: no common ancestor, no routes
+          if (!result.marriage) ...[
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: () => openPerson(context, result.common.id),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  gradient: AppColors.heroGradient,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    PersonAvatar(result.common, size: 36, highlighted: true),
+                    const SizedBox(width: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          result.direct
+                              ? 'الأصل'
+                              : (result.common.gender == Gender.female
+                                    ? 'أقرب جدة مشتركة'
+                                    : 'أقرب جد مشترك'),
+                          style: TextStyle(
+                            color: AppColors.gold400,
+                            fontSize: 11,
+                          ),
+                        ),
+                        Text(
+                          g.nameOf(result.common),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
+                        ),
+                        if (result.spouse != null)
+                          Text(
+                            '${result.spouse!.gender == Gender.female ? 'وزوجته' : 'وزوجها'} ${g.nameOf(result.spouse!)}',
+                            style: const TextStyle(
+                              color: AppColors.gold400,
+                              fontSize: 12,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _Path(label: 'الأول (${result.stepsA} درجة)', path: result.pathA)),
-              const SizedBox(width: 10),
-              Expanded(child: _Path(label: 'الثاني (${result.stepsB} درجة)', path: result.pathB)),
-            ],
-          ),
+            if (result.viaWomen.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'تمرّ هذه الصلة عبر: ${result.viaWomen.map(g.nameOf).join('، ')}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.ink700,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _Path(
+                    label: 'الأول (${result.stepsA} درجة)',
+                    path: result.pathA,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _Path(
+                    label: 'الثاني (${result.stepsB} درجة)',
+                    path: result.pathB,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -189,14 +351,26 @@ class _Path extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final g = context.read<FamilyStore>().genealogy;
     // Show from the person up, dropping the shared ancestor (shown above).
     final steps = path.length > 1 ? path.sublist(0, path.length - 1) : path;
     return Column(
       children: [
-        Text(label, style: const TextStyle(color: AppColors.ink500, fontSize: 11.5, fontWeight: FontWeight.w700)),
+        Text(
+          label,
+          style: const TextStyle(
+            color: AppColors.ink500,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         const SizedBox(height: 6),
         for (var i = steps.length - 1; i >= 0; i--) ...[
-          const Icon(Icons.arrow_downward_rounded, size: 14, color: AppColors.gold500),
+          const Icon(
+            Icons.arrow_downward_rounded,
+            size: 14,
+            color: AppColors.gold500,
+          ),
           Container(
             width: double.infinity,
             margin: const EdgeInsets.only(bottom: 2),
@@ -205,7 +379,14 @@ class _Path extends StatelessWidget {
               color: i == 0 ? AppColors.emerald100 : AppColors.sand50,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(steps[i].firstName, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+            child: Text(
+              g.nameOf(steps[i]),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+              ),
+            ),
           ),
         ],
       ],

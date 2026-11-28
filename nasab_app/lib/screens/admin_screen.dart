@@ -17,7 +17,10 @@ import '../widgets/person_picker.dart';
 import 'users_screen.dart';
 
 class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key, this.visit = 0});
+  const AdminScreen({super.key, this.visit = 0, this.onBack});
+
+  /// Back arrow in the header (returns to the home tab).
+  final VoidCallback? onBack;
 
   /// Changes each time the tab is opened; the screen then reloads its
   /// requests and settings (they change while the user is elsewhere).
@@ -73,7 +76,7 @@ class _AdminScreenState extends State<AdminScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 40),
         children: [
-          const PageHeader(title: 'الإدارة والحساب', subtitle: 'الصلاحيات • الخصوصية • الاعتماد • النسخ'),
+          PageHeader(title: 'الإدارة والحساب', subtitle: 'الصلاحيات • الخصوصية • الاعتماد • النسخ', onBack: widget.onBack),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Column(

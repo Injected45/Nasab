@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nasab_app/data/repositories/family_repository.dart';
+import 'package:nasab_app/models/person.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/state/family_store.dart';
 
@@ -23,7 +23,7 @@ void main() {
 
     expect(s.state, LoadState.ready);
     expect(s.persons.length, 10);
-    expect(s.selected.id, 7);
+    expect(s.selected!.id, 7);
     expect(s.offline, isFalse);
     expect(repo.snapshotCalls, 1);
     expect(s.events, isNotEmpty);
@@ -94,19 +94,21 @@ void main() {
   test('adding a person applies and refreshes the tree', () async {
     final s = make();
     await s.start();
-    final r = await s.createPerson({'first_name': 'يوسف', 'father_id': 7});
+    final r = await s.addPerson(const Person(id: 0, firstName: 'يوسف', fatherId: 7));
 
-    expect(r, isA<Applied>());
+    expect(r.ok, isTrue);
+    expect(r.queued, isFalse);
     expect(s.genealogy.search('يوسف'), isNotEmpty);
+    expect(s.selected!.firstName, 'يوسف');
   });
 
   test('a queued addition leaves the tree unchanged and bumps pending', () async {
     repo.queueWrites = true;
     final s = make();
     await s.start();
-    final r = await s.createPerson({'first_name': 'يوسف', 'father_id': 7});
+    final r = await s.addPerson(const Person(id: 0, firstName: 'يوسف', fatherId: 7));
 
-    expect(r, isA<Queued>());
+    expect(r.queued, isTrue);
     expect(r.message, 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.');
     expect(s.persons.length, 10);
   });
@@ -138,5 +140,36 @@ void main() {
     expect(repo.changesCalls, 0);
     expect(s.selectedId, 9, reason: 'old selection discarded with the cache');
     expect(cache.data!['owner'], 'u2:member:m');
+  });
+
+  // Ported from the local store: a child entered under a woman is her child.
+  test('a child entered under a woman is linked to her as his mother', () async {
+    repo.persons[20] = const Person(id: 20, firstName: 'مريم', gender: Gender.female, fatherId: 7);
+    final s = make();
+    await s.start();
+    await s.addPerson(const Person(id: 0, firstName: 'عيسى', fatherId: 20));
+
+    final sent = repo.writes.last['create'] as Map<String, dynamic>;
+    expect(sent['mother_id'], 20);
+    expect(sent.containsKey('father_id'), isFalse);
+  });
+
+  test('adding a father above a root links him and selects him', () async {
+    final s = make();
+    await s.start();
+    final r = await s.addFatherOf(1, 'هاشم');
+    expect(r.ok, isTrue);
+    expect(s.genealogy.byId(1)!.fatherId, s.selected!.id);
+    expect(s.selected!.firstName, 'هاشم');
+  });
+
+  test('deleting a person removes the whole branch', () async {
+    final s = make();
+    await s.start(preferredSelectedId: 9);
+    final r = await s.deletePerson(5); // مختار → إبراهيم → خالد
+    expect(r.ok, isTrue);
+    expect(r.message, 'تم حذف الاسم وذريته (3) وكل بياناتهم.');
+    expect(s.genealogy.byId(9), isNull);
+    expect(s.selectedId, isNot(9));
   });
 }

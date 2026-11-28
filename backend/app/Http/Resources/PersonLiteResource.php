@@ -32,6 +32,7 @@ class PersonLiteResource extends JsonResource
             'current_place' => in_array('current_place', $masked, true) ? null : $this->current_place,
             'verification' => $this->verification->value,
             'is_locked' => $this->is_locked,
+            'stage' => $this->stage,
             'has_narration' => $this->narration_path !== null,
             'version' => $this->version,
             'masked' => $masked,

@@ -32,8 +32,18 @@ class PersonWriter
     /** @param array<string,mixed> $data validated fields */
     public function create(User $user, array $data): Person|ChangeRequest
     {
-        $father = Person::query()->findOrFail($data['father_id']);
-        $decision = $this->perms->canAddChild($user, $father);
+        // The parent he is entered under: the father, or the mother alone.
+        $parentId = $data['father_id'] ?? $data['mother_id'] ?? null;
+        if ($parentId === null) {
+            // The first ancestor of a line: super admin only.
+            if (! $user->isSuperAdmin()) {
+                throw ValidationException::withMessages(['father_id' => 'يرجى اختيار الأب في السلسلة.']);
+            }
+
+            return $this->applyCreate($user, $data);
+        }
+        $parent = Person::query()->findOrFail($parentId);
+        $decision = $this->perms->canAddChild($user, $parent);
         if (! $decision->ok) {
             throw new AuthorizationException($decision->reason);
         }
@@ -54,7 +64,9 @@ class PersonWriter
     public function update(User $user, Person $person, array $data, int $version): Person|ChangeRequest
     {
         $newFather = array_key_exists('father_id', $data) ? $data['father_id'] : $person->father_id;
-        $decision = $this->perms->canReparent($user, $person, $newFather);
+        $newMother = array_key_exists('mother_id', $data) ? $data['mother_id'] : $person->mother_id;
+        // The parent that places him in the tree: father, else mother.
+        $decision = $this->perms->canReparent($user, $person, $newFather ?? $newMother, $person->father_id ?? $person->mother_id);
         if (! $decision->ok) {
             throw new AuthorizationException($decision->reason);
         }
@@ -80,7 +92,7 @@ class PersonWriter
     /** Used directly by approvals; callers have already authorized. */
     public function applyCreate(User $user, array $data): Person
     {
-        $this->assertMarriageBelongsToFather($data['marriage_id'] ?? null, $data['father_id']);
+        $this->assertMarriageBelongsToFather($data['marriage_id'] ?? null, $data['father_id'] ?? null);
 
         return DB::transaction(function () use ($user, $data) {
             $person = new Person(self::normalizeLife($data));
@@ -122,6 +134,14 @@ class PersonWriter
         }
         if (array_key_exists('father_id', $data) && $this->lineage->wouldCreateCycle($person->id, $fatherId)) {
             throw ValidationException::withMessages(['father_id' => self::CYCLE]);
+        }
+        if (array_key_exists('mother_id', $data) && $data['mother_id'] !== null) {
+            if (! Person::query()->whereKey($data['mother_id'])->exists()) {
+                throw ValidationException::withMessages(['mother_id' => 'الأم لم تعد موجودة في الشجرة.']);
+            }
+            if ($this->lineage->wouldCreateCycle($person->id, $data['mother_id'])) {
+                throw ValidationException::withMessages(['mother_id' => self::CYCLE]);
+            }
         }
         if (array_key_exists('marriage_id', $data) || array_key_exists('father_id', $data)) {
             $marriageId = array_key_exists('marriage_id', $data) ? $data['marriage_id'] : $person->marriage_id;

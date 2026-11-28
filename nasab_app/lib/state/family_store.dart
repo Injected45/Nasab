@@ -4,22 +4,27 @@ import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
 import '../data/repositories/snapshot_cache.dart';
 import '../domain/genealogy.dart';
+import '../models/app_role.dart';
 import '../models/family_event.dart';
 import '../models/marriage.dart';
+import '../models/me.dart';
 import '../models/person.dart';
 
 enum LoadState { loading, ready, error }
 
-/// Simple outcome for UI writes that don't touch the tree.
+/// Outcome of a UI action: success flag and the Arabic message to show.
 class StoreResult {
-  const StoreResult(this.ok, this.message);
+  const StoreResult(this.ok, this.message, {this.queued = false});
   final bool ok;
   final String message;
+
+  /// The change was sent for central review instead of being applied.
+  final bool queued;
 }
 
 /// The tree as the app sees it: a cached snapshot kept in sync with the
-/// server by deltas (Design Decision D1). The server is the source of
-/// truth; every write goes through [repo] and is followed by a sync.
+/// server by deltas. The server is the source of truth and enforces every
+/// permission; writes go through [repo] and are followed by a sync.
 class FamilyStore extends ChangeNotifier {
   FamilyStore({required this.repo, required this.cache});
 
@@ -38,8 +43,11 @@ class FamilyStore extends ChangeNotifier {
   List<FamilyEvent> _events = const [];
   Map<String, int> _locations = const {};
   int _pendingCount = 0;
+  bool _hideSensitiveForMembers = true;
   int? _selectedId;
+  bool _pinned = false;
   Genealogy? _genealogy;
+  Me? _me;
 
   /// Account the cache belongs to ([Me.cacheOwner]); another account's
   /// cache (possibly unmasked) is never shown.
@@ -54,15 +62,37 @@ class FamilyStore extends ChangeNotifier {
   List<Marriage> get marriages => List.unmodifiable(_marriages.values);
   List<FamilyEvent> get events => _events;
   Map<String, int> get locations => _locations;
+  int get pendingCount => _pendingCount;
+  bool get isEmpty => _persons.isEmpty;
+  Genealogy get genealogy =>
+      _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList());
 
   /// Places actually recorded («غير محدد» is the server's bucket for none).
   int get knownPlaceCount => _locations.keys.where((k) => k != unknownPlace).length;
   static const unknownPlace = 'غير محدد';
-  int get pendingCount => _pendingCount;
-  Genealogy get genealogy => _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList());
+
+  /// The signed-in account (set by the session); drives UI hints only.
+  Me? get me => _me;
+  AppRole get role => _me?.role ?? AppRole.member;
+  int? get branchRootId => _me?.branchRootPersonId;
+  bool get hideSensitiveForMembers => _hideSensitiveForMembers;
+
+  /// Whether private fields are visible to this viewer. The server already
+  /// strips what may not be seen; this only picks the right placeholder.
+  bool get showSensitive =>
+      (_me?.capabilities.viewSensitive ?? false) || !_hideSensitiveForMembers;
 
   int get selectedId => _selectedId ?? (_persons.isEmpty ? 0 : _persons.keys.first);
-  Person get selected => genealogy.byId(_selectedId) ?? _persons.values.first;
+  Person? get selected =>
+      genealogy.byId(_selectedId) ?? (_persons.isEmpty ? null : _persons.values.first);
+
+  /// Whether [id] is the person the user explicitly pinned.
+  bool isPinned(int id) => _pinned && _selectedId == id;
+
+  void attachMe(Me? me) {
+    _me = me;
+    notifyListeners();
+  }
 
   /// Cache first (instant, offline-capable), then sync with the server.
   Future<void> start({int? preferredSelectedId, String? owner}) async {
@@ -82,16 +112,22 @@ class FamilyStore extends ChangeNotifier {
   }
 
   /// Delta sync (full snapshot when there is no base or the server says 410),
-  /// plus events, places and the pending count.
+  /// plus events, places, pending count and the privacy setting.
   Future<void> refresh() async {
     _syncing = true;
     notifyListeners();
     try {
       await _syncTree();
-      final results = await Future.wait([repo.events(), repo.locations(), repo.pendingCount()]);
+      final results = await Future.wait([
+        repo.events(),
+        repo.locations(),
+        repo.pendingCount(),
+        repo.hideSensitiveForMembers(),
+      ]);
       _events = results[0] as List<FamilyEvent>;
       _locations = results[1] as Map<String, int>;
       _pendingCount = results[2] as int;
+      _hideSensitiveForMembers = results[3] as bool;
       _offline = false;
       _error = null;
       _syncedAt = DateTime.now();
@@ -100,7 +136,7 @@ class FamilyStore extends ChangeNotifier {
     } on ApiException catch (e) {
       if (_persons.isNotEmpty && e.isNetwork) {
         _offline = true;
-      } else if (_persons.isEmpty) {
+      } else if (_version == null) {
         _state = LoadState.error;
         _error = e.message;
       } else {
@@ -130,7 +166,8 @@ class FamilyStore extends ChangeNotifier {
   }
 
   void _applyDelta(TreeDelta d) {
-    final removedFathers = {for (final id in d.deletedPersons) id: _persons[id]?.fatherId};
+    final current = _selectedId == null ? null : _persons[_selectedId];
+    final fallback = current?.fatherId ?? current?.motherId;
     for (final p in d.persons) {
       _persons[p.id] = p;
     }
@@ -144,25 +181,50 @@ class FamilyStore extends ChangeNotifier {
       _marriages.remove(id);
     }
     _version = d.version;
-    _fixSelection(removedFathers[_selectedId]);
+    _fixSelection(fallback);
     _genealogy = null;
   }
 
-  /// A removed (e.g. merged) selection falls back to its father.
+  /// A removed (merged or deleted) selection falls back to a parent.
   void _fixSelection(int? fallback) {
     if (_selectedId != null && _persons.containsKey(_selectedId)) return;
     if (fallback != null && _persons.containsKey(fallback)) {
       _selectedId = fallback;
     } else if (_selectedId != null || _persons.isNotEmpty) {
       _selectedId = _persons.isEmpty ? null : _persons.keys.first;
+      _pinned = false;
     }
   }
 
-  void select(int id) {
+  /// Selects [id]; [pin] marks it as the user's explicit choice.
+  void select(int id, {bool pin = false}) {
     if (!_persons.containsKey(id)) return;
     _selectedId = id;
+    _pinned = pin;
     notifyListeners();
     _persist();
+  }
+
+  void unselect() {
+    _pinned = false;
+    notifyListeners();
+    _persist();
+  }
+
+  /// Ids of [id] and every descendant beneath it (through fathers, and
+  /// through mothers for children recorded under their mother alone).
+  Set<int> branchIds(int id) {
+    final ids = <int>{id};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final p in _persons.values) {
+        final under = (p.fatherId != null && ids.contains(p.fatherId)) ||
+            (p.fatherId == null && p.motherId != null && ids.contains(p.motherId));
+        if (under && ids.add(p.id)) grew = true;
+      }
+    }
+    return ids;
   }
 
   /// Logout: never leave another account's tree on the device.
@@ -173,8 +235,10 @@ class FamilyStore extends ChangeNotifier {
     _locations = const {};
     _version = null;
     _selectedId = null;
+    _pinned = false;
     _genealogy = null;
     _owner = null;
+    _me = null;
     _syncedAt = null;
     _offline = false;
     _pendingCount = 0;
@@ -185,34 +249,130 @@ class FamilyStore extends ChangeNotifier {
 
   // ---- Writes: server first, then sync the tree. ----
 
-  Future<WriteResult> createPerson(Map<String, dynamic> fields) async {
+  /// A child entered under a woman is recorded under his mother, never
+  /// with her as «father» (the server enforces the same rule).
+  Person _parentFix(Person p) {
+    final parent = genealogy.byId(p.fatherId);
+    if (parent == null || parent.gender != Gender.female) return p;
+    return p.copyWith(fatherId: null, motherId: parent.id, marriageId: null);
+  }
+
+  Future<StoreResult> _write(
+    Future<WriteResult> Function() call, {
+    bool selectNew = false,
+  }) async {
+    try {
+      final r = await call();
+      if (r is Queued) _pendingCount++;
+      await refresh();
+      if (selectNew && r is Applied) select(r.person.id);
+      return StoreResult(true, r.message, queued: r is Queued);
+    } on ApiException catch (e) {
+      return StoreResult(
+        false,
+        e.fieldErrors.values.firstOrNull?.firstOrNull ?? e.message,
+      );
+    }
+  }
+
+  /// Adds [draft] (its id is ignored), directly or as a proposal.
+  Future<StoreResult> addPerson(Person draft) {
+    draft = _parentFix(draft);
+    if (draft.firstName.trim().isEmpty) {
+      return Future.value(const StoreResult(false, 'يرجى إدخال الاسم الأول.'));
+    }
+    final fields = {
+      for (final e in draft.copyWith(firstName: draft.firstName.trim()).toApiFields().entries)
+        if (e.value != null) e.key: e.value,
+    };
+    return _write(() => repo.createPerson(fields), selectNew: true);
+  }
+
+  /// Saves the fields of [edited] that differ from [original] (a record
+  /// from the server, carrying its version and masked fields).
+  Future<StoreResult> updatePerson(Person original, Person edited) {
+    final changes = original.changedFields(_parentFix(edited));
+    if (changes.isEmpty) {
+      return Future.value(const StoreResult(true, 'لا توجد تغييرات للحفظ.'));
+    }
+    return _write(() => repo.updatePerson(original.id, changes, original.version));
+  }
+
+  /// Like [updatePerson] but throws [ApiException] (field errors, 409) so a
+  /// form can show them in place.
+  Future<WriteResult> savePersonChanges(Person original, Map<String, dynamic> changes) async {
+    final r = await repo.updatePerson(original.id, changes, original.version);
+    if (r is Queued) _pendingCount++;
+    await refresh();
+    return r;
+  }
+
+  /// Like [addPerson] but throws [ApiException] for in-form errors.
+  Future<WriteResult> createPersonOrThrow(Person draft) async {
+    draft = _parentFix(draft);
+    final fields = {
+      for (final e in draft.copyWith(firstName: draft.firstName.trim()).toApiFields().entries)
+        if (e.value != null) e.key: e.value,
+    };
     final r = await repo.createPerson(fields);
-    await _afterWrite(r);
+    if (r is Queued) _pendingCount++;
+    await refresh();
     if (r is Applied) select(r.person.id);
     return r;
   }
 
-  Future<WriteResult> updatePerson(Person original, Map<String, dynamic> changes) async {
-    final r = await repo.updatePerson(original.id, changes, original.version);
-    await _afterWrite(r);
-    return r;
+  /// Adds a new father above [childId] (who has none). Super admin only.
+  Future<StoreResult> addFatherOf(int childId, String name, {String? nickname}) {
+    if (name.trim().isEmpty) {
+      return Future.value(const StoreResult(false, 'يرجى إدخال الاسم.'));
+    }
+    return _write(
+      () => repo.addFatherOf(childId, name.trim(), nickname: nickname),
+      selectNew: true,
+    );
   }
 
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside}) async {
-    final m = await repo.addMarriage(fatherId, wifeName, inside: inside);
+  /// Deletes [id] with its whole branch. Super admin only.
+  Future<StoreResult> deletePerson(int id) async {
+    try {
+      final message = await repo.deletePerson(id);
+      await refresh();
+      return StoreResult(true, message);
+    } on ApiException catch (e) {
+      return StoreResult(false, e.message);
+    }
+  }
+
+  Future<Marriage> addMarriage({
+    required int husbandId,
+    required String wifeName,
+    required String originType,
+  }) async {
+    final m = await repo.addMarriage(
+      husbandId,
+      wifeName,
+      inside: originType == Marriage.insideLabel,
+    );
     _marriages[m.id] = m;
     _genealogy = null;
     notifyListeners();
     return m;
   }
 
-  Future<void> _afterWrite(WriteResult r) async {
-    if (r is Queued) {
-      _pendingCount++;
-      notifyListeners();
-    }
-    await refresh();
-  }
+  Future<StoreResult> postEvent({
+    required EventType type,
+    required String title,
+    String details = '',
+    DateTime? date,
+  }) => run(() async {
+    await repo.postEvent(type: type, title: title, details: details, date: date);
+    return 'تم إرسال إشعار لأعضاء العائلة.';
+  });
+
+  Future<StoreResult> removeEvent(int id) => run(() async {
+    await repo.deleteEvent(id);
+    return 'تم حذف الإشعار.';
+  });
 
   /// Runs [action] and syncs; returns its message or the server's error.
   Future<StoreResult> run(Future<String> Function() action) async {
@@ -233,6 +393,7 @@ class FamilyStore extends ChangeNotifier {
       'owner': _owner,
       'version': _version,
       'selected_id': _selectedId,
+      'pinned': _pinned,
       'synced_at': _syncedAt?.toIso8601String(),
       'persons': [for (final p in _persons.values) p.toApiLite()],
       'marriages': [for (final m in _marriages.values) m.toApi()],
@@ -240,8 +401,10 @@ class FamilyStore extends ChangeNotifier {
   }
 
   void _restore(Map<String, dynamic> j) {
-    final persons = [for (final e in (j['persons'] as List? ?? const [])) Person.fromApi((e as Map).cast<String, dynamic>())];
-    if (persons.isEmpty) return;
+    final persons = [
+      for (final e in (j['persons'] as List? ?? const []))
+        Person.fromApi((e as Map).cast<String, dynamic>()),
+    ];
     _persons = {for (final p in persons) p.id: p};
     _marriages = {
       for (final e in (j['marriages'] as List? ?? const []))
@@ -249,6 +412,7 @@ class FamilyStore extends ChangeNotifier {
     };
     _version = j['version'] as int?;
     _selectedId = j['selected_id'] as int?;
+    _pinned = j['pinned'] == true;
     _syncedAt = j['synced_at'] == null ? null : DateTime.tryParse(j['synced_at'] as String);
     _genealogy = null;
   }

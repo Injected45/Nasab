@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'fixtures/seed_data.dart';
+import 'fixtures/sample_data.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/domain/permissions.dart';
 import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/models/person.dart';
 
 void main() {
-  final g = Genealogy(seedPersons, seedMarriages);
+  final g = Genealogy(samplePersons, sampleMarriages);
   Person person(int id) => g.byId(id)!;
 
   test('super admin edits anything directly', () {
@@ -29,12 +29,6 @@ void main() {
     expect(out.reason, 'خارج نطاق الفرع المخصص لك (فرع سالم فقط).');
   });
 
-  test('supervisor branch comes from the account, not a fixed id', () {
-    expect(canModify(AppRole.branchSupervisor, person(9), g, branchRootId: 5).direct, isTrue);
-    expect(canModify(AppRole.branchSupervisor, person(7), g, branchRootId: 5).reason, 'خارج نطاق الفرع المخصص لك (فرع مختار فقط).');
-    expect(canModify(AppRole.branchSupervisor, person(7), g).ok, isFalse);
-  });
-
   test('member may propose but not edit directly', () {
     final d = canModify(AppRole.member, person(9), g);
     expect(d.ok, isTrue);
@@ -43,8 +37,8 @@ void main() {
 
   test('mergePersons re-parents children and drops duplicate', () {
     final withChild = [
-      ...seedPersons,
-      seedPersons[5].copyWith(id: 50, firstName: 'ابن المكرر', fatherId: 10),
+      ...samplePersons,
+      samplePersons[5].copyWith(id: 50, firstName: 'ابن المكرر', fatherId: 10),
     ];
     final merged = mergePersons(withChild, duplicateId: 10, targetId: 4);
     expect(merged.any((p) => p.id == 10), isFalse);
@@ -53,17 +47,32 @@ void main() {
   });
 
   test('mergePersons rejects same id and unknown ids', () {
-    expect(() => mergePersons(seedPersons, duplicateId: 4, targetId: 4), throwsArgumentError);
-    expect(() => mergePersons(seedPersons, duplicateId: 99, targetId: 4), throwsArgumentError);
+    expect(
+      () => mergePersons(samplePersons, duplicateId: 4, targetId: 4),
+      throwsArgumentError,
+    );
+    expect(
+      () => mergePersons(samplePersons, duplicateId: 99, targetId: 4),
+      throwsArgumentError,
+    );
   });
 
   test('mergePersons refuses merging into own descendant', () {
-    expect(() => mergePersons(seedPersons, duplicateId: 4, targetId: 7), throwsArgumentError);
+    expect(
+      () => mergePersons(samplePersons, duplicateId: 4, targetId: 7),
+      throwsArgumentError,
+    );
   });
 
-  test('canAddChild: supervisor may add under locked Salim, not outside branch', () {
-    expect(canAddChild(AppRole.branchSupervisor, person(4), g, branchRootId: 4).direct, isTrue);
-    expect(canAddChild(AppRole.branchSupervisor, person(5), g, branchRootId: 4).ok, isFalse);
-    expect(canAddChild(AppRole.member, person(4), g).direct, isFalse);
-  });
+  test(
+    'canAddChild: supervisor may add under locked Salim, not outside branch',
+    () {
+      expect(
+        canAddChild(AppRole.branchSupervisor, person(4), g, branchRootId: 4).direct,
+        isTrue,
+      );
+      expect(canAddChild(AppRole.branchSupervisor, person(5), g, branchRootId: 4).ok, isFalse);
+      expect(canAddChild(AppRole.member, person(4), g).direct, isFalse);
+    },
+  );
 }

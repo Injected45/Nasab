@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/app.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
+import 'package:nasab_app/models/family_event.dart';
+import 'package:nasab_app/models/marriage.dart';
+import 'package:nasab_app/models/person.dart';
 import 'package:nasab_app/state/family_store.dart';
-import 'package:nasab_app/theme/app_theme.dart';
 
 import 'fakes/fake_auth_api.dart';
 import 'fakes/fake_family_repository.dart';
@@ -15,7 +17,6 @@ Future<FamilyStore> pumpApp(
   FakeFamilyRepository? repo,
   Size size = const Size(430, 900),
 }) async {
-  AppTheme.useGoogleFonts = false;
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -25,3 +26,31 @@ Future<FamilyStore> pumpApp(
   await tester.pumpAndSettle();
   return store;
 }
+
+final _intendedSelection = Expando<int>();
+
+/// A store over an in-memory fake API holding exactly these records: the
+/// test-side replacement for the old local `FamilyStore.memory(...)`.
+FamilyStore memoryStore({
+  List<Person> persons = const [],
+  List<Marriage> marriages = const [],
+  List<FamilyEvent> events = const [],
+  int? selectedId,
+}) {
+  final repo = FakeFamilyRepository(persons: persons, marriages: marriages)..eventList = List.of(events);
+  final store = FamilyStore(repo: repo, cache: MemorySnapshotCache());
+  if (selectedId != null) _intendedSelection[store] = selectedId;
+  return store;
+}
+
+/// The app signed in as [role] (default super admin) over [store]; the
+/// store's intended selection becomes the account's linked person.
+Future<Widget> testApp(FamilyStore store, {String role = 'super_admin'}) async {
+  final auth = await signedInAuth(
+    me: {...meFor(role), 'linked_person_id': _intendedSelection[store]},
+  );
+  return NasabApp(auth: auth, store: store);
+}
+
+/// The fake API behind a [memoryStore].
+FakeFamilyRepository fakeOf(FamilyStore store) => store.repo as FakeFamilyRepository;

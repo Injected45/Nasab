@@ -73,10 +73,14 @@ flutter test                                        # all tests
 flutter test test/state/family_store_test.dart      # one file
 flutter test --plain-name "410 triggers a full reload"
 flutter run -d emulator-5554                        # debug: talks to http://10.0.2.2:8000/api/v1
-flutter build apk --release --dart-define=API_BASE_URL=https://api.<domain>/api/v1
+set NASAB_API_URL=https://api.<domain>/api/v1 && build_apk_release.bat   # release APKs (arm64 + arm32)
+publish_update.bat                                  # publish them for the in-app updater
 ```
 
-`API_BASE_URL` is required for release builds; `lib/core/config.dart` asserts it. Debug builds allow cleartext HTTP through `android/app/src/debug/AndroidManifest.xml` only.
+- **API address:** `API_BASE_URL` is required for release builds; `lib/core/config.dart` asserts it, and `build_apk_release.bat` refuses to run without `NASAB_API_URL`.
+- **Cleartext HTTP:** allowed only in debug builds, through `android/app/src/debug/AndroidManifest.xml`.
+- **Signing:** release builds always use the permanent keystore through `android/key.properties`, kept outside the repo. There is no debug-key fallback, because in-app updates only install over an app signed with the same key.
+- **In-app updates:** `lib/update/` checks the repo's `updates` branch via the GitHub API and installs the new APK. Build numbers are bumped by `tools/bump-build.ps1`.
 
 ## Architecture
 
@@ -89,10 +93,11 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
   - `branch_supervisor` writes directly inside their branch. The branch is `users.branch_root_person_id`; never hardcode a person id. When re-parenting, both the old and the new father must be in scope.
   - `member` writes become `change_requests` (HTTP 202) that a super admin approves. Approval re-validates the payload against the *current* tree (`ChangeRequestReviewer`).
 - **Locked ancestors** (`is_locked`) can only be edited by a super admin, but locking does not block adding children under them.
-- **Privacy:** `app/Support/SensitiveFields.php` decides who sees `phone` and the `current_place` of *living* persons. The rule is: role `view_sensitive`, or the setting `hide_sensitive_for_members = false`. Resources null out masked fields and list them in `masked`. The setting is memoized per request: call `SensitiveFields::flush()` after changing it; `tests/TestCase.php` does this between tests. `tests/Feature/SensitiveDataLeakTest.php` checks every read path. Extend it whenever you add an endpoint that returns persons.
+- **Super-admin-only tree shaping:** creating a person with no parent (the first ancestor of a line), `POST /persons/{id}/father` (add a father above a root), and `DELETE /persons/{id}` (soft-deletes the whole branch; `BranchService`).
+- **Privacy:** `app/Support/SensitiveFields.php` decides who sees `phone`, `national_id` (الرقم الوطني; both appear only on the full person card) and the `current_place` of *living* persons. The rule is: role `view_sensitive`, or the setting `hide_sensitive_for_members = false`. Resources null out masked fields and list them in `masked`. The setting is memoized per request: call `SensitiveFields::flush()` after changing it; `tests/TestCase.php` does this between tests. `tests/Feature/SensitiveDataLeakTest.php` checks every read path. Extend it whenever you add an endpoint that returns persons.
 
 ### Every tree write goes through one path
-`PersonWriter` (create/update), `MergeService`, `ChangeRequestReviewer`, `NarrationController` and `MarriageController` each do the same four things:
+`PersonWriter` (create/update), `MergeService`, `BranchService`, `ChangeRequestReviewer`, `NarrationController` and `MarriageController` each do the same four things:
 1. Run in a DB transaction.
 2. Bump the person/marriage `version` (optimistic lock: a stale `version` gets 409).
 3. Call `TreeVersion::touch()`.
@@ -115,19 +120,32 @@ Changing a user's role or branch revokes their tokens, so devices reload under t
   - `AuthStore`: session status.
   - `FamilyStore`: cache first, then delta sync, offline flag, server-first writes followed by `refresh()`. The cache is tagged with an owner (`Me.cacheOwner`) and discarded for another account. `SessionScope` clears the store on any sign-out.
 - `domain/`: pure client-side queries over the cached tree (`Genealogy`: ancestors, batns, kinship, search) and `arabic_normalizer.dart`. That file must stay identical to `backend/app/Support/ArabicNormalizer.php`; tests on both sides pin the same cases.
-- `screens/`: home shell with 4 tabs (dashboard, tree, kinship, admin), plus person detail, person form, users, login, splash. The person card trusts the server's `can{update, direct, add_child, reason}`. Edits send only `Person.changedFields()`, which never includes masked fields, so a hidden phone can't be overwritten.
+- `screens/`:
+  - The home shell has 4 tabs (dashboard, tree, kinship, admin). The tree tab includes the large `person_chart.dart`.
+  - Pushed screens: person detail, person form, users, login, splash.
+  - The person card trusts the server's `can{update, direct, add_child, reason}`.
+  - Edits send only `Person.changedFields()`, which never includes masked fields, so a hidden phone or national number can't be overwritten.
+- `state/ui_memory.dart`: remembers UI state (last tab, expanded branches) in shared_preferences.
+- `domain/kinship.dart`: the detailed kinship calculator, which follows mother links. `models/stage.dart`: the five documentation stages.
 
 ### Data model notes
 - **Batn (بطن):** a `marriages` row. Children point to `father_id` and `marriage_id`, and the marriage must belong to that father.
-- **Women:** the data has women (`gender`), but fathers must be male.
-- **Mother and wife links:** `persons.mother_id` traces a few families through a mother. `marriages.wife_id` links a wife who has her own person record. Both are imported, exported, returned by the API and re-pointed on merge; the app does not display them yet.
-- **`persons.stage`:** preserved from the source data file. Its values are 1 (Prophet's lineage), 2 (Ashraf line to برعاص) and 5 (local families). The app doesn't use it.
+- **Parents:** fathers must be male and mothers female (validated server-side).
+  - A child entered under a woman is recorded under his mother alone (`father_id` null, `mother_id` set). The app converts this before sending.
+  - Lineage (`LineageService`, `Genealogy`) follows the father, or else the mother, so supervisor branches include such children.
+- **Wife links:** `marriages.wife_id` links a wife who has her own person record. Imported, exported, returned by the API and re-pointed on merge.
+- **`persons.stage`:** documentation stage 1–5, used by the app's stage views. The source data uses 1 (Prophet's lineage), 2 (Ashraf line to برعاص) and 5 (local families).
 - **Seed data:**
   - Real data: `backend/database/data/prophet_family.json`, about 247 persons and 80 generations deep. UI that recurses per generation breaks on it; the full-tree view is a flat list for that reason.
   - Test fixture: `DevFamilySeeder`, the 10-person demo family from the prototype. Backend tests use it, and so does the app via `test/fixtures/seed_data.dart`. Server and client tests share its ids and expectations.
 
 ## Testing conventions
 
-- **Widget tests:** use `test/helpers.dart` (`pumpApp(tester, role:, repo:)`) with `test/fakes/fake_family_repository.dart` and `fake_auth_api.dart`. Never use Dio inside `testWidgets`: its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
+- **Widget tests:** use `test/helpers.dart` with `test/fakes/fake_family_repository.dart` and `fake_auth_api.dart`:
+  - `pumpApp(tester, role:, repo:)` pumps the whole app signed in.
+  - `memoryStore(persons:, …)` and `await testApp(store)` start the app from specific records.
+  - `fakeOf(store)` reaches the fake API, e.g. `maskedOnCard` to simulate server masking.
+- **Tests over the real tree:** read the backend seed through `test/fixtures/real_tree.dart` (`RealTree.load()`).
+- **No Dio in widget tests:** never use Dio inside `testWidgets`; its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
 - **`setState`:** never use an arrow closure that returns an assigned `Future` (`setState(() => _f = repo.x())`). Debug builds reject it and the screen silently never refreshes.
 - **Dialog text controllers:** give dialogs their own `StatefulWidget` that owns the controllers. Disposing them right after `showDialog` returns crashes during the closing animation.

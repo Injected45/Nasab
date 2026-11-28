@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'fixtures/seed_data.dart';
+import 'fixtures/sample_data.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/person.dart';
 
 void main() {
-  final g = Genealogy(seedPersons, seedMarriages);
+  final g = Genealogy(samplePersons, sampleMarriages);
 
   test('ancestorsOf walks to the root, self first', () {
     expect(g.ancestorsOf(7).map((p) => p.id), [7, 6, 4, 3, 2, 1]);
@@ -52,12 +52,12 @@ void main() {
 
     expect(g.kinship(6, 7)!.relationAr, 'أب');
     expect(g.kinship(7, 6)!.relationAr, 'ابن');
-    expect(g.kinship(4, 7)!.relationAr, 'جد');
-    expect(g.kinship(4, 5)!.relationAr, 'أخ');
+    expect(g.kinship(4, 7)!.relationAr, 'جد (أبو الأب)');
+    expect(g.kinship(4, 5)!.relationAr, 'أخ لأب'); // different batns
     expect(g.kinship(5, 6)!.relationAr, 'عم');
     expect(g.kinship(6, 8)!.relationAr, 'ابن عم');
     expect(g.kinship(7, 7)!.relationAr, 'نفس الشخص');
-    expect(g.kinship(7, 9)!.relationAr, contains('6'));
+    expect(g.kinship(7, 9)!.relationAr, 'ابن ابن عم الأب');
   });
 
   test('kinship returns null when unrelated', () {

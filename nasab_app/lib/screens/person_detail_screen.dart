@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:provider/provider.dart';
 
@@ -7,7 +10,6 @@ import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
 import '../models/app_role.dart';
 import '../models/person.dart';
-import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -15,7 +17,10 @@ import 'person_form_screen.dart';
 import 'tree_screen.dart';
 
 void openPerson(BuildContext context, int id) {
-  Navigator.push(context, MaterialPageRoute(builder: (_) => PersonDetailScreen(personId: id)));
+  Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => PersonDetailScreen(personId: id)),
+  );
 }
 
 /// The person card. Tree data renders at once; the full record (private
@@ -33,6 +38,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   bool _gone = false;
   String? _error;
 
+  int get personId => widget.personId;
+
   @override
   void initState() {
     super.initState();
@@ -41,14 +48,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   Future<void> _load() async {
     try {
-      final p = await context.read<FamilyRepository>().person(widget.personId);
-      if (mounted) {
-        setState(() {
-          _full = p;
-          _error = null;
-          _gone = false;
-        });
-      }
+      final p = await context.read<FamilyRepository>().person(personId);
+      if (!mounted) return;
+      setState(() {
+        _full = p;
+        _error = null;
+        _gone = false;
+      });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -66,24 +72,22 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
-    final me = context.select<AuthStore, ({AppRole? role})>((a) => (role: a.me?.role));
     final g = store.genealogy;
-    final lite = g.byId(widget.personId);
-    final p = _full ?? lite;
-
-    // Also gone when a sync removed it (e.g. merged) while this card was open.
-    final removed = lite == null && store.persons.isNotEmpty;
-    if (_gone || removed || p == null) {
+    final lite = g.byId(personId);
+    // Also gone when a sync removed it (merged/deleted) while this card was open.
+    final removed = lite == null && !store.isEmpty;
+    final p = removed ? null : (_full ?? lite);
+    if (_gone || p == null) {
       return Scaffold(
         appBar: AppBar(),
-        body: const Center(child: EmptyHint('هذا السجل لم يعد موجوداً (ربما تم دمجه).')),
+        body: const Center(
+          child: EmptyHint('هذا السجل لم يعد موجوداً (ربما تم دمجه).'),
+        ),
       );
     }
-
-    final chain = g.ancestorsOf(p.id);
     final groups = g.childrenByBatn(p.id);
     final can = _full?.can;
-    final fullNasab = chain.map((e) => e.firstName).join(p.gender == Gender.female ? ' بنت ' : ' بن ');
+    final fullNasab = g.nasabOf(p.id);
 
     return Scaffold(
       floatingActionButton: can != null && can.update
@@ -99,132 +103,354 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              expandedHeight: 250,
-              backgroundColor: AppColors.emerald900,
-              foregroundColor: Colors.white,
-              title: Text(p.firstName),
-              flexibleSpace: FlexibleSpaceBar(
-                collapseMode: CollapseMode.parallax,
-                background: Container(
-                  decoration: const BoxDecoration(
-                    gradient: AppColors.heroGradient,
-                    border: Border(bottom: BorderSide(color: AppColors.gold500, width: 2)),
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            // Room for a long name plus a second row of badges.
+            expandedHeight: 280,
+            backgroundColor: AppColors.emerald900,
+            foregroundColor: Colors.white,
+            title: Text(g.nameOf(p)),
+            flexibleSpace: FlexibleSpaceBar(
+              collapseMode: CollapseMode.parallax,
+              background: Container(
+                decoration: const BoxDecoration(
+                  gradient: AppColors.heroGradient,
+                  border: Border(
+                    bottom: BorderSide(color: AppColors.gold500, width: 2),
                   ),
-                  child: SafeArea(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        PersonAvatar(p, size: 84, highlighted: true),
-                        const SizedBox(height: 10),
-                        Text(p.firstName, style: AppTheme.brand(context, size: 28)),
-                        if (p.nickname != null) Text(p.nickname!, style: const TextStyle(color: Color(0xFFD6EBE2))),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            PillBadge(p.lifeLabel, tone: p.isAlive ? BadgeTone.green : BadgeTone.gold),
-                            VerificationBadge(p.verification),
-                            if (p.isLocked) const PillBadge('مقفل للإدارة العليا', tone: BadgeTone.neutral, icon: Icons.lock_rounded),
-                          ],
+                ),
+                child: SafeArea(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      PersonAvatar(p, size: 84, highlighted: true),
+                      const SizedBox(height: 10),
+                      Text(
+                        g.nameOf(p),
+                        style: AppTheme.brand(context, size: 28),
+                      ),
+                      if (p.nickname != null)
+                        Text(
+                          p.nickname!,
+                          style: const TextStyle(color: Color(0xFFD6EBE2)),
                         ),
-                        const SizedBox(height: 18),
-                      ],
-                    ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          PillBadge(
+                            p.isAlive
+                                ? 'على قيد الحياة'
+                                : (p.gender == Gender.female
+                                      ? 'رحمها الله'
+                                      : 'رحمه الله'),
+                            tone: p.isAlive ? BadgeTone.green : BadgeTone.gold,
+                          ),
+                          PillBadge(
+                            'المرحلة ${p.stage}',
+                            tone: BadgeTone.neutral,
+                          ),
+                          VerificationBadge(p.verification),
+                          if (p.isLocked)
+                            const PillBadge(
+                              'مقفل للإدارة العليا',
+                              tone: BadgeTone.neutral,
+                              icon: Icons.lock_rounded,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                    ],
                   ),
                 ),
               ),
-              actions: [
+            ),
+            actions: [
+              if (store.role == AppRole.superAdmin)
                 IconButton(
-                  tooltip: 'تعيين كمحدد',
-                  icon: Icon(store.selectedId == p.id ? Icons.push_pin_rounded : Icons.push_pin_outlined),
-                  onPressed: () {
-                    store.select(p.id);
-                    showToast(context, 'تم تعيين ${p.firstName} كشخص محدد.');
-                  },
+                  tooltip: 'حذف الاسم',
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: () => _confirmDelete(context, store, p),
                 ),
+              IconButton(
+                tooltip: store.isPinned(p.id) ? 'إلغاء التثبيت' : 'تعيين كمحدد',
+                icon: Icon(
+                  store.isPinned(p.id)
+                      ? Icons.push_pin_rounded
+                      : Icons.push_pin_outlined,
+                ),
+                onPressed: () {
+                  if (store.isPinned(p.id)) {
+                    store.unselect();
+                    showToast(context, 'تم إلغاء تثبيت ${g.nameOf(p)}.');
+                  } else {
+                    store.select(p.id);
+                    showToast(context, 'تم تعيين ${g.nameOf(p)} كشخص محدد.');
+                  }
+                },
+              ),
+            ],
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+            sliver: SliverList.list(
+              children: [
+                if (_full == null && _error == null) const LinearProgressIndicator(minHeight: 2),
+                if (_error != null) ...[
+                  EmptyHint(_error!, icon: Icons.cloud_off_rounded),
+                  const SizedBox(height: 8),
+                ],
+                SectionCard(
+                  title: 'سلسلة النسب',
+                  icon: Icons.format_quote_rounded,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        fullNasab,
+                        style: AppTheme.brand(
+                          context,
+                          size: 18,
+                          color: AppColors.emerald900,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: g.numberedNasab(p)),
+                            );
+                            if (!context.mounted) return;
+                            showToast(
+                              context,
+                              'تم نسخ النسب مرقّمًا إلى آدم عليه السلام.',
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.format_list_numbered_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('نسخ النسب مرقّمًا'),
+                        ),
+                      ),
+                      if (p.fatherId == null &&
+                          store.role == AppRole.superAdmin)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: OutlinedButton.icon(
+                            onPressed: () => _addFather(context, store, p),
+                            icon: const Icon(
+                              Icons.arrow_upward_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('إضافة الأب الأعلى'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SectionCard(
+                  title: 'البيانات الأساسية',
+                  icon: Icons.badge_outlined,
+                  child: Column(
+                    children: [
+                      InfoRow(
+                        icon: Icons.cake_outlined,
+                        label: 'الميلاد',
+                        value:
+                            '${Person.formatYear(p.birthYear)} • ${p.birthPlace ?? '—'}',
+                      ),
+                      if (!p.isAlive)
+                        InfoRow(
+                          icon: Icons.nights_stay_outlined,
+                          label: 'الوفاة',
+                          value: Person.formatYear(p.deathYear),
+                        ),
+                      InfoRow(
+                        icon: Icons.home_outlined,
+                        label: 'الإقامة',
+                        value: p.currentPlace ?? '—',
+                        masked: p.isMasked('current_place'),
+                      ),
+                      if (p.burialPlace != null)
+                        InfoRow(
+                          icon: Icons.place_outlined,
+                          label: 'المدفن',
+                          value: p.burialPlace!,
+                        ),
+                      if (_full != null)
+                        InfoRow(
+                          icon: Icons.phone_outlined,
+                          label: 'الهاتف',
+                          value: p.phone ?? '—',
+                          masked: p.isMasked('phone'),
+                        ),
+                      if (p.nationalId != null || p.isMasked('national_id'))
+                        InfoRow(
+                          icon: Icons.credit_card_outlined,
+                          label: 'الرقم الوطني',
+                          value: p.nationalId ?? '—',
+                          masked: p.isMasked('national_id'),
+                        ),
+                      InfoRow(
+                        icon: Icons.fact_check_outlined,
+                        label: 'مصدر التوثيق',
+                        value: p.verificationSource ?? '—',
+                      ),
+                      InfoRow(
+                        icon: Icons.layers_outlined,
+                        label: 'الجيل',
+                        value: '${g.generationDepth(p.id)} من الجذر',
+                      ),
+                    ],
+                  ),
+                ),
+                if (p.bio != null && p.bio!.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  SectionCard(
+                    title: 'نبذة',
+                    icon: Icons.history_edu_rounded,
+                    child: Text(
+                      p.bio!,
+                      style: const TextStyle(
+                        height: 1.7,
+                        color: AppColors.ink700,
+                      ),
+                    ),
+                  ),
+                ],
+                if (_full != null && (p.narrationUrl != null || (can?.direct ?? false))) ...[
+                  const SizedBox(height: 12),
+                  _NarrationCard(person: _full!, canManage: can?.direct ?? false, onChanged: _load),
+                ],
+                const SizedBox(height: 12),
+                SectionCard(
+                  title: 'تفريعات الذرية حسب البطون',
+                  icon: Icons.call_split_rounded,
+                  trailing: (can?.addChild ?? false)
+                      ? TextButton.icon(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => PersonFormScreen(fatherId: p.id),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('ابن / ابنة'),
+                        )
+                      : null,
+                  child: groups.isEmpty
+                      ? const EmptyHint(
+                          'لا توجد ذرية مسجلة مباشرة تحت هذا الاسم في البيانات الحالية.',
+                        )
+                      : Column(
+                          children: [for (final b in groups) BatnBox(group: b)],
+                        ),
+                ),
+                if (can != null && !can.update && can.reason != null) ...[
+                  const SizedBox(height: 12),
+                  EmptyHint(can.reason!, icon: Icons.lock_outline_rounded),
+                ],
+                if (store.role == AppRole.superAdmin) ...[
+                  const SizedBox(height: 12),
+                  _HistoryCard(personId: p.id),
+                ],
               ],
             ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-              sliver: SliverList.list(
-                children: [
-                  if (_full == null && _error == null) const LinearProgressIndicator(minHeight: 2),
-                  if (_error != null) ...[
-                    EmptyHint(_error!, icon: Icons.cloud_off_rounded),
-                    const SizedBox(height: 8),
-                  ],
-                  SectionCard(
-                    title: 'سلسلة النسب',
-                    icon: Icons.format_quote_rounded,
-                    child: Text(fullNasab, style: AppTheme.brand(context, size: 18, color: AppColors.emerald900)),
-                  ),
-                  const SizedBox(height: 12),
-                  SectionCard(
-                    title: 'البيانات الأساسية',
-                    icon: Icons.badge_outlined,
-                    child: Column(
-                      children: [
-                        InfoRow(icon: Icons.cake_outlined, label: 'الميلاد', value: '${Person.formatYear(p.birthYear)} • ${p.birthPlace ?? '—'}'),
-                        if (!p.isAlive) InfoRow(icon: Icons.nights_stay_outlined, label: 'الوفاة', value: Person.formatYear(p.deathYear)),
-                        InfoRow(icon: Icons.home_outlined, label: 'الإقامة', value: p.currentPlace ?? '—', masked: p.isMasked('current_place')),
-                        if (p.burialPlace != null) InfoRow(icon: Icons.place_outlined, label: 'المدفن', value: p.burialPlace!),
-                        if (_full != null)
-                          InfoRow(icon: Icons.phone_outlined, label: 'الهاتف', value: p.phone ?? '—', masked: p.isMasked('phone')),
-                        InfoRow(icon: Icons.fact_check_outlined, label: 'مصدر التوثيق', value: p.verificationSource ?? '—'),
-                        InfoRow(icon: Icons.layers_outlined, label: 'الجيل', value: '${g.generationDepth(p.id)} من الجذر'),
-                      ],
-                    ),
-                  ),
-                  if (p.bio != null && p.bio!.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    SectionCard(
-                      title: 'نبذة',
-                      icon: Icons.history_edu_rounded,
-                      child: Text(p.bio!, style: const TextStyle(height: 1.7, color: AppColors.ink700)),
-                    ),
-                  ],
-                  if (_full != null && (p.narrationUrl != null || (can?.direct ?? false))) ...[
-                    const SizedBox(height: 12),
-                    _NarrationCard(person: _full!, canManage: can?.direct ?? false, onChanged: _load),
-                  ],
-                  const SizedBox(height: 12),
-                  SectionCard(
-                    title: 'تفريعات الذرية حسب البطون',
-                    icon: Icons.call_split_rounded,
-                    trailing: (can?.addChild ?? false)
-                        ? TextButton.icon(
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => PersonFormScreen(fatherId: p.id)),
-                            ),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: const Text('ابن / ابنة'),
-                          )
-                        : null,
-                    child: groups.isEmpty
-                        ? const EmptyHint('لا توجد ذرية مسجلة مباشرة تحت هذا الاسم في البيانات الحالية.')
-                        : Column(children: [for (final b in groups) BatnBox(group: b)]),
-                  ),
-                  if (can != null && !can.update && can.reason != null) ...[
-                    const SizedBox(height: 12),
-                    EmptyHint(can.reason!, icon: Icons.lock_outline_rounded),
-                  ],
-                  if (me.role == AppRole.superAdmin) ...[
-                    const SizedBox(height: 12),
-                    _HistoryCard(personId: p.id),
-                  ],
-                ],
-              ),
-            ),
-          ],
+          ),
+        ],
         ),
       ),
     );
   }
+}
+
+Future<void> _addFather(
+  BuildContext context,
+  FamilyStore store,
+  Person p,
+) async {
+  final name = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('أبو ${store.genealogy.nameOf(p)}'),
+      content: TextField(
+        controller: name,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: 'اسم الأب'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('إضافة'),
+        ),
+      ],
+    ),
+  );
+  final text = name.text;
+  if (ok != true || !context.mounted) return;
+  final result = await store.addFatherOf(p.id, text);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        duration: const Duration(milliseconds: 2600),
+      ),
+    );
+}
+
+Future<void> _confirmDelete(
+  BuildContext context,
+  FamilyStore store,
+  Person p,
+) async {
+  final descendants = store.branchIds(p.id).length - 1;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('حذف «${store.genealogy.nameOf(p)}»؟'),
+      content: Text(
+        descendants == 0
+            ? 'سيتم حذف هذا الاسم وكل بياناته نهائياً. لا يمكن التراجع.'
+            : 'سيتم حذف هذا الاسم وكل بياناته، وكذلك ذريته ($descendants) وبياناتهم نهائياً. لا يمكن التراجع.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('حذف'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  final result = await store.deletePerson(p.id);
+  if (result.ok) navigator.pop();
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        duration: const Duration(milliseconds: 2600),
+      ),
+    );
 }
 
 /// Oral-history narration: real playback from the signed URL, and

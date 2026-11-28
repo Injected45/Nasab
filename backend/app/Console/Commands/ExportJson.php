@@ -59,6 +59,7 @@ class ExportJson extends Command
             'isLocked' => $p->is_locked,
             'bio' => $p->bio,
             'phone' => $private ? $p->phone : null,
+            'nationalId' => $private ? $p->national_id : null,
             'stage' => $p->stage,
         ])->values();
 

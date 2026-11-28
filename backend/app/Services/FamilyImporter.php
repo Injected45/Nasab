@@ -72,6 +72,7 @@ class FamilyImporter
                     'is_locked' => $p['is_locked'],
                     'bio' => $p['bio'],
                     'phone' => $p['phone'],
+                    'national_id' => $p['national_id'],
                     'stage' => $p['stage'],
                 ]);
                 if ($keep) {
@@ -167,6 +168,7 @@ class FamilyImporter
                 'is_locked' => (bool) ($p['isLocked'] ?? false),
                 'bio' => self::text($p['bio'] ?? null),
                 'phone' => self::text($p['phone'] ?? null),
+                'national_id' => self::text($p['nationalId'] ?? null),
                 'stage' => isset($p['stage']) ? (int) $p['stage'] : null,
             ];
         }

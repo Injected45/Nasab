@@ -7,14 +7,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing comes from android/key.properties (git-ignored). Without it,
-// release builds fall back to debug keys: fine for local testing, refused by Play.
-// See docs/release.md.
-val keystoreProperties = Properties().apply {
-    val file = rootProject.file("key.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
+// Permanent release key, kept OUTSIDE the repo (D:\ai\Nasab-keystore). Updates only
+// install over the old app when signed with the same key, so never lose it.
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
 }
-val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null
 
 android {
     namespace = "ly.baraas.nasab_app"
@@ -39,19 +37,24 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseKey) {
-            create("release") {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+        create("release") {
+            if (keyProps.isNotEmpty()) {
+                storeFile = file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // Never silently fall back to the debug key: that would break updates.
+            // Checked only when a release is actually being built, so debug runs
+            // (teammates, CI, emulator) work without the keystore.
+            val buildingRelease = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+            if (keyProps.isEmpty() && buildingRelease) throw GradleException("android/key.properties is missing (release keystore)")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

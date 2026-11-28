@@ -28,6 +28,7 @@ void main() {
   test('genealogy search matches spelling variants', () {
     final g = Genealogy(seedPersons, seedMarriages);
     expect(g.search('ابراهيم').map((p) => p.id), [8, 9]);
-    expect(g.search('مُخْتار').map((p) => p.id), [5]);
+    // Lineage search: مختار himself, then his son and grandson by nasab.
+    expect(g.search('مُخْتار').map((p) => p.id), [5, 8, 9]);
   });
 }

@@ -190,6 +190,12 @@ abstract class FamilyRepository {
   Future<WriteResult> createPerson(Map<String, dynamic> fields);
   Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version);
   Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside});
+
+  /// Creates a father above [childId] (who has none) and links them.
+  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname});
+
+  /// Deletes [id] and its whole branch; returns the server's message.
+  Future<String> deletePerson(int id);
   Future<Person> uploadNarration(int personId, List<int> bytes, String filename, String title,
       {int? durationSec, void Function(double progress)? onProgress});
   Future<Person> deleteNarration(int personId);

@@ -9,7 +9,6 @@ import 'package:provider/provider.dart';
 import '../fakes/fake_auth_api.dart';
 
 void main() {
-  setUp(() => AppTheme.useGoogleFonts = false);
 
   late AuthStore auth;
   late MemoryTokenStore tokens;

@@ -8,10 +8,19 @@ import 'logo.dart';
 
 /// Emerald gradient header with gold rule used at the top of every tab.
 class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.subtitle, this.bottom});
+  const PageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.bottom,
+    this.onBack,
+  });
   final String title;
   final String? subtitle;
   final Widget? bottom;
+
+  /// When set, a back arrow is shown at the start of the header.
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -24,12 +33,29 @@ class PageHeader extends StatelessWidget {
         border: Border(bottom: BorderSide(color: AppColors.gold500, width: 2)),
         borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
       ),
-      padding: EdgeInsets.fromLTRB(18, MediaQuery.paddingOf(context).top + 14, 18, 18),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        MediaQuery.paddingOf(context).top + 14,
+        18,
+        18,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
+              if (onBack != null) ...[
+                IconButton.filled(
+                  onPressed: onBack,
+                  tooltip: 'رجوع',
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.gold500,
+                    foregroundColor: AppColors.emerald950,
+                  ),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                const SizedBox(width: 10),
+              ],
               const NasabLogo(size: 44),
               const SizedBox(width: 12),
               Expanded(
@@ -38,23 +64,45 @@ class PageHeader extends StatelessWidget {
                   children: [
                     Text(title, style: AppTheme.brand(context, size: 24)),
                     if (subtitle != null)
-                      Text(subtitle!, style: const TextStyle(color: Color(0xFFD6EBE2), fontSize: 12)),
+                      Text(
+                        subtitle!,
+                        style: const TextStyle(
+                          color: Color(0xFFD6EBE2),
+                          fontSize: 12,
+                        ),
+                      ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.gold500.withValues(alpha: 0.16),
-                  border: Border.all(color: AppColors.gold400.withValues(alpha: 0.5)),
+                  border: Border.all(
+                    color: AppColors.gold400.withValues(alpha: 0.5),
+                  ),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.verified_user_rounded, size: 14, color: AppColors.gold400),
+                    const Icon(
+                      Icons.verified_user_rounded,
+                      size: 14,
+                      color: AppColors.gold400,
+                    ),
                     const SizedBox(width: 4),
-                    Text(role, style: const TextStyle(color: AppColors.gold400, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    Text(
+                      role,
+                      style: const TextStyle(
+                        color: AppColors.gold400,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ],
                 ),
               ),

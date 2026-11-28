@@ -86,30 +86,17 @@ class FakeFamilyRepository implements FamilyRepository {
     _check();
     final p = persons[id];
     if (p == null) throw const ApiException(404, 'هذا السجل لم يعد موجوداً (ربما تم دمجه).');
-    return Person(
-      id: p.id,
-      firstName: p.firstName,
-      nickname: p.nickname,
-      gender: p.gender,
-      isAlive: p.isAlive,
-      fatherId: p.fatherId,
-      marriageId: p.marriageId,
-      birthYear: p.birthYear,
-      deathYear: p.deathYear,
-      birthPlace: p.birthPlace,
-      currentPlace: maskedOnCard.contains('current_place') ? null : p.currentPlace,
-      burialPlace: p.burialPlace,
-      verification: p.verification,
-      verificationSource: p.verificationSource,
-      isLocked: p.isLocked,
-      bio: p.bio,
-      phone: maskedOnCard.contains('phone') ? null : p.phone,
-      audioTitle: p.audioTitle,
-      audioDuration: p.audioDuration,
-      version: p.version,
-      masked: maskedOnCard,
-      can: can,
-    );
+    // The full card: every field, minus what the "server" masks, plus `can`.
+    final full = Person.fromApi({
+      ...p.toApiLite(),
+      ...p.toApiFields(),
+      'id': p.id,
+      'version': p.version,
+      for (final f in maskedOnCard) f: null,
+      'masked': maskedOnCard,
+      'can': {'update': can.update, 'direct': can.direct, 'add_child': can.addChild, 'reason': can.reason},
+    });
+    return full.copyWith(audioTitle: p.audioTitle, audioDuration: p.audioDuration);
   }
 
   Future<WriteResult> _maybeFail() async {
@@ -158,6 +145,33 @@ class FakeFamilyRepository implements FamilyRepository {
     marriages[id] = m;
     version++;
     return m;
+  }
+
+  @override
+  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname}) async {
+    _check();
+    final id = persons.keys.fold(0, (m, k) => k > m ? k : m) + 1;
+    final father = Person(id: id, firstName: name, nickname: nickname, isAlive: false, stage: persons[childId]!.stage);
+    serverEdit(father);
+    serverEdit(persons[childId]!.copyWith(fatherId: id));
+    return Applied(father, 'تمت إضافة ${father.firstName} أبًا لـ ${persons[childId]!.firstName}.');
+  }
+
+  @override
+  Future<String> deletePerson(int id) async {
+    _check();
+    final ids = <int>{id};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final p in persons.values) {
+        if (p.fatherId != null && ids.contains(p.fatherId) && ids.add(p.id)) grew = true;
+      }
+    }
+    for (final i in ids) {
+      serverDelete(i);
+    }
+    return ids.length == 1 ? 'تم حذف الاسم وكل بياناته.' : 'تم حذف الاسم وذريته (${ids.length}) وكل بياناتهم.';
   }
 
   @override

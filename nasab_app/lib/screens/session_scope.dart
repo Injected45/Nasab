@@ -25,9 +25,10 @@ class _SessionScopeState extends State<SessionScope> {
     super.initState();
     _store = context.read<FamilyStore>();
     final me = context.read<AuthStore>().me;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _store.start(preferredSelectedId: me?.linkedPersonId, owner: me?.cacheOwner),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _store.attachMe(me);
+      _store.start(preferredSelectedId: me?.linkedPersonId, owner: me?.cacheOwner);
+    });
   }
 
   /// Leaving the session for any reason (logout, 401, deactivation) must

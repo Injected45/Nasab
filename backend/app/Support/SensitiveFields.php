@@ -38,7 +38,8 @@ final class SensitiveFields
         if (self::visibleTo($user)) {
             return [];
         }
-        $masked = $includePhone ? ['phone'] : [];
+        // phone and national_id travel only on the full person card.
+        $masked = $includePhone ? ['phone', 'national_id'] : [];
         if ($person->is_alive) {
             $masked[] = 'current_place';
         }

@@ -9,6 +9,7 @@ use App\Http\Resources\PersonLiteResource;
 use App\Http\Resources\PersonResource;
 use App\Models\ChangeRequest;
 use App\Models\Person;
+use App\Services\BranchService;
 use App\Services\PersonWriter;
 use App\Support\ArabicNormalizer;
 use App\Support\SensitiveFields;
@@ -76,6 +77,42 @@ class PersonController extends Controller
         return $result instanceof ChangeRequest
             ? self::queued($result, 'تم إرسال التعديل إلى قائمة الاعتماد المركزي.')
             : new PersonResource($result);
+    }
+
+    /** POST /persons/{child}/father — extend the tree upwards (super admin). */
+    public function addFather(Request $request, Person $person, BranchService $branches): JsonResponse
+    {
+        if (! $request->user()->isSuperAdmin()) {
+            abort(403, 'إضافة الأب الأعلى من صلاحية المشرف العام فقط.');
+        }
+        $data = $request->validate([
+            'first_name' => ['required', 'string', 'max:80'],
+            'nickname' => ['nullable', 'string', 'max:120'],
+        ], ['first_name.required' => 'يرجى إدخال الاسم.']);
+
+        $father = $branches->addFather($request->user(), $person, trim($data['first_name']), $data['nickname'] ?? null);
+
+        return response()->json([
+            ...(new PersonResource($father))->toArray($request),
+            'message' => "تمت إضافة {$father->first_name} أبًا لـ {$person->first_name}.",
+        ], 201);
+    }
+
+    /** DELETE /persons/{id} — the person and the whole branch (super admin). */
+    public function destroy(Request $request, Person $person, BranchService $branches): JsonResponse
+    {
+        if (! $request->user()->isSuperAdmin()) {
+            abort(403, 'حذف الأسماء من صلاحية المشرف العام فقط.');
+        }
+        $count = $branches->deleteBranch($request->user(), $person);
+
+        return response()->json([
+            'deleted' => $count,
+            'message' => $count === 1
+                ? 'تم حذف الاسم وكل بياناته.'
+                // Same wording as the app: the total number deleted.
+                : 'تم حذف الاسم وذريته ('.$count.') وكل بياناتهم.',
+        ]);
     }
 
     private static function queued(ChangeRequest $cr, string $message): JsonResponse
