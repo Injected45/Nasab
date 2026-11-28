@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import 'logo.dart';
@@ -14,7 +15,9 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final role = context.select<FamilyStore, String>((s) => s.role.label);
+    final role = context.select<AuthStore, String>((a) => a.me?.roleLabel ?? '');
+    final offline = context.select<FamilyStore, bool>((s) => s.offline);
+    final syncedAt = context.select<FamilyStore, DateTime?>((s) => s.syncedAt);
     return Container(
       decoration: const BoxDecoration(
         gradient: AppColors.heroGradient,
@@ -57,9 +60,38 @@ class PageHeader extends StatelessWidget {
               ),
             ],
           ),
+          if (offline) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.cloud_off_rounded, size: 16, color: AppColors.gold400),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'وضع عدم الاتصال — آخر تحديث ${_time(syncedAt)}',
+                      style: const TextStyle(color: Color(0xFFD6EBE2), fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (bottom != null) ...[const SizedBox(height: 16), bottom!],
         ],
       ),
     );
+  }
+
+  static String _time(DateTime? t) {
+    if (t == null) return 'غير معروف';
+    final now = DateTime.now();
+    final hm = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    return DateUtils.isSameDay(t, now) ? 'اليوم $hm' : '${t.year}/${t.month}/${t.day} $hm';
   }
 }

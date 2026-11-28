@@ -1,3 +1,4 @@
+import 'arabic_normalizer.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
 
@@ -143,15 +144,12 @@ class Genealogy {
     return 'قريب من الدرجة ${a + b}';
   }
 
+  /// Matches name, nickname and place, ignoring Arabic spelling variants.
   List<Person> search(String query) {
-    final q = query.trim();
+    final q = normalizeArabic(query);
     if (q.isEmpty) return const [];
-    return persons
-        .where((p) =>
-            p.firstName.contains(q) ||
-            (p.nickname?.contains(q) ?? false) ||
-            (p.currentPlace?.contains(q) ?? false))
-        .toList();
+    bool hit(String? v) => v != null && normalizeArabic(v).contains(q);
+    return persons.where((p) => hit(p.firstName) || hit(p.nickname) || hit(p.currentPlace)).toList();
   }
 
   Map<String, int> locations() {

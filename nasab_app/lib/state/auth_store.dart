@@ -65,6 +65,9 @@ class AuthStore extends ChangeNotifier {
     _set(AuthStatus.signedOut, null);
   }
 
+  /// Throws ApiException with field errors on failure.
+  Future<void> changePassword(String current, String next) => _api.changePassword(current, next);
+
   Future<void> refreshMe() async {
     _me = await _api.me();
     notifyListeners();

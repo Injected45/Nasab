@@ -1,6 +1,6 @@
-import '../models/family_event.dart';
-import '../models/marriage.dart';
-import '../models/person.dart';
+import 'package:nasab_app/models/family_event.dart';
+import 'package:nasab_app/models/marriage.dart';
+import 'package:nasab_app/models/person.dart';
 
 /// Initial data ported verbatim from the original prototype.
 const seedPersons = <Person>[

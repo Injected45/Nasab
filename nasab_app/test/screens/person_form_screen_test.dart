@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nasab_app/core/api_exception.dart';
+import 'package:nasab_app/models/person.dart';
+import 'package:nasab_app/screens/person_form_screen.dart';
+
+import '../fakes/fake_family_repository.dart';
+import '../helpers.dart';
+
+Future<void> openForm(WidgetTester tester, {Person? editing, int? fatherId}) async {
+  final ctx = tester.element(find.byType(Scaffold).first);
+  Navigator.push(ctx, MaterialPageRoute(builder: (_) => PersonFormScreen(editing: editing, fatherId: fatherId)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> save(WidgetTester tester) async {
+  final button = find.byWidgetPredicate((w) => w is FilledButton);
+  await tester.ensureVisible(button.last);
+  await tester.tap(button.last);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  const big = Size(430, 1900);
+
+  testWidgets('a server 422 shows under the matching field', (tester) async {
+    final repo = FakeFamilyRepository()
+      ..failNextWrite = const ApiException(422, 'السنة في المستقبل', fieldErrors: {
+        'birth_year': ['السنة في المستقبل'],
+      });
+    await pumpApp(tester, repo: repo, size: big);
+    await openForm(tester, fatherId: 7);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'الاسم الأول الرسمي *'), 'يوسف');
+    await save(tester);
+
+    expect(find.byType(PersonFormScreen), findsOneWidget, reason: 'form stays open');
+    expect(find.text('السنة في المستقبل'), findsWidgets);
+  });
+
+  testWidgets('a queued (202) addition pops with the server message', (tester) async {
+    final repo = FakeFamilyRepository()..queueWrites = true;
+    final store = await pumpApp(tester, role: 'member', repo: repo, size: big);
+    await openForm(tester, fatherId: 7);
+
+    expect(find.text('إرسال للمراجعة المركزية'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'الاسم الأول الرسمي *'), 'يوسف');
+    await save(tester);
+
+    expect(find.byType(PersonFormScreen), findsNothing);
+    expect(find.text('تم إرسال الطلب إلى قائمة الاعتماد المركزي.'), findsOneWidget);
+    expect(store.persons.length, 10);
+  });
+
+  testWidgets('a 409 opens the conflict dialog', (tester) async {
+    final repo = FakeFamilyRepository()
+      ..failNextWrite = const ApiException(409, 'تم تعديل هذا السجل من مستخدم آخر، حدّث الصفحة.');
+    await pumpApp(tester, repo: repo, size: big);
+    final person = await repo.person(9);
+    await openForm(tester, editing: person);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'نبذة'), 'جديد');
+    await save(tester);
+
+    expect(find.text('تعارض في التعديل'), findsOneWidget);
+    await tester.tap(find.text('تحديث'));
+    await tester.pumpAndSettle();
+    expect(find.text('تم تحديث السجل، راجع التعديلات ثم احفظ.'), findsOneWidget);
+  });
+
+  testWidgets('edits send only changed fields with the version, never masked ones', (tester) async {
+    final repo = FakeFamilyRepository()..maskedOnCard = const ['phone'];
+    await pumpApp(tester, repo: repo, size: big);
+    final person = await repo.person(6);
+    await openForm(tester, editing: person);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'نبذة'), 'نبذة جديدة');
+    await save(tester);
+
+    final w = repo.writes.single;
+    expect(w['update'], 6);
+    expect(w['version'], 1);
+    expect(w['fields'], {'bio': 'نبذة جديدة'});
+  });
+
+  testWidgets('members cannot add a new batn', (tester) async {
+    await pumpApp(tester, role: 'member', size: big);
+    await openForm(tester, fatherId: 3);
+    expect(find.byTooltip('بطن جديد'), findsNothing);
+  });
+}

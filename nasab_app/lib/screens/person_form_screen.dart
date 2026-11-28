@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/api_exception.dart';
+import '../data/repositories/family_repository.dart';
 import '../models/person.dart';
+import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/person_picker.dart';
 
-/// Add a new person (child of [fatherId]) or edit [editing].
+/// Add a new person (child of [fatherId]) or edit [editing] (a full record
+/// from `GET /persons/{id}`). Edits send only the fields that changed.
 class PersonFormScreen extends StatefulWidget {
   const PersonFormScreen({super.key, this.fatherId, this.editing});
   final int? fatherId;
@@ -20,10 +24,16 @@ class PersonFormScreen extends StatefulWidget {
 class _PersonFormScreenState extends State<PersonFormScreen> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _name, _nick, _birth, _death, _birthPlace, _place, _burial, _phone, _source, _bio;
+  late Person? _original = widget.editing;
   int? _fatherId;
   int? _marriageId;
   late bool _alive;
+  late Gender _gender;
   late Verification _verification;
+  bool _saving = false;
+
+  /// Server validation errors, keyed by API field name.
+  Map<String, List<String>> _serverErrors = const {};
 
   bool get _isEdit => widget.editing != null;
 
@@ -35,8 +45,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
     _nick = TextEditingController(text: e?.nickname);
     _birth = TextEditingController(text: e?.birthYear?.toString() ?? (e == null ? '${DateTime.now().year}' : ''));
     _death = TextEditingController(text: e?.deathYear?.toString());
-    _birthPlace = TextEditingController(text: e?.birthPlace ?? (e == null ? 'البيضاء' : null));
-    _place = TextEditingController(text: e?.currentPlace ?? (e == null ? 'البيضاء' : null));
+    _birthPlace = TextEditingController(text: e?.birthPlace);
+    _place = TextEditingController(text: e?.currentPlace);
     _burial = TextEditingController(text: e?.burialPlace);
     _phone = TextEditingController(text: e?.phone);
     _source = TextEditingController(text: e?.verificationSource ?? (e == null ? 'إضافة عبر التطبيق' : null));
@@ -44,10 +54,14 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
     _fatherId = e?.fatherId ?? widget.fatherId;
     _marriageId = e?.marriageId;
     _alive = e?.isAlive ?? true;
+    _gender = e?.gender ?? Gender.male;
     _verification = e?.verification ?? Verification.documented;
     final store = context.read<FamilyStore>();
-    if (_fatherId != null && store.genealogy.byId(_fatherId) == null) _fatherId = null;
-    _normalizeMarriage(store);
+    // Lineage is patrilineal: the father must exist and be male.
+    if (_fatherId != null && store.genealogy.byId(_fatherId)?.gender != Gender.male) _fatherId = null;
+    // A new person defaults to the father's first batn. An edit keeps its
+    // stored batn; it is re-checked only when the user picks another father.
+    if (!_isEdit) _normalizeMarriage(store);
   }
 
   @override
@@ -74,29 +88,21 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
     return null;
   }
 
+  /// Shows the server's message for [field] under its input, if any.
+  String? _server(String field) => _serverErrors[field]?.firstOrNull;
+
   String? _clean(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
-  void _submit() {
-    if (!_form.currentState!.validate()) return;
-    final store = context.read<FamilyStore>();
-    if (_fatherId == null && !_isEdit) {
-      showToast(context, 'يرجى اختيار الأب في السلسلة.');
-      return;
-    }
-    final birth = int.tryParse(_birth.text.trim());
-    final death = _alive ? null : int.tryParse(_death.text.trim());
-    if (birth != null && death != null && death < birth) {
-      showToast(context, 'سنة الوفاة قبل سنة الميلاد.');
-      return;
-    }
-    final base = widget.editing ?? const Person(id: 0, firstName: '');
-    final record = base.copyWith(
+  Person _draft() {
+    final base = _original ?? const Person(id: 0, firstName: '');
+    return base.copyWith(
       firstName: _name.text.trim(),
       nickname: _clean(_nick),
+      gender: _gender,
       fatherId: _fatherId,
       marriageId: _marriageId,
-      birthYear: birth,
-      deathYear: death,
+      birthYear: int.tryParse(_birth.text.trim()),
+      deathYear: _alive ? null : int.tryParse(_death.text.trim()),
       isAlive: _alive,
       birthPlace: _clean(_birthPlace),
       currentPlace: _clean(_place),
@@ -104,11 +110,81 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       phone: _clean(_phone),
       verification: _verification,
       verificationSource: _clean(_source),
-      bio: _clean(_bio) ?? (_isEdit ? null : 'تمت إضافته ضمن سجل نسب برعاص.'),
+      bio: _clean(_bio),
     );
-    final result = _isEdit ? store.updatePerson(record) : store.addPerson(record);
-    showToast(context, result.message);
-    if (result.ok) Navigator.pop(context);
+  }
+
+  Future<void> _submit() async {
+    setState(() => _serverErrors = const {});
+    if (!_form.currentState!.validate()) return;
+    if (_fatherId == null && !_isEdit) {
+      showToast(context, 'يرجى اختيار الأب في السلسلة.');
+      return;
+    }
+    final draft = _draft();
+    if (draft.birthYear != null && draft.deathYear != null && draft.deathYear! < draft.birthYear!) {
+      showToast(context, 'سنة الوفاة قبل سنة الميلاد.');
+      return;
+    }
+
+    final store = context.read<FamilyStore>();
+    setState(() => _saving = true);
+    try {
+      final WriteResult result;
+      if (_isEdit) {
+        final changes = _original!.changedFields(draft);
+        if (changes.isEmpty) {
+          showToast(context, 'لا توجد تغييرات للحفظ.');
+          setState(() => _saving = false);
+          return;
+        }
+        result = await store.updatePerson(_original!, changes);
+      } else {
+        result = await store.createPerson({
+          for (final e in draft.toApiFields().entries)
+            if (e.value != null) e.key: e.value,
+        });
+      }
+      if (!mounted) return;
+      showToast(context, result.message);
+      Navigator.pop(context);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      if (e.isConflict) {
+        await _conflict();
+      } else if (e.fieldErrors.isNotEmpty) {
+        setState(() => _serverErrors = e.fieldErrors);
+        _form.currentState!.validate();
+        showToast(context, e.message);
+      } else {
+        showToast(context, e.message);
+      }
+    }
+  }
+
+  /// Someone else saved first: reload their version, keep what the user typed.
+  Future<void> _conflict() async {
+    final reload = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعارض في التعديل'),
+        content: const Text('تم تعديل هذا السجل من مستخدم آخر. حدّث السجل ثم احفظ تعديلاتك مرة أخرى.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تحديث')),
+        ],
+      ),
+    );
+    if (reload != true || !mounted) return;
+    try {
+      final fresh = await context.read<FamilyRepository>().person(_original!.id);
+      if (!mounted) return;
+      setState(() => _original = fresh);
+      showToast(context, 'تم تحديث السجل، راجع التعديلات ثم احفظ.');
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    }
   }
 
   Future<void> _newBatn(FamilyStore store) async {
@@ -142,22 +218,28 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         ),
       ),
     );
-    if (ok == true && wife.text.trim().isNotEmpty && _fatherId != null) {
-      final m = store.addMarriage(
-        husbandId: _fatherId!,
-        wifeName: wife.text.trim(),
-        originType: inside ? 'داخل العائلة/القبيلة' : 'من خارج العائلة/القبيلة',
-      );
-      setState(() => _marriageId = m.id);
-    }
+    final name = wife.text.trim();
     wife.dispose();
+    if (ok != true || name.isEmpty || _fatherId == null) return;
+    try {
+      final m = await store.addMarriage(_fatherId!, name, inside: inside);
+      if (mounted) setState(() => _marriageId = m.id);
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
-    final marriages = _fatherId == null ? const [] : store.genealogy.marriagesOf(_fatherId!);
-    final direct = store.role.canDirectEdit;
+    final me = context.watch<AuthStore>().me;
+    final marriages = [
+      ...(_fatherId == null ? const [] : store.genealogy.marriagesOf(_fatherId!)),
+    ];
+    // Never crash on a stored batn missing from the father's list; show it.
+    final stored = store.genealogy.marriageById(_marriageId);
+    if (stored != null && !marriages.any((m) => m.id == stored.id)) marriages.add(stored);
+    final direct = (me?.capabilities.directEdit ?? false) && (!_isEdit || (_original?.can?.direct ?? true));
     const gap = SizedBox(height: 12);
 
     return Scaffold(
@@ -176,7 +258,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${store.role.label} • ${store.role.scopeLabel}\n'
+                      '${me?.roleLabel ?? ''} • ${me?.scopeLabel ?? ''}\n'
                       '${direct ? 'سيتم الحفظ مباشرة في الشجرة.' : 'سيُرسل الطلب للمراجعة المركزية.'}',
                       style: const TextStyle(fontSize: 12.5, color: AppColors.emerald900, fontWeight: FontWeight.w600),
                     ),
@@ -193,11 +275,25 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   TextFormField(
                     controller: _name,
                     decoration: const InputDecoration(labelText: 'الاسم الأول الرسمي *'),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'يرجى إدخال الاسم الأول.' : null,
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'يرجى إدخال الاسم الأول.' : _server('first_name'),
                   ),
                   gap,
-                  TextFormField(controller: _nick, decoration: const InputDecoration(labelText: 'الكنية أو اللقب (اختياري)')),
+                  TextFormField(
+                    controller: _nick,
+                    decoration: const InputDecoration(labelText: 'الكنية أو اللقب (اختياري)'),
+                    validator: (_) => _server('nickname'),
+                  ),
                   gap,
+                  SegmentedButton<Gender>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: Gender.male, label: Text('ذكر'), icon: Icon(Icons.male_rounded)),
+                      ButtonSegment(value: Gender.female, label: Text('أنثى'), icon: Icon(Icons.female_rounded)),
+                    ],
+                    selected: {_gender},
+                    onSelectionChanged: (s) => setState(() => _gender = s.first),
+                  ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('على قيد الحياة'),
@@ -216,7 +312,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                 children: [
                   PersonField(
                     label: 'الأب في السلسلة',
-                    persons: store.persons,
+                    persons: store.persons.where((p) => p.gender == Gender.male).toList(),
                     value: _fatherId,
                     excludeId: widget.editing?.id,
                     onChanged: (id) => setState(() {
@@ -224,6 +320,11 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                       _normalizeMarriage(store);
                     }),
                   ),
+                  if (_server('father_id') != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, right: 12),
+                      child: Text(_server('father_id')!, style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+                    ),
                   gap,
                   Row(
                     children: [
@@ -233,19 +334,24 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                           initialValue: _marriageId,
                           isExpanded: true,
                           decoration: const InputDecoration(labelText: 'البطن / الزواج'),
+                          validator: (_) => _server('marriage_id'),
                           items: [
                             const DropdownMenuItem(value: null, child: Text('غير مصنف ببطن')),
-                            for (final m in marriages) DropdownMenuItem(value: m.id, child: Text(m.wifeName, overflow: TextOverflow.ellipsis)),
+                            for (final m in marriages)
+                              DropdownMenuItem(value: m.id, child: Text(m.wifeName, overflow: TextOverflow.ellipsis)),
                           ],
                           onChanged: (v) => setState(() => _marriageId = v),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        tooltip: 'بطن جديد',
-                        onPressed: _fatherId == null ? null : () => _newBatn(store),
-                        icon: const Icon(Icons.add_rounded),
-                      ),
+                      // Marriages are added directly (no review), so editors only.
+                      if (me?.capabilities.directEdit ?? false) ...[
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          tooltip: 'بطن جديد',
+                          onPressed: _fatherId == null ? null : () => _newBatn(store),
+                          icon: const Icon(Icons.add_rounded),
+                        ),
+                      ],
                     ],
                   ),
                 ],
@@ -264,7 +370,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                           controller: _birth,
                           keyboardType: const TextInputType.numberWithOptions(signed: true),
                           decoration: const InputDecoration(labelText: 'سنة الميلاد'),
-                          validator: _yearValidator,
+                          validator: (v) => _yearValidator(v) ?? _server('birth_year'),
                         ),
                       ),
                       if (!_alive) ...[
@@ -274,7 +380,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                             controller: _death,
                             keyboardType: const TextInputType.numberWithOptions(signed: true),
                             decoration: const InputDecoration(labelText: 'سنة الوفاة'),
-                            validator: _yearValidator,
+                            validator: (v) => _yearValidator(v) ?? _server('death_year'),
                           ),
                         ),
                       ],
@@ -283,18 +389,25 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(controller: _birthPlace, decoration: const InputDecoration(labelText: 'مكان الميلاد')),
                   gap,
-                  TextFormField(controller: _place, decoration: const InputDecoration(labelText: 'مكان الإقامة / الموطن')),
+                  if (_original?.isMasked('current_place') ?? false)
+                    const InfoRow(icon: Icons.home_outlined, label: 'الإقامة', value: '', masked: true)
+                  else
+                    TextFormField(controller: _place, decoration: const InputDecoration(labelText: 'مكان الإقامة / الموطن')),
                   if (!_alive) ...[
                     gap,
                     TextFormField(controller: _burial, decoration: const InputDecoration(labelText: 'مكان الدفن')),
                   ],
                   gap,
-                  TextFormField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    textDirection: TextDirection.ltr,
-                    decoration: const InputDecoration(labelText: 'رقم الهاتف (بيانات حساسة)'),
-                  ),
+                  if (_original?.isMasked('phone') ?? false)
+                    const InfoRow(icon: Icons.phone_outlined, label: 'الهاتف', value: '', masked: true)
+                  else
+                    TextFormField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      textDirection: TextDirection.ltr,
+                      decoration: const InputDecoration(labelText: 'رقم الهاتف (بيانات حساسة)'),
+                      validator: (_) => _server('phone'),
+                    ),
                 ],
               ),
             ),
@@ -319,8 +432,10 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
             ),
             const SizedBox(height: 20),
             FilledButton.icon(
-              onPressed: _submit,
-              icon: Icon(direct ? Icons.save_rounded : Icons.send_rounded),
+              onPressed: _saving ? null : _submit,
+              icon: _saving
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2))
+                  : Icon(direct ? Icons.save_rounded : Icons.send_rounded),
               label: Text(direct ? 'حفظ مباشرة في الشجرة' : 'إرسال للمراجعة المركزية'),
             ),
             const SizedBox(height: 24),

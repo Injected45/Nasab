@@ -54,3 +54,23 @@ Future<AuthStore> signedInAuth({Map<String, dynamic> me = meJson}) async {
   await auth.bootstrap();
   return auth;
 }
+
+/// `/me` payloads per role, for widget tests.
+Map<String, dynamic> meFor(String role, {int? branchRoot}) => {
+      ...meJson,
+      'role': role,
+      'role_label': switch (role) {
+        'super_admin' => 'الإدارة العليا',
+        'branch_supervisor' => 'مشرف فرع محدد',
+        _ => 'عضو عائلة',
+      },
+      'scope_label': role == 'member' ? 'عرض واقتراح للمراجعة' : 'كامل الشجرة',
+      'branch_root_person_id': branchRoot,
+      'capabilities': {
+        'direct_edit': role != 'member',
+        'edit_locked': role == 'super_admin',
+        'approve': role == 'super_admin',
+        'merge': role == 'super_admin',
+        'view_sensitive': role != 'member',
+      },
+    };

@@ -6,7 +6,33 @@ class Marriage {
     required this.wifeName,
     required this.originType,
     this.order = 1,
+    this.version = 1,
   });
+
+  static const insideLabel = 'داخل العائلة/القبيلة';
+  static const outsideLabel = 'من خارج العائلة/القبيلة';
+
+  factory Marriage.fromApi(Map<String, dynamic> j) => Marriage(
+        id: j['id'] as int,
+        husbandId: j['husband_id'] as int,
+        wifeName: j['wife_name'] as String,
+        originType: j['origin_type'] == 'outside' ? outsideLabel : insideLabel,
+        order: j['order'] as int? ?? 1,
+        version: j['version'] as int? ?? 1,
+      );
+
+  final int version;
+
+  bool get inside => originType == insideLabel;
+
+  Map<String, dynamic> toApi() => {
+        'id': id,
+        'husband_id': husbandId,
+        'wife_name': wifeName,
+        'origin_type': inside ? 'inside' : 'outside',
+        'order': order,
+        'version': version,
+      };
 
   final int id;
   final int husbandId;

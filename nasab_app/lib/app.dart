@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'screens/auth_gate.dart';
 import 'screens/home_shell.dart';
+import 'screens/session_scope.dart';
 import 'state/auth_store.dart';
 import 'state/family_store.dart';
 import 'theme/app_theme.dart';
@@ -19,6 +20,7 @@ class NasabApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider.value(value: store),
+        Provider.value(value: store.repo),
       ],
       child: MaterialApp(
         title: 'نسب برعاص',
@@ -56,7 +58,7 @@ class NasabApp extends StatelessWidget {
             );
           },
         ),
-        home: const AuthGate(signedIn: HomeShell()),
+        home: const AuthGate(signedIn: SessionScope(child: HomeShell())),
       ),
     );
   }

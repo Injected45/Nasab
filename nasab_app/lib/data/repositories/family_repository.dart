@@ -1,0 +1,217 @@
+import '../../models/app_role.dart';
+import '../../models/family_event.dart';
+import '../../models/marriage.dart';
+import '../../models/person.dart';
+
+class TreeSnapshot {
+  const TreeSnapshot({required this.version, required this.persons, required this.marriages});
+  final int version;
+  final List<Person> persons;
+  final List<Marriage> marriages;
+}
+
+class TreeDelta {
+  const TreeDelta({
+    required this.version,
+    required this.persons,
+    required this.marriages,
+    this.deletedPersons = const [],
+    this.deletedMarriages = const [],
+  });
+  final int version;
+  final List<Person> persons;
+  final List<Marriage> marriages;
+  final List<int> deletedPersons;
+  final List<int> deletedMarriages;
+}
+
+/// Outcome of a person write: applied now, or queued for central review.
+sealed class WriteResult {
+  const WriteResult(this.message);
+  final String message;
+}
+
+class Applied extends WriteResult {
+  const Applied(this.person, super.message);
+  final Person person;
+}
+
+class Queued extends WriteResult {
+  const Queued(this.requestId, super.message);
+  final int requestId;
+}
+
+enum RequestKind { add, edit }
+
+enum RequestStatus {
+  pending('بانتظار المراجعة'),
+  approved('معتمد'),
+  rejected('مرفوض');
+
+  const RequestStatus(this.label);
+  final String label;
+}
+
+class ChangeRequestItem {
+  const ChangeRequestItem({
+    required this.id,
+    required this.kind,
+    required this.status,
+    required this.payload,
+    required this.requesterName,
+    this.personId,
+    this.current,
+    this.reviewNote,
+    this.createdAt,
+  });
+
+  final int id;
+  final RequestKind kind;
+  final RequestStatus status;
+  final int? personId;
+
+  /// Proposed values, API field names.
+  final Map<String, dynamic> payload;
+
+  /// Present values of the changed fields (approvers only).
+  final Map<String, dynamic>? current;
+  final String requesterName;
+  final String? reviewNote;
+  final DateTime? createdAt;
+
+  factory ChangeRequestItem.fromApi(Map<String, dynamic> j) => ChangeRequestItem(
+        id: j['id'] as int,
+        kind: j['type'] == 'edit' ? RequestKind.edit : RequestKind.add,
+        status: RequestStatus.values.byName(j['status'] as String),
+        personId: j['person_id'] as int?,
+        payload: (j['payload'] as Map).cast<String, dynamic>(),
+        current: (j['current'] as Map?)?.cast<String, dynamic>(),
+        requesterName: ((j['requested_by'] as Map?)?['name'] as String?) ?? '—',
+        reviewNote: j['review_note'] as String?,
+        createdAt: j['created_at'] == null ? null : DateTime.parse(j['created_at'] as String).toLocal(),
+      );
+}
+
+class ExportJob {
+  const ExportJob({required this.id, required this.status, this.downloadUrl, this.error});
+  final int id;
+  final String status; // queued | done | failed
+  final String? downloadUrl;
+  final String? error;
+
+  bool get done => status == 'done';
+  bool get failed => status == 'failed';
+
+  factory ExportJob.fromApi(Map<String, dynamic> j) => ExportJob(
+        id: j['id'] as int,
+        status: j['status'] as String,
+        downloadUrl: j['download_url'] as String?,
+        error: j['error'] as String?,
+      );
+}
+
+class UserAccount {
+  const UserAccount({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.role,
+    required this.roleLabel,
+    required this.scopeLabel,
+    required this.isActive,
+    this.branchRootPersonId,
+    this.linkedPersonId,
+    this.lastLoginAt,
+  });
+
+  final int id;
+  final String name;
+  final String phone;
+  final AppRole role;
+  final String roleLabel;
+  final String scopeLabel;
+  final bool isActive;
+  final int? branchRootPersonId;
+  final int? linkedPersonId;
+  final DateTime? lastLoginAt;
+
+  factory UserAccount.fromApi(Map<String, dynamic> j) => UserAccount(
+        id: j['id'] as int,
+        name: j['name'] as String,
+        phone: j['phone'] as String,
+        role: AppRole.fromApi(j['role'] as String),
+        roleLabel: j['role_label'] as String,
+        scopeLabel: j['scope_label'] as String,
+        isActive: j['is_active'] as bool,
+        branchRootPersonId: j['branch_root_person_id'] as int?,
+        linkedPersonId: j['linked_person_id'] as int?,
+        lastLoginAt: j['last_login_at'] == null ? null : DateTime.parse(j['last_login_at'] as String).toLocal(),
+      );
+}
+
+class AuditEntry {
+  const AuditEntry({required this.action, required this.userName, this.before, this.after, this.createdAt});
+  final String action;
+  final String userName;
+  final Map<String, dynamic>? before;
+  final Map<String, dynamic>? after;
+  final DateTime? createdAt;
+
+  static const _labels = {
+    'person.created': 'إضافة',
+    'person.updated': 'تعديل',
+    'person.merged': 'دمج',
+    'narration.uploaded': 'رفع مروية',
+    'narration.deleted': 'حذف مروية',
+    'request.approved': 'اعتماد طلب',
+    'request.rejected': 'رفض طلب',
+  };
+
+  String get actionLabel => _labels[action] ?? action;
+
+  factory AuditEntry.fromApi(Map<String, dynamic> j) => AuditEntry(
+        action: j['action'] as String,
+        userName: ((j['user'] as Map?)?['name'] as String?) ?? 'النظام',
+        before: (j['before'] as Map?)?.cast<String, dynamic>(),
+        after: (j['after'] as Map?)?.cast<String, dynamic>(),
+        createdAt: j['created_at'] == null ? null : DateTime.parse(j['created_at'] as String).toLocal(),
+      );
+}
+
+/// Every backend call the app makes. Implementations: [ApiFamilyRepository]
+/// (production) and an in-memory fake for widget tests.
+abstract class FamilyRepository {
+  // Tree sync (screens: dashboard, tree, kinship).
+  Future<TreeSnapshot> snapshot();
+  Future<TreeDelta> changes(int since);
+
+  // Person card and form.
+  Future<Person> person(int id);
+  Future<WriteResult> createPerson(Map<String, dynamic> fields);
+  Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version);
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside});
+  Future<Person> uploadNarration(int personId, List<int> bytes, String filename, String title,
+      {int? durationSec, void Function(double progress)? onProgress});
+  Future<Person> deleteNarration(int personId);
+  Future<List<AuditEntry>> auditLogs({int? personId});
+
+  // Dashboard.
+  Future<List<FamilyEvent>> events();
+  Future<FamilyEvent> postEvent({required EventType type, required String title, String? details, DateTime? date});
+  Future<void> deleteEvent(int id);
+  Future<Map<String, int>> locations();
+
+  // Admin.
+  Future<int> pendingCount();
+  Future<List<ChangeRequestItem>> changeRequests({RequestStatus? status, bool mine = false});
+  Future<(ChangeRequestItem, String?)> approve(int id);
+  Future<ChangeRequestItem> reject(int id, {String? note});
+  Future<Person> merge(int duplicateId, int targetId);
+  Future<bool> hideSensitiveForMembers();
+  Future<bool> setHideSensitiveForMembers(bool hide);
+  Future<ExportJob> startExport(String format);
+  Future<ExportJob> exportStatus(int id);
+  Future<List<UserAccount>> users();
+  Future<UserAccount> createUser(Map<String, dynamic> fields);
+  Future<UserAccount> updateUser(int id, Map<String, dynamic> fields);
+}

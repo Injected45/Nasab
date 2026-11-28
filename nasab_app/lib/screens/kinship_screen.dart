@@ -29,7 +29,7 @@ class _KinshipScreenState extends State<KinshipScreen> {
     if (g.byId(_a) == null) _a = store.persons.first.id;
     if (g.byId(_b) == null) _b = store.persons.last.id;
     final result = g.kinship(_a, _b);
-    final locations = g.locations();
+    final locations = store.locations;
     final maxCount = locations.values.fold(1, (m, v) => v > m ? v : m);
 
     return ListView(

@@ -22,7 +22,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pending = context.select<FamilyStore, int>((s) => s.pending.length);
+    final pending = context.select<FamilyStore, int>((s) => s.pendingCount);
     final pages = [
       DashboardScreen(onOpenTree: () => _goTo(1)),
       const TreeScreen(),

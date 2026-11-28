@@ -1,24 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nasab_app/app.dart';
-import 'package:nasab_app/models/app_role.dart';
-import 'package:nasab_app/state/family_store.dart';
-import 'package:nasab_app/theme/app_theme.dart';
 
-import 'fakes/fake_auth_api.dart';
+import 'helpers.dart';
 
 void main() {
-  setUp(() => AppTheme.useGoogleFonts = false);
-
-  Future<void> pumpApp(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(430, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(NasabApp(auth: await signedInAuth(), store: FamilyStore.memory()));
-    await tester.pumpAndSettle();
-  }
-
-  testWidgets('app boots and every tab renders', (tester) async {
+  testWidgets('signed-in app loads the tree and every tab renders', (tester) async {
     await pumpApp(tester);
     expect(find.text('نسب برعاص'), findsWidgets);
     expect(find.text('المناسبات الاجتماعية والإشعارات'), findsOneWidget);
@@ -42,34 +28,17 @@ void main() {
     await tester.tap(find.text('الإدارة'));
     await tester.pumpAndSettle();
     expect(find.text('أداة دمج السجلات المكررة'), findsOneWidget);
+    expect(find.text('حسابي'), findsOneWidget);
   });
 
-  testWidgets('opening a person card shows full nasab and masks for members', (tester) async {
-    final store = FamilyStore.memory();
-    tester.view.physicalSize = const Size(430, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(NasabApp(auth: await signedInAuth(), store: store));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('البطاقة'));
-    await tester.pumpAndSettle();
-    expect(find.text('المهدي بن عبدالله بن سالم بن برعاص بن عدنان بن آدم'), findsOneWidget);
-    expect(find.text('+218-92-0000002'), findsOneWidget);
-
-    store.setRole(AppRole.member);
-    await tester.pumpAndSettle();
-    expect(find.text('+218-92-0000002'), findsNothing);
-    expect(find.text('محجوب حسب الصلاحية'), findsWidgets);
+  testWidgets('the selected person starts at the account\'s linked person', (tester) async {
+    final store = await pumpApp(tester);
+    expect(store.selectedId, 7);
+    expect(find.text('المهدي'), findsWidgets);
   });
 
-  testWidgets('add person form validates and saves', (tester) async {
-    final store = FamilyStore.memory();
-    tester.view.physicalSize = const Size(430, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(NasabApp(auth: await signedInAuth(), store: store));
-    await tester.pumpAndSettle();
+  testWidgets('add person form validates and saves through the API', (tester) async {
+    final store = await pumpApp(tester, size: const Size(430, 1700));
 
     await tester.tap(find.text('إضافة فرد'));
     await tester.pumpAndSettle();

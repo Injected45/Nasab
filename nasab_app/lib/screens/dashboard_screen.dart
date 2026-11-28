@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/family_event.dart';
+import '../models/app_role.dart';
+import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -31,10 +33,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final g = store.genealogy;
     final results = g.search(_search.text);
     final batnCount = store.marriages.length;
-    final places = g.locations().length;
+    final places = store.locations.length;
+    final canPost = context.select<AuthStore, bool>((a) => a.me != null && a.me!.role != AppRole.member);
     final living = store.persons.where((p) => p.isAlive).length;
 
-    return ListView(
+    return RefreshIndicator(
+      onRefresh: store.refresh,
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: 100),
       children: [
         PageHeader(
@@ -108,11 +114,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               SectionCard(
                 title: 'المناسبات الاجتماعية والإشعارات',
                 icon: Icons.campaign_rounded,
-                trailing: IconButton.filledTonal(
-                  tooltip: 'نشر إشعار',
-                  icon: const Icon(Icons.add_rounded),
-                  onPressed: () => _postEvent(context),
-                ),
+                trailing: canPost
+                    ? IconButton.filledTonal(
+                        tooltip: 'نشر إشعار',
+                        icon: const Icon(Icons.add_rounded),
+                        onPressed: () => _postEvent(context),
+                      )
+                    : null,
                 child: Column(
                   children: [
                     if (store.events.isEmpty) const EmptyHint('لا توجد إشعارات حالياً.'),
@@ -124,50 +132,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ),
       ],
+      ),
     );
   }
 
   Future<void> _postEvent(BuildContext context) async {
-    final title = TextEditingController();
-    final details = TextEditingController();
-    var type = EventType.gathering;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('نشر إشعار اجتماعي'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SegmentedButton<EventType>(
-                showSelectedIcon: false,
-                segments: [for (final t in EventType.values) ButtonSegment(value: t, label: Text(t.label))],
-                selected: {type},
-                onSelectionChanged: (s) => setLocal(() => type = s.first),
-              ),
-              const SizedBox(height: 12),
-              TextField(controller: title, decoration: const InputDecoration(labelText: 'العنوان')),
-              const SizedBox(height: 8),
-              TextField(controller: details, maxLines: 3, decoration: const InputDecoration(labelText: 'التفاصيل')),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نشر')),
-          ],
-        ),
-      ),
-    );
-    if (ok == true && context.mounted) {
-      if (title.text.trim().isEmpty) {
-        showToast(context, 'يرجى كتابة عنوان للإشعار.');
-      } else {
-        context.read<FamilyStore>().postEvent(type: type, title: title.text.trim(), details: details.text.trim());
-        showToast(context, 'تم إرسال إشعار لأعضاء العائلة.');
-      }
+    final draft = await showDialog<_EventDraft>(context: context, builder: (_) => const _EventDialog());
+    if (draft == null || !context.mounted) return;
+    if (draft.title.isEmpty) {
+      showToast(context, 'يرجى كتابة عنوان للإشعار.');
+      return;
     }
-    title.dispose();
-    details.dispose();
+    final store = context.read<FamilyStore>();
+    final r = await store.run(() async {
+      await store.repo.postEvent(type: draft.type, title: draft.title, details: draft.details, date: draft.date);
+      return 'تم إرسال إشعار لأعضاء العائلة.';
+    });
+    if (context.mounted) showToast(context, r.message);
   }
 }
 
@@ -292,7 +273,7 @@ class _EventTile extends StatelessWidget {
       EventType.gathering => (Icons.handshake_rounded, AppColors.gold600),
       EventType.deathNotice => (Icons.local_florist_rounded, AppColors.ink700),
     };
-    return Container(
+    final tile = Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -319,11 +300,115 @@ class _EventTile extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(ev.details, style: const TextStyle(color: AppColors.ink500, fontSize: 12.5)),
                 ],
+                if (ev.authorName != null) ...[
+                  const SizedBox(height: 4),
+                  Text('بواسطة ${ev.authorName}', style: const TextStyle(color: AppColors.ink500, fontSize: 11)),
+                ],
               ],
             ),
           ),
         ],
       ),
+    );
+    if (!ev.canDelete) return tile;
+    return GestureDetector(
+      onLongPress: () async {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('حذف الإشعار؟'),
+            content: Text(ev.title),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حذف'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !context.mounted) return;
+        final store = context.read<FamilyStore>();
+        final r = await store.run(() async {
+          await store.repo.deleteEvent(ev.id);
+          return 'تم حذف الإشعار.';
+        });
+        if (context.mounted) showToast(context, r.message);
+      },
+      child: tile,
+    );
+  }
+}
+
+typedef _EventDraft = ({EventType type, String title, String details, DateTime? date});
+
+/// Owns its text controllers so they outlive the closing animation.
+class _EventDialog extends StatefulWidget {
+  const _EventDialog();
+
+  @override
+  State<_EventDialog> createState() => _EventDialogState();
+}
+
+class _EventDialogState extends State<_EventDialog> {
+  final _title = TextEditingController();
+  final _details = TextEditingController();
+  EventType _type = EventType.gathering;
+  DateTime? _date;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _details.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('نشر إشعار اجتماعي'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SegmentedButton<EventType>(
+              showSelectedIcon: false,
+              segments: [for (final t in EventType.values) ButtonSegment(value: t, label: Text(t.label))],
+              selected: {_type},
+              onSelectionChanged: (s) => setState(() => _type = s.first),
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: _title, decoration: const InputDecoration(labelText: 'العنوان')),
+            const SizedBox(height: 8),
+            TextField(controller: _details, maxLines: 3, decoration: const InputDecoration(labelText: 'التفاصيل')),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _date ?? DateTime.now(),
+                  firstDate: DateTime(1900),
+                  lastDate: DateTime(DateTime.now().year + 5),
+                );
+                if (picked != null) setState(() => _date = picked);
+              },
+              icon: const Icon(Icons.event_rounded),
+              label: Text(_date == null ? 'تاريخ المناسبة (اختياري)' : '${_date!.year}/${_date!.month}/${_date!.day}'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(
+          onPressed: () => Navigator.pop<_EventDraft>(
+            context,
+            (type: _type, title: _title.text.trim(), details: _details.text.trim(), date: _date),
+          ),
+          child: const Text('نشر'),
+        ),
+      ],
     );
   }
 }

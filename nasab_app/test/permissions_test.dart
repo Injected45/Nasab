@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nasab_app/data/seed_data.dart';
+import 'fixtures/seed_data.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/domain/permissions.dart';
 import 'package:nasab_app/models/app_role.dart';
@@ -16,17 +16,23 @@ void main() {
   });
 
   test('locked ancestors refused for non-admins', () {
-    final d = canModify(AppRole.branchSupervisor, person(4), g);
+    final d = canModify(AppRole.branchSupervisor, person(4), g, branchRootId: 4);
     expect(d.ok, isFalse);
     expect(d.reason, 'الأصل التاريخي مقفل للإدارة العليا فقط.');
     expect(canModify(AppRole.member, person(3), g).ok, isFalse);
   });
 
   test('supervisor restricted to Salim branch', () {
-    expect(canModify(AppRole.branchSupervisor, person(7), g).direct, isTrue);
-    final out = canModify(AppRole.branchSupervisor, person(9), g);
+    expect(canModify(AppRole.branchSupervisor, person(7), g, branchRootId: 4).direct, isTrue);
+    final out = canModify(AppRole.branchSupervisor, person(9), g, branchRootId: 4);
     expect(out.ok, isFalse);
     expect(out.reason, 'خارج نطاق الفرع المخصص لك (فرع سالم فقط).');
+  });
+
+  test('supervisor branch comes from the account, not a fixed id', () {
+    expect(canModify(AppRole.branchSupervisor, person(9), g, branchRootId: 5).direct, isTrue);
+    expect(canModify(AppRole.branchSupervisor, person(7), g, branchRootId: 5).reason, 'خارج نطاق الفرع المخصص لك (فرع مختار فقط).');
+    expect(canModify(AppRole.branchSupervisor, person(7), g).ok, isFalse);
   });
 
   test('member may propose but not edit directly', () {
@@ -56,8 +62,8 @@ void main() {
   });
 
   test('canAddChild: supervisor may add under locked Salim, not outside branch', () {
-    expect(canAddChild(AppRole.branchSupervisor, person(4), g).direct, isTrue);
-    expect(canAddChild(AppRole.branchSupervisor, person(5), g).ok, isFalse);
+    expect(canAddChild(AppRole.branchSupervisor, person(4), g, branchRootId: 4).direct, isTrue);
+    expect(canAddChild(AppRole.branchSupervisor, person(5), g, branchRootId: 4).ok, isFalse);
     expect(canAddChild(AppRole.member, person(4), g).direct, isFalse);
   });
 }

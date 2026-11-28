@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nasab_app/data/seed_data.dart';
+import 'fixtures/seed_data.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/person.dart';
 

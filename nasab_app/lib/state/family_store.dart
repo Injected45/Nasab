@@ -1,260 +1,237 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../data/seed_data.dart';
+import '../core/api_exception.dart';
+import '../data/repositories/family_repository.dart';
+import '../data/repositories/snapshot_cache.dart';
 import '../domain/genealogy.dart';
-import '../domain/permissions.dart';
-import '../models/app_role.dart';
 import '../models/family_event.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
 
-enum RequestKind { add, edit }
+enum LoadState { loading, ready, error }
 
-class PendingRequest {
-  const PendingRequest({required this.id, required this.kind, required this.record, required this.by});
-  final int id;
-  final RequestKind kind;
-  final Person record;
-  final String by;
-
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'kind': kind.name, 'record': record.toJson(), 'by': by};
-
-  factory PendingRequest.fromJson(Map<String, dynamic> j) => PendingRequest(
-        id: j['id'] as int,
-        kind: RequestKind.values.byName(j['kind'] as String),
-        record: Person.fromJson(j['record'] as Map<String, dynamic>),
-        by: j['by'] as String,
-      );
-}
-
+/// Simple outcome for UI writes that don't touch the tree.
 class StoreResult {
   const StoreResult(this.ok, this.message);
   final bool ok;
   final String message;
 }
 
-/// Single source of truth for the app; persists after every mutation.
+/// The tree as the app sees it: a cached snapshot kept in sync with the
+/// server by deltas (Design Decision D1). The server is the source of
+/// truth; every write goes through [repo] and is followed by a sync.
 class FamilyStore extends ChangeNotifier {
-  FamilyStore._(this._prefs);
+  FamilyStore({required this.repo, required this.cache});
 
-  static const storageKey = 'nasab_state_v1';
+  final FamilyRepository repo;
+  final SnapshotCache cache;
 
-  final SharedPreferences? _prefs;
+  LoadState _state = LoadState.loading;
+  String? _error;
+  bool _offline = false;
+  bool _syncing = false;
+  DateTime? _syncedAt;
+  int? _version;
 
-  List<Person> _persons = List.of(seedPersons);
-  List<Marriage> _marriages = List.of(seedMarriages);
-  List<FamilyEvent> _events = List.of(seedEvents);
-  List<PendingRequest> _pending = [];
-  AppRole _role = AppRole.superAdmin;
-  bool _hideSensitiveForMembers = true;
-  int _selectedId = 7;
+  Map<int, Person> _persons = {};
+  Map<int, Marriage> _marriages = {};
+  List<FamilyEvent> _events = const [];
+  Map<String, int> _locations = const {};
+  int _pendingCount = 0;
+  int? _selectedId;
   Genealogy? _genealogy;
 
-  List<Person> get persons => List.unmodifiable(_persons);
-  List<Marriage> get marriages => List.unmodifiable(_marriages);
-  List<FamilyEvent> get events => List.unmodifiable(_events);
-  List<PendingRequest> get pending => List.unmodifiable(_pending);
-  AppRole get role => _role;
-  bool get hideSensitiveForMembers => _hideSensitiveForMembers;
-  int get selectedId => _selectedId;
-  Person get selected => genealogy.byId(_selectedId) ?? _persons.first;
-  Genealogy get genealogy => _genealogy ??= Genealogy(_persons, _marriages);
-  bool get showSensitive => _role.canViewSensitive || !_hideSensitiveForMembers;
+  LoadState get state => _state;
+  String? get error => _error;
+  bool get offline => _offline;
+  bool get syncing => _syncing;
+  DateTime? get syncedAt => _syncedAt;
+  List<Person> get persons => List.unmodifiable(_persons.values);
+  List<Marriage> get marriages => List.unmodifiable(_marriages.values);
+  List<FamilyEvent> get events => _events;
+  Map<String, int> get locations => _locations;
+  int get pendingCount => _pendingCount;
+  Genealogy get genealogy => _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList());
 
-  /// In-memory store (no persistence), useful for previews and tests.
-  factory FamilyStore.memory() => FamilyStore._(null);
+  int get selectedId => _selectedId ?? (_persons.isEmpty ? 0 : _persons.keys.first);
+  Person get selected => genealogy.byId(_selectedId) ?? _persons.values.first;
 
-  static FamilyStore load(SharedPreferences prefs) {
-    final s = FamilyStore._(prefs);
-    final raw = prefs.getString(storageKey);
-    if (raw != null) {
+  /// Cache first (instant, offline-capable), then sync with the server.
+  Future<void> start({int? preferredSelectedId}) async {
+    final cached = await cache.read();
+    if (cached != null) {
+      _restore(cached);
+      _state = LoadState.ready;
+      notifyListeners();
+    }
+    _selectedId ??= preferredSelectedId;
+    await refresh();
+  }
+
+  /// Delta sync (full snapshot when there is no base or the server says 410),
+  /// plus events, places and the pending count.
+  Future<void> refresh() async {
+    _syncing = true;
+    notifyListeners();
+    try {
+      await _syncTree();
+      final results = await Future.wait([repo.events(), repo.locations(), repo.pendingCount()]);
+      _events = results[0] as List<FamilyEvent>;
+      _locations = results[1] as Map<String, int>;
+      _pendingCount = results[2] as int;
+      _offline = false;
+      _error = null;
+      _syncedAt = DateTime.now();
+      _state = LoadState.ready;
+      await _persist();
+    } on ApiException catch (e) {
+      if (_persons.isNotEmpty && e.isNetwork) {
+        _offline = true;
+      } else if (_persons.isEmpty) {
+        _state = LoadState.error;
+        _error = e.message;
+      } else {
+        _error = e.message;
+      }
+    } finally {
+      _syncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _syncTree() async {
+    if (_version != null) {
       try {
-        s._restore(jsonDecode(raw) as Map<String, dynamic>);
-      } catch (_) {
-        s._resetFields();
+        _applyDelta(await repo.changes(_version!));
+        return;
+      } on ApiException catch (e) {
+        if (!e.isGone) rethrow;
       }
     }
-    return s;
-  }
-
-  void _restore(Map<String, dynamic> j) {
-    List<T> list<T>(String k, T Function(Map<String, dynamic>) f) =>
-        (j[k] as List).map((e) => f(e as Map<String, dynamic>)).toList();
-    final persons = list('persons', Person.fromJson);
-    if (persons.isEmpty) throw const FormatException('empty');
-    _persons = persons;
-    _marriages = list('marriages', Marriage.fromJson);
-    _events = list('events', FamilyEvent.fromJson);
-    _pending = list('pending', PendingRequest.fromJson);
-    _role = AppRole.values.byName(j['role'] as String);
-    _hideSensitiveForMembers = j['hideSensitive'] as bool;
-    _selectedId = j['selectedId'] as int;
-    if (_persons.every((p) => p.id != _selectedId)) _selectedId = _persons.first.id;
-  }
-
-  void _resetFields() {
-    _persons = List.of(seedPersons);
-    _marriages = List.of(seedMarriages);
-    _events = List.of(seedEvents);
-    _pending = [];
-    _role = AppRole.superAdmin;
-    _hideSensitiveForMembers = true;
-    _selectedId = 7;
-  }
-
-  void _commit() {
+    final snap = await repo.snapshot();
+    _persons = {for (final p in snap.persons) p.id: p};
+    _marriages = {for (final m in snap.marriages) m.id: m};
+    _version = snap.version;
+    _fixSelection(null);
     _genealogy = null;
-    notifyListeners();
-    _prefs?.setString(
-      storageKey,
-      jsonEncode({
-        'persons': _persons.map((e) => e.toJson()).toList(),
-        'marriages': _marriages.map((e) => e.toJson()).toList(),
-        'events': _events.map((e) => e.toJson()).toList(),
-        'pending': _pending.map((e) => e.toJson()).toList(),
-        'role': _role.name,
-        'hideSensitive': _hideSensitiveForMembers,
-        'selectedId': _selectedId,
-      }),
-    );
   }
 
-  int _nextId() {
-    final ids = [..._persons.map((p) => p.id), ..._pending.map((r) => r.record.id)];
-    return ids.fold(0, (m, id) => id > m ? id : m) + 1;
-  }
-
-  int _nextRequestId() => _pending.fold(0, (m, r) => r.id > m ? r.id : m) + 1;
-
-  /// Adds [draft] (its id is ignored) directly or as a pending proposal.
-  StoreResult addPerson(Person draft) {
-    if (draft.firstName.trim().isEmpty) return const StoreResult(false, 'يرجى إدخال الاسم الأول.');
-    final father = genealogy.byId(draft.fatherId);
-    if (father == null) return const StoreResult(false, 'يرجى اختيار الأب في السلسلة.');
-    final check = canAddChild(_role, father, genealogy);
-    if (!check.ok) return StoreResult(false, check.reason!);
-    final record = draft.copyWith(id: _nextId(), firstName: draft.firstName.trim());
-    if (check.direct) {
-      _persons = [..._persons, record];
-      _selectedId = record.id;
-      _commit();
-      return const StoreResult(true, 'تمت إضافة الفرد مباشرة واعتماده في الشجرة.');
+  void _applyDelta(TreeDelta d) {
+    final removedFathers = {for (final id in d.deletedPersons) id: _persons[id]?.fatherId};
+    for (final p in d.persons) {
+      _persons[p.id] = p;
     }
-    _pending = [
-      ..._pending,
-      PendingRequest(id: _nextRequestId(), kind: RequestKind.add, record: record, by: _role.label),
-    ];
-    _commit();
-    return const StoreResult(true, 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.');
-  }
-
-  StoreResult updatePerson(Person updated) {
-    final existing = genealogy.byId(updated.id);
-    if (existing == null) return const StoreResult(false, 'السجل غير موجود.');
-    if (updated.firstName.trim().isEmpty) return const StoreResult(false, 'يرجى إدخال الاسم الأول.');
-    if (updated.fatherId != null && genealogy.isUnder(updated.fatherId!, updated.id)) {
-      return const StoreResult(false, 'لا يمكن جعل أحد الذرية أباً لجده.');
+    for (final m in d.marriages) {
+      _marriages[m.id] = m;
     }
-    final check = canModify(_role, existing, genealogy);
-    if (!check.ok) return StoreResult(false, check.reason!);
-    if (check.direct) {
-      _persons = [for (final p in _persons) p.id == updated.id ? updated : p];
-      _commit();
-      return const StoreResult(true, 'تم حفظ التعديلات.');
+    for (final id in d.deletedPersons) {
+      _persons.remove(id);
     }
-    _pending = [
-      ..._pending,
-      PendingRequest(id: _nextRequestId(), kind: RequestKind.edit, record: updated, by: _role.label),
-    ];
-    _commit();
-    return const StoreResult(true, 'تم إرسال التعديل إلى قائمة الاعتماد المركزي.');
-  }
-
-  StoreResult approve(int requestId) {
-    if (!_role.canApprove) return const StoreResult(false, 'الاعتماد متاح للإدارة العليا فقط.');
-    final req = _pending.where((r) => r.id == requestId).firstOrNull;
-    if (req == null) return const StoreResult(false, 'الطلب غير موجود.');
-    _pending = _pending.where((r) => r.id != requestId).toList();
-    if (req.kind == RequestKind.add) {
-      final record = _persons.any((p) => p.id == req.record.id)
-          ? req.record.copyWith(id: _nextId())
-          : req.record;
-      _persons = [..._persons, record];
-    } else {
-      _persons = [for (final p in _persons) p.id == req.record.id ? req.record : p];
+    for (final id in d.deletedMarriages) {
+      _marriages.remove(id);
     }
-    _commit();
-    return const StoreResult(true, 'تم اعتماد الطلب وإضافته للشجرة.');
+    _version = d.version;
+    _fixSelection(removedFathers[_selectedId]);
+    _genealogy = null;
   }
 
-  StoreResult reject(int requestId) {
-    if (!_role.canApprove) return const StoreResult(false, 'الاعتماد متاح للإدارة العليا فقط.');
-    _pending = _pending.where((r) => r.id != requestId).toList();
-    _commit();
-    return const StoreResult(true, 'تم رفض الطلب.');
-  }
-
-  StoreResult merge(int duplicateId, int targetId) {
-    if (!_role.canMerge) return const StoreResult(false, 'دمج التكرارات متاح للإدارة العليا فقط.');
-    try {
-      _persons = mergePersons(_persons, duplicateId: duplicateId, targetId: targetId);
-    } on ArgumentError catch (e) {
-      return StoreResult(false, e.message as String);
+  /// A removed (e.g. merged) selection falls back to its father.
+  void _fixSelection(int? fallback) {
+    if (_selectedId != null && _persons.containsKey(_selectedId)) return;
+    if (fallback != null && _persons.containsKey(fallback)) {
+      _selectedId = fallback;
+    } else if (_selectedId != null || _persons.isNotEmpty) {
+      _selectedId = _persons.isEmpty ? null : _persons.keys.first;
     }
-    // Marriages owned by the duplicate now belong to the target.
-    _marriages = [
-      for (final m in _marriages)
-        m.husbandId == duplicateId
-            ? Marriage(id: m.id, husbandId: targetId, wifeName: m.wifeName, originType: m.originType, order: m.order)
-            : m,
-    ];
-    if (_selectedId == duplicateId) _selectedId = targetId;
-    _commit();
-    return const StoreResult(true, 'تم دمج السجل المكرر ونقل كافة التفرعات بنجاح.');
-  }
-
-  Marriage addMarriage({required int husbandId, required String wifeName, required String originType}) {
-    final id = _marriages.fold(100, (m, e) => e.id > m ? e.id : m) + 1;
-    final order = genealogy.marriagesOf(husbandId).length + 1;
-    final m = Marriage(id: id, husbandId: husbandId, wifeName: wifeName, originType: originType, order: order);
-    _marriages = [..._marriages, m];
-    _commit();
-    return m;
-  }
-
-  void postEvent({required EventType type, required String title, required String details}) {
-    final id = _events.fold(0, (m, e) => e.id > m ? e.id : m) + 1;
-    _events = [FamilyEvent(id: id, type: type, title: title, details: details, date: 'الآن'), ..._events];
-    _commit();
-  }
-
-  void removeEvent(int id) {
-    _events = _events.where((e) => e.id != id).toList();
-    _commit();
-  }
-
-  void setRole(AppRole role) {
-    _role = role;
-    _commit();
-  }
-
-  void toggleHideSensitive() {
-    _hideSensitiveForMembers = !_hideSensitiveForMembers;
-    _commit();
   }
 
   void select(int id) {
-    if (genealogy.byId(id) == null) return;
+    if (!_persons.containsKey(id)) return;
     _selectedId = id;
-    _commit();
+    notifyListeners();
+    _persist();
   }
 
-  void resetToSeed() {
-    _resetFields();
-    _commit();
+  /// Logout: never leave another account's tree on the device.
+  Future<void> clear() async {
+    _persons = {};
+    _marriages = {};
+    _events = const [];
+    _locations = const {};
+    _version = null;
+    _selectedId = null;
+    _genealogy = null;
+    _state = LoadState.loading;
+    await cache.clear();
+    notifyListeners();
+  }
+
+  // ---- Writes: server first, then sync the tree. ----
+
+  Future<WriteResult> createPerson(Map<String, dynamic> fields) async {
+    final r = await repo.createPerson(fields);
+    await _afterWrite(r);
+    if (r is Applied) select(r.person.id);
+    return r;
+  }
+
+  Future<WriteResult> updatePerson(Person original, Map<String, dynamic> changes) async {
+    final r = await repo.updatePerson(original.id, changes, original.version);
+    await _afterWrite(r);
+    return r;
+  }
+
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside}) async {
+    final m = await repo.addMarriage(fatherId, wifeName, inside: inside);
+    _marriages[m.id] = m;
+    _genealogy = null;
+    notifyListeners();
+    return m;
+  }
+
+  Future<void> _afterWrite(WriteResult r) async {
+    if (r is Queued) {
+      _pendingCount++;
+      notifyListeners();
+    }
+    await refresh();
+  }
+
+  /// Runs [action] and syncs; returns its message or the server's error.
+  Future<StoreResult> run(Future<String> Function() action) async {
+    try {
+      final msg = await action();
+      await refresh();
+      return StoreResult(true, msg);
+    } on ApiException catch (e) {
+      return StoreResult(false, e.message);
+    }
+  }
+
+  // ---- Cache ----
+
+  Future<void> _persist() async {
+    if (_version == null) return;
+    await cache.write({
+      'version': _version,
+      'selected_id': _selectedId,
+      'synced_at': _syncedAt?.toIso8601String(),
+      'persons': [for (final p in _persons.values) p.toApiLite()],
+      'marriages': [for (final m in _marriages.values) m.toApi()],
+    });
+  }
+
+  void _restore(Map<String, dynamic> j) {
+    final persons = [for (final e in (j['persons'] as List? ?? const [])) Person.fromApi((e as Map).cast<String, dynamic>())];
+    if (persons.isEmpty) return;
+    _persons = {for (final p in persons) p.id: p};
+    _marriages = {
+      for (final e in (j['marriages'] as List? ?? const []))
+        (e as Map)['id'] as int: Marriage.fromApi(e.cast<String, dynamic>()),
+    };
+    _version = j['version'] as int?;
+    _selectedId = j['selected_id'] as int?;
+    _syncedAt = j['synced_at'] == null ? null : DateTime.tryParse(j['synced_at'] as String);
+    _genealogy = null;
   }
 }
