@@ -56,3 +56,11 @@ it('shows sensitive fields to supervisors', function () {
     $out = render(new PersonResource(Person::find(6)), $this->supervisor);
     expect($out['phone'])->toBe('+218-91-0000001')->and($out['masked'])->toBe([]);
 });
+
+it('does not leak through the snapshot or delta', function () {
+    $this->actingAs($this->member, 'sanctum');
+    foreach (['/api/v1/tree/snapshot', '/api/v1/tree/changes?since=0'] as $url) {
+        $body = $this->getJson($url)->assertOk()->getContent();
+        expect($body)->not->toContain('0000001')->and($body)->not->toContain('مصراتة');
+    }
+});
