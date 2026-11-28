@@ -2,48 +2,77 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\Role;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
 
+/**
+ * @property Role $role
+ * @property ?int $branch_root_person_id
+ * @property ?int $linked_person_id
+ * @property bool $is_active
+ */
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var list<string>
-     */
     protected $fillable = [
         'name',
+        'phone',
         'email',
         'password',
+        'role',
+        'branch_root_person_id',
+        'linked_person_id',
+        'is_active',
+        'last_login_at',
     ];
 
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var list<string>
-     */
     protected $hidden = [
         'password',
         'remember_token',
     ];
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
+            'last_login_at' => 'datetime',
             'password' => 'hashed',
+            'role' => Role::class,
+            'is_active' => 'boolean',
+            'branch_root_person_id' => 'integer',
+            'linked_person_id' => 'integer',
         ];
+    }
+
+    public function branchRoot(): BelongsTo
+    {
+        return $this->belongsTo(Person::class, 'branch_root_person_id');
+    }
+
+    public function linkedPerson(): BelongsTo
+    {
+        return $this->belongsTo(Person::class, 'linked_person_id');
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return $this->role === Role::SuperAdmin;
+    }
+
+    public function isSupervisor(): bool
+    {
+        return $this->role === Role::BranchSupervisor;
+    }
+
+    public function isMember(): bool
+    {
+        return $this->role === Role::Member;
     }
 }

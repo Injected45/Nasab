@@ -3,23 +3,36 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
+    /** Development data only. Production starts empty: use `php artisan nasab:create-admin`. */
     public function run(): void
     {
-        // User::factory(10)->create();
+        $this->call(DevFamilySeeder::class);
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+        User::query()->create([
+            'name' => 'مدير التطوير',
+            'phone' => '+218910000000',
+            'password' => 'password',
+            'role' => 'super_admin',
+            'linked_person_id' => 7,
+        ]);
+        User::query()->create([
+            'name' => 'مشرف فرع سالم',
+            'phone' => '+218910000001',
+            'password' => 'password',
+            'role' => 'branch_supervisor',
+            'branch_root_person_id' => 4,
+            'linked_person_id' => 6,
+        ]);
+        User::query()->create([
+            'name' => 'عضو تجريبي',
+            'phone' => '+218910000002',
+            'password' => 'password',
+            'role' => 'member',
+            'linked_person_id' => 9,
         ]);
     }
 }

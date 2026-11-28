@@ -26,7 +26,10 @@ class UserFactory extends Factory
     {
         return [
             'name' => fake()->name(),
-            'email' => fake()->unique()->safeEmail(),
+            'phone' => '+2189'.fake()->unique()->numerify('########'),
+            'email' => null,
+            'role' => 'member',
+            'is_active' => true,
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
@@ -41,5 +44,20 @@ class UserFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'email_verified_at' => null,
         ]);
+    }
+
+    public function admin(): static
+    {
+        return $this->state(fn () => ['role' => 'super_admin']);
+    }
+
+    public function supervisor(int $branchRootPersonId): static
+    {
+        return $this->state(fn () => ['role' => 'branch_supervisor', 'branch_root_person_id' => $branchRootPersonId]);
+    }
+
+    public function member(): static
+    {
+        return $this->state(fn () => ['role' => 'member']);
     }
 }
