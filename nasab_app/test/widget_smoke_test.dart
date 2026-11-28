@@ -5,6 +5,8 @@ import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/state/family_store.dart';
 import 'package:nasab_app/theme/app_theme.dart';
 
+import 'fakes/fake_auth_api.dart';
+
 void main() {
   setUp(() => AppTheme.useGoogleFonts = false);
 
@@ -12,7 +14,7 @@ void main() {
     tester.view.physicalSize = const Size(430, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(NasabApp(store: FamilyStore.memory()));
+    await tester.pumpWidget(NasabApp(auth: await signedInAuth(), store: FamilyStore.memory()));
     await tester.pumpAndSettle();
   }
 
@@ -47,7 +49,7 @@ void main() {
     tester.view.physicalSize = const Size(430, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(NasabApp(store: store));
+    await tester.pumpWidget(NasabApp(auth: await signedInAuth(), store: store));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('البطاقة'));
@@ -66,7 +68,7 @@ void main() {
     tester.view.physicalSize = const Size(430, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(NasabApp(store: store));
+    await tester.pumpWidget(NasabApp(auth: await signedInAuth(), store: store));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('إضافة فرد'));

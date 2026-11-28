@@ -1,0 +1,84 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/api_exception.dart';
+import '../core/token_store.dart';
+import '../data/api/auth_api.dart';
+import '../models/me.dart';
+
+enum AuthStatus { unknown, signedOut, signedIn }
+
+/// Session state: who is signed in, and whether the stored token is valid.
+class AuthStore extends ChangeNotifier {
+  AuthStore(this._api, this._tokens);
+
+  final AuthApi _api;
+  final TokenStore _tokens;
+
+  AuthStatus _status = AuthStatus.unknown;
+  Me? _me;
+  bool _busy = false;
+
+  AuthStatus get status => _status;
+  Me? get me => _me;
+  bool get busy => _busy;
+
+  /// On launch: a stored token is checked against `/me`.
+  Future<void> bootstrap() async {
+    final token = await _tokens.read();
+    if (token == null) {
+      _set(AuthStatus.signedOut, null);
+      return;
+    }
+    try {
+      _set(AuthStatus.signedIn, await _api.me());
+    } on ApiException catch (e) {
+      // Offline with a token: let the cached tree open; 401 clears it.
+      if (e.isNetwork && _me != null) return;
+      _set(AuthStatus.signedOut, null);
+    }
+  }
+
+  /// Returns an Arabic error message, or null on success.
+  Future<String?> login(String phone, String password) async {
+    _busy = true;
+    notifyListeners();
+    try {
+      final (token, me) = await _api.login(phone.trim(), password);
+      await _tokens.write(token);
+      _busy = false;
+      _set(AuthStatus.signedIn, me);
+      return null;
+    } on ApiException catch (e) {
+      _busy = false;
+      notifyListeners();
+      return e.message;
+    }
+  }
+
+  Future<void> logout() async {
+    try {
+      await _api.logout();
+    } on ApiException {
+      // Signing out locally is what matters.
+    }
+    await _tokens.clear();
+    _set(AuthStatus.signedOut, null);
+  }
+
+  Future<void> refreshMe() async {
+    _me = await _api.me();
+    notifyListeners();
+  }
+
+  /// Called by ApiClient on any 401.
+  void onUnauthorized() {
+    if (_status == AuthStatus.signedOut) return;
+    _set(AuthStatus.signedOut, null);
+  }
+
+  void _set(AuthStatus status, Me? me) {
+    _status = status;
+    _me = me;
+    notifyListeners();
+  }
+}

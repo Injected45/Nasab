@@ -2,18 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'screens/auth_gate.dart';
 import 'screens/home_shell.dart';
+import 'state/auth_store.dart';
 import 'state/family_store.dart';
 import 'theme/app_theme.dart';
 
 class NasabApp extends StatelessWidget {
-  const NasabApp({super.key, required this.store});
+  const NasabApp({super.key, required this.auth, required this.store});
+  final AuthStore auth;
   final FamilyStore store;
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider.value(
-      value: store,
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: auth),
+        ChangeNotifierProvider.value(value: store),
+      ],
       child: MaterialApp(
         title: 'نسب برعاص',
         debugShowCheckedModeBanner: false,
@@ -50,7 +56,7 @@ class NasabApp extends StatelessWidget {
             );
           },
         ),
-        home: const HomeShell(),
+        home: const AuthGate(signedIn: HomeShell()),
       ),
     );
   }

@@ -38,6 +38,19 @@ enum AppRole {
     required this.scopeLabel,
   });
 
+  /// Maps the API's role string (`super_admin`, ...).
+  static AppRole fromApi(String value) => switch (value) {
+        'super_admin' => AppRole.superAdmin,
+        'branch_supervisor' => AppRole.branchSupervisor,
+        _ => AppRole.member,
+      };
+
+  String get apiValue => switch (this) {
+        AppRole.superAdmin => 'super_admin',
+        AppRole.branchSupervisor => 'branch_supervisor',
+        AppRole.member => 'member',
+      };
+
   final String label;
   final bool canDirectEdit;
   final bool canEditLocked;
