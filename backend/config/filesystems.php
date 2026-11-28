@@ -38,6 +38,20 @@ return [
             'report' => false,
         ],
 
+        // Oral-history audio. Private: served only through signed URLs.
+        // Production may point this at S3-compatible storage (see docs/operations.md).
+        'narrations' => [
+            'driver' => env('NARRATIONS_DRIVER', 'local'),
+            'root' => storage_path('app/private/narrations'),
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION'),
+            'bucket' => env('NARRATIONS_BUCKET'),
+            'endpoint' => env('AWS_ENDPOINT'),
+            'throw' => false,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

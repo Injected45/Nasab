@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\EventController;
 use App\Http\Controllers\Api\V1\MarriageController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MergeController;
+use App\Http\Controllers\Api\V1\NarrationController;
 use App\Http\Controllers\Api\V1\PersonController;
 use App\Http\Controllers\Api\V1\SettingController;
 use App\Http\Controllers\Api\V1\StatsController;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
     Route::get('health', fn () => ['status' => 'ok']);
     Route::post('auth/login', [AuthController::class, 'login']);
+    Route::get('narrations/{person}', [NarrationController::class, 'stream'])
+        ->whereNumber('person')->middleware('signed')->name('narrations.stream');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
@@ -31,6 +34,8 @@ Route::prefix('v1')->group(function () {
         Route::put('persons/{person}', [PersonController::class, 'update'])->whereNumber('person');
         Route::post('persons/{person}/marriages', [MarriageController::class, 'store'])->whereNumber('person');
         Route::post('persons/{person}/merge', MergeController::class)->whereNumber('person');
+        Route::post('persons/{person}/narration', [NarrationController::class, 'store'])->whereNumber('person');
+        Route::delete('persons/{person}/narration', [NarrationController::class, 'destroy'])->whereNumber('person');
 
         Route::get('change-requests', [ChangeRequestController::class, 'index']);
         Route::get('change-requests/count', [ChangeRequestController::class, 'count']);
