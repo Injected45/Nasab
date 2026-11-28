@@ -79,3 +79,70 @@ it('hides living current places in a member snapshot', function () {
 it('requires auth', function () {
     $this->getJson('/api/v1/tree/snapshot')->assertStatus(401);
 });
+
+/*
+ * The device keeps the snapshot row as the person's record and the Prophet's
+ * chart reads the biography (his foster brothers), the places and the source
+ * from it. A row that left them out silently emptied those screens. Every
+ * field of the card belongs in the row, except the ones below, which are
+ * private or only make sense on the card itself. A new card field has to be
+ * added to PersonLiteResource or deliberately listed here.
+ */
+const CARD_ONLY_FIELDS = ['phone', 'national_id', 'narration', 'masked', 'created_at', 'updated_at', 'can'];
+
+it('carries every non-private field of the card in the snapshot row', function () {
+    $this->actingAs($this->admin, 'sanctum');
+    $rows = collect($this->getJson('/api/v1/tree/snapshot')->json('persons'))->keyBy('id');
+
+    $differ = [];
+    foreach ($rows as $id => $row) {
+        $card = $this->getJson("/api/v1/persons/{$id}")->assertOk()->json();
+        foreach (collect($card)->except(CARD_ONLY_FIELDS) as $field => $value) {
+            if (! array_key_exists($field, $row) || $row[$field] !== $value) {
+                $differ["person {$id}"][] = $field;
+            }
+        }
+    }
+    expect($differ)->toBe([]);
+    expect($rows->get(4)['bio'])->toBeString()->not->toBe('')
+        ->and($rows->get(4)['birth_place'])->not->toBeNull()
+        ->and($rows->get(4)['burial_place'])->not->toBeNull()
+        ->and($rows->get(4)['verification_source'])->not->toBeNull();
+});
+
+it('never carries phone or national id in the snapshot, the delta or search', function () {
+    foreach ([$this->admin, $this->member] as $user) {
+        $this->actingAs($user, 'sanctum');
+        $rows = array_merge(
+            $this->getJson('/api/v1/tree/snapshot')->json('persons'),
+            $this->getJson('/api/v1/tree/changes?since=0')->json('persons'),
+            $this->getJson('/api/v1/persons/search?q='.urlencode('عبد'))->json('data') ?? [],
+        );
+        expect($rows)->not->toBeEmpty();
+        foreach ($rows as $row) {
+            expect($row)->not->toHaveKey('phone')->not->toHaveKey('national_id');
+        }
+    }
+});
+
+it('sends the full text in the delta too', function () {
+    $v = $this->actingAs($this->admin, 'sanctum')->getJson('/api/v1/tree/snapshot')->json('version');
+
+    DB::transaction(function () {
+        $p = Person::find(9);
+        $p->bio = 'نبذة جديدة عن خالد.';
+        $p->birth_place = 'درنة';
+        $p->burial_place = 'بنغازي';
+        $p->verification_source = 'وثيقة عائلية';
+        app(TreeVersion::class)->touch($p);
+        $p->save();
+    });
+
+    $row = collect($this->actingAs($this->admin, 'sanctum')->getJson("/api/v1/tree/changes?since={$v}")->json('persons'))->firstWhere('id', 9);
+    expect($row)->toMatchArray([
+        'bio' => 'نبذة جديدة عن خالد.',
+        'birth_place' => 'درنة',
+        'burial_place' => 'بنغازي',
+        'verification_source' => 'وثيقة عائلية',
+    ]);
+});

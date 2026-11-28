@@ -60,7 +60,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.persons.length, 11);
       expect(store.selected!.firstName, 'يوسف');
-      expect(store.selected!.nationalId, '119900123456');
+      // The number is saved on the server's record. The tree rows the app
+      // keeps never carry it (only the person card does), so it is read there.
+      expect(fakeOf(store).persons[store.selected!.id]!.nationalId, '119900123456');
+      expect(store.selected!.nationalId, isNull);
+      expect((await fakeOf(store).person(store.selected!.id)).nationalId, '119900123456');
     },
   );
 

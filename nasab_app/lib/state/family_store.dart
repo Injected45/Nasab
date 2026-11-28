@@ -53,6 +53,15 @@ class FamilyStore extends ChangeNotifier {
   /// cache (possibly unmasked) is never shown.
   String? _owner;
 
+  /// Layout of the cache file. A device that holds an older layout has rows
+  /// without some fields (2 added the biography, the places and the source),
+  /// and a delta only re-sends rows that changed, so those rows would stay
+  /// incomplete for good. Raise this whenever the fields of a snapshot row
+  /// change: the next start shows the old rows at once, then reloads the
+  /// whole tree.
+  static const cacheFormat = 2;
+  bool _needsFullReload = false;
+
   LoadState get state => _state;
   String? get error => _error;
   bool get offline => _offline;
@@ -104,6 +113,7 @@ class FamilyStore extends ChangeNotifier {
     }
     if (cached != null) {
       _restore(cached);
+      _needsFullReload = cached['format'] != cacheFormat;
       _state = LoadState.ready;
       notifyListeners();
     }
@@ -149,7 +159,7 @@ class FamilyStore extends ChangeNotifier {
   }
 
   Future<void> _syncTree() async {
-    if (_version != null) {
+    if (_version != null && !_needsFullReload) {
       try {
         _applyDelta(await repo.changes(_version!));
         return;
@@ -161,6 +171,7 @@ class FamilyStore extends ChangeNotifier {
     _persons = {for (final p in snap.persons) p.id: p};
     _marriages = {for (final m in snap.marriages) m.id: m};
     _version = snap.version;
+    _needsFullReload = false;
     _fixSelection(null);
     _genealogy = null;
   }
@@ -234,6 +245,7 @@ class FamilyStore extends ChangeNotifier {
     _events = const [];
     _locations = const {};
     _version = null;
+    _needsFullReload = false;
     _selectedId = null;
     _pinned = false;
     _genealogy = null;
@@ -390,6 +402,7 @@ class FamilyStore extends ChangeNotifier {
   Future<void> _persist() async {
     if (_version == null) return;
     await cache.write({
+      'format': cacheFormat,
       'owner': _owner,
       'version': _version,
       'selected_id': _selectedId,

@@ -239,7 +239,13 @@ class Person {
     );
   }
 
-  /// Snapshot ("lite") form, used for the on-device cache.
+  /// Snapshot-row form, used for the on-device cache: exactly what the server
+  /// puts in `/tree/snapshot` and `/tree/changes` rows. That includes the
+  /// biography, the places and the source (the Prophet's chart reads his foster
+  /// brothers from the biography), and never the private card-only fields
+  /// (phone, national id, narration). Dropping a field here makes it vanish
+  /// from the app on the next warm start, so keep it in step with
+  /// `PersonLiteResource` (backend).
   Map<String, dynamic> toApiLite() => {
     'id': id,
     'first_name': firstName,
@@ -251,9 +257,13 @@ class Person {
     'marriage_id': marriageId,
     'birth_year': birthYear,
     'death_year': deathYear,
+    'birth_place': birthPlace,
     'current_place': currentPlace,
+    'burial_place': burialPlace,
     'verification': verification.apiValue,
+    'verification_source': verificationSource,
     'is_locked': isLocked,
+    'bio': bio,
     'stage': stage,
     'has_narration': hasNarration,
     'version': version,

@@ -60,11 +60,18 @@ class FakeFamilyRepository implements FamilyRepository {
     _personVersion[id] = version;
   }
 
+  /// A snapshot/delta row as the server sends it (`PersonLiteResource`): the
+  /// biography, places and source are there; phone, national id and the
+  /// narration are not (they come only with the card). Tests that skip this
+  /// step see fields the real app never receives, which is how the Prophet's
+  /// foster brothers once vanished without a single test failing.
+  static Person _row(Person p) => Person.fromApi(p.toApiLite());
+
   @override
   Future<TreeSnapshot> snapshot() async {
     _check();
     snapshotCalls++;
-    return TreeSnapshot(version: version, persons: persons.values.toList(), marriages: marriages.values.toList());
+    return TreeSnapshot(version: version, persons: persons.values.map(_row).toList(), marriages: marriages.values.toList());
   }
 
   @override
@@ -75,7 +82,7 @@ class FakeFamilyRepository implements FamilyRepository {
     final changed = _personVersion.entries.where((e) => e.value > since).map((e) => e.key).toSet();
     return TreeDelta(
       version: version,
-      persons: [for (final id in changed) if (persons.containsKey(id)) persons[id]!],
+      persons: [for (final id in changed) if (persons.containsKey(id)) _row(persons[id]!)],
       marriages: const [],
       deletedPersons: [for (final id in _deleted) if (changed.contains(id)) id],
     );

@@ -75,6 +75,33 @@ void main() {
     expect(problems, isEmpty, reason: problems.join('\n'));
   });
 
+  // The app keeps each person as the server's snapshot row. Every field of the
+  // family file except the private ones has to survive that, or a screen that
+  // reads it (the Prophet's chart reads his foster brothers from his
+  // biography) goes quietly empty.
+  test('a snapshot row keeps everything about every person but the private fields', () {
+    const private = ['phone', 'national_id'];
+    var withBio = 0;
+    var withSource = 0;
+    for (final p in b.persons) {
+      final back = Person.fromApi(p.toApiLite());
+      Map<String, dynamic> fields(Person x) => x.toApiFields()..removeWhere((k, _) => private.contains(k));
+      expect(fields(back), fields(p), reason: 'person ${p.id} ${p.firstName}');
+      expect(back.isLocked, p.isLocked, reason: 'person ${p.id}');
+      if (p.bio != null) withBio++;
+      if (p.verificationSource != null) withSource++;
+    }
+    expect(withBio, greaterThan(0));
+    expect(withSource, greaterThan(0));
+
+    final prophet = b.persons.singleWhere((p) => (p.bio ?? '').contains('إخوته من الرضاعة'));
+    final row = Person.fromApi(prophet.toApiLite());
+    expect(row.bio, contains('من حليمة السعدية'));
+    expect(row.bio, contains('من ثويبة'));
+    expect(row.birthPlace, isNotNull);
+    expect(row.burialPlace, isNotNull);
+  });
+
   test('known relationships in the real tree come out right', () {
     // every id is checked against the name it is expected to carry
     int p(int id, String name) {

@@ -85,9 +85,10 @@ Common rules:
 - Error body `{ "message": "<Arabic>", "errors"?: {field: [msg]} }`.
 - Status codes: `401` → app logs out; `403` → show `message` (policy reason); `409` → "تم تعديل هذا السجل من مستخدم آخر، حدّث الصفحة."; `422` → field errors; `429` → "محاولات كثيرة، حاول لاحقاً."
 
-**Person (lite, in snapshot):** `id, first_name, nickname, gender, is_alive, father_id, marriage_id, birth_year, death_year, current_place*, verification, is_locked, has_narration, version`
-**Person (full, `GET /persons/{id}`):** lite + `birth_place, burial_place, verification_source, bio, phone*, narration{title,duration_sec,url}, created_at, updated_at, can{update:bool, direct:bool, add_child:bool, reason?:string}`
+**Person (row, in snapshot and delta):** `id, first_name, nickname, gender, is_alive, father_id, mother_id, marriage_id, birth_year, death_year, birth_place, current_place*, burial_place, verification, verification_source, is_locked, bio, stage, has_narration, version, masked`
+**Person (full, `GET /persons/{id}`):** the row + `phone*, national_id*, narration{title,duration_sec,url}, created_at, updated_at, can{update:bool, direct:bool, add_child:bool, reason?:string}`
 `*` = sensitive: `null` plus `"masked": ["phone", ...]` when the viewer may not see it.
+The row carries every field of the card that is not private. It was first drawn "lite" (no `bio`, places or source), but the device keeps the row as the person's record and the Prophet's chart reads his foster brothers from `bio`, so the app lost them (2026-11-28). Only `phone`, `national_id`, the narration and the viewer's `can` stay card-only. `TreeSyncTest` pins this: a new card field must go into `PersonLiteResource` or be listed there as card-only. On the real tree the biographies, places and sources add about 17 KB to the snapshot. When the fields of a row change, raise `FamilyStore.cacheFormat` so devices holding the old rows reload the tree once (a delta never re-sends unchanged rows).
 
 **Snapshot:** `GET /tree/snapshot` → `{ version, persons:[lite], marriages:[{id,husband_id,wife_name,origin_type,order,version}] }`. Supports `ETag`/`If-None-Match` → `304`.
 **Delta:** `GET /tree/changes?since=<version>` → `{ version, persons:[lite], marriages:[...], deleted:{persons:[ids], marriages:[ids]} }`, or `410` when `since` is too old (client re-downloads the snapshot).

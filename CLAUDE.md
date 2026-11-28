@@ -125,6 +125,10 @@ The app holds the whole tree on the device:
 
 Changing a user's role or branch revokes their tokens, so devices reload under the new privacy class.
 
+**A snapshot/delta row carries every field of the person card except the private ones** (`phone`, `national_id`), the narration and `can`. The app keeps the row as the person's record, and screens read from it: the Prophet's chart reads his foster brothers from `bio`, and the info panel reads `birth_place` and `burial_place`. A row without them once emptied those screens while the card still looked right.
+- `PersonLiteResource` (backend) and `Person.toApiLite()` (app) must list the same fields. `TreeSyncTest` pins the backend side: a new card field has to be added to the row or listed there as card-only.
+- A delta only re-sends rows that changed, so a device holding older rows never fills a new field. Whenever the fields of a row change, raise `FamilyStore.cacheFormat`: the next start shows the old cache at once, then reloads the whole tree.
+
 ### App layers (`nasab_app/lib/`)
 - `core/`: `ApiClient` (Dio; maps errors to `ApiException` with the Arabic message and field errors; a 401 triggers `AuthStore.onUnauthorized`) and `TokenStore` (secure storage for the token and the last `/me`, so the app can open offline).
 - `data/repositories/`: `FamilyRepository` interface, with one method per endpoint; `ApiFamilyRepository`; `SnapshotCache` (a file, or shared_preferences on web).
@@ -157,6 +161,7 @@ Changing a user's role or branch revokes their tokens, so devices reload under t
   - `pumpApp(tester, role:, repo:)` pumps the whole app signed in.
   - `memoryStore(persons:, …)` and `await testApp(store)` start the app from specific records.
   - `fakeOf(store)` reaches the fake API, e.g. `maskedOnCard` to simulate server masking.
+  - The fake sends snapshot and delta rows through `Person.toApiLite()`, like the server. A store therefore never holds `phone`, `national_id` or narration data: read those through `person()` (the card), and assert on the fake's own records (`fakeOf(store).persons[id]`) when checking what was saved.
 - **Tests over the real tree:** read the backend seed through `test/fixtures/real_tree.dart` (`RealTree.load()`).
 - **No Dio in widget tests:** never use Dio inside `testWidgets`; its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
 - **`setState`:** never use an arrow closure that returns an assigned `Future` (`setState(() => _f = repo.x())`). Debug builds reject it and the screen silently never refreshes.

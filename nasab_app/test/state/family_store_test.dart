@@ -142,6 +142,85 @@ void main() {
     expect(cache.data!['owner'], 'u2:member:m');
   });
 
+  // The Prophet's foster brothers once vanished from the app: snapshot rows
+  // arrived without the biography, the places and the source.
+  test('the biography, places and source reach the store and survive a warm start', () async {
+    final server = repo.persons[4]!;
+    expect(server.bio, isNotEmpty, reason: 'fixture sanity');
+    expect(repo.persons[7]!.phone, isNotNull, reason: 'fixture sanity');
+
+    final first = make();
+    await first.start();
+    final warm = make();
+    await warm.start();
+    expect(repo.snapshotCalls, 1, reason: 'the second start came from the cache');
+
+    for (final store in [first, warm]) {
+      final p = store.genealogy.byId(4)!;
+      expect(p.bio, server.bio);
+      expect(p.birthPlace, server.birthPlace);
+      expect(p.burialPlace, server.burialPlace);
+      expect(p.verificationSource, server.verificationSource);
+      expect(store.genealogy.byId(7)!.phone, isNull, reason: 'a snapshot row never carries the phone');
+    }
+  });
+
+  test('the text of a person edited elsewhere arrives with the delta', () async {
+    final s = make();
+    await s.start();
+    repo.serverEdit(repo.persons[9]!.copyWith(bio: 'نبذة جديدة', burialPlace: 'درنة', version: 2));
+    await s.refresh();
+    expect(s.genealogy.byId(9)!.bio, 'نبذة جديدة');
+    expect(s.genealogy.byId(9)!.burialPlace, 'درنة');
+  });
+
+  // What a device holds from before the biography was cached: rows without the
+  // text and no layout marker. A delta never re-sends unchanged rows, so only
+  // a full reload can fill them.
+  Future<void> writeOldLayoutCache() async {
+    final first = make();
+    await first.start(preferredSelectedId: 7);
+    first.select(5);
+    await Future<void>.delayed(Duration.zero);
+    final old = cache.data!..remove('format');
+    for (final row in (old['persons'] as List).cast<Map<String, dynamic>>()) {
+      for (final f in ['bio', 'birth_place', 'burial_place', 'verification_source']) {
+        row.remove(f);
+      }
+    }
+    cache.data = old;
+  }
+
+  test('a cache from an older layout reloads the whole tree once and keeps the selection', () async {
+    await writeOldLayoutCache();
+    expect(repo.snapshotCalls, 1);
+
+    final s = make();
+    await s.start();
+    expect(repo.snapshotCalls, 2, reason: 'a delta would never re-send the unchanged rows');
+    expect(repo.changesCalls, 0);
+    expect(s.genealogy.byId(4)!.bio, repo.persons[4]!.bio);
+    expect(s.genealogy.byId(4)!.verificationSource, repo.persons[4]!.verificationSource);
+    expect(s.selectedId, 5, reason: 'the user keeps their place');
+    expect(cache.data!['format'], FamilyStore.cacheFormat);
+
+    final again = make();
+    await again.start();
+    expect(repo.snapshotCalls, 2, reason: 'back to ordinary deltas');
+    expect(repo.changesCalls, 1);
+  });
+
+  test('a cache from an older layout is still usable offline', () async {
+    await writeOldLayoutCache();
+    repo.offline = true;
+
+    final s = make();
+    await s.start();
+    expect(s.state, LoadState.ready);
+    expect(s.offline, isTrue);
+    expect(s.persons.length, 10);
+  });
+
   // Ported from the local store: a child entered under a woman is her child.
   test('a child entered under a woman is linked to her as his mother', () async {
     repo.persons[20] = const Person(id: 20, firstName: 'مريم', gender: Gender.female, fatherId: 7);

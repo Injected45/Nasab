@@ -10,7 +10,9 @@ import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
 
-/// Shapes copied from the Laravel resources (PersonLiteResource etc.).
+/// Shapes copied from the Laravel resources (PersonLiteResource etc.): the
+/// snapshot row carries the biography, the places and the source too (the
+/// Prophet's chart reads his foster brothers from `bio`), never the phone.
 const lite = {
   'id': 66,
   'first_name': 'محمد',
@@ -18,12 +20,18 @@ const lite = {
   'gender': 'male',
   'is_alive': false,
   'father_id': 65,
+  'mother_id': null,
   'marriage_id': null,
   'birth_year': null,
   'death_year': null,
+  'birth_place': 'مكة المكرمة',
   'current_place': null,
+  'burial_place': 'المدينة المنورة',
   'verification': 'oral_tradition',
+  'verification_source': 'مصدر الاختبار',
   'is_locked': true,
+  'bio': 'الحسيب النسيب الشريف محمد الملقب «برعاص»، الجد الجامع للأشراف البراعصة.',
+  'stage': 2,
   'has_narration': false,
   'version': 3,
   'masked': <String>[],
@@ -53,6 +61,14 @@ void main() {
     expect(snap.persons.single.verification, Verification.oralTradition);
     expect(snap.persons.single.version, 3);
     expect(snap.marriages.single.originType, Marriage.outsideLabel);
+    // the text the chart and the info panel read straight from the cached row
+    final p = snap.persons.single;
+    expect(p.bio, contains('الجد الجامع للأشراف البراعصة'));
+    expect(p.birthPlace, 'مكة المكرمة');
+    expect(p.burialPlace, 'المدينة المنورة');
+    expect(p.verificationSource, 'مصدر الاختبار');
+    expect(p.stage, 2);
+    expect(p.phone, isNull);
   });
 
   test('delta carries deletions', () async {
