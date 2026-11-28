@@ -33,7 +33,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final g = store.genealogy;
     final results = g.search(_search.text);
     final batnCount = store.marriages.length;
-    final places = store.locations.length;
+    final places = store.knownPlaceCount;
     final canPost = context.select<AuthStore, bool>((a) => a.me != null && a.me!.role != AppRole.member);
     final living = store.persons.where((p) => p.isAlive).length;
 

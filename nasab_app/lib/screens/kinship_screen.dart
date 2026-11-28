@@ -18,8 +18,9 @@ class KinshipScreen extends StatefulWidget {
 }
 
 class _KinshipScreenState extends State<KinshipScreen> {
-  int _a = 7;
-  int _b = 9;
+  // First person defaults to the selected person; second to their father.
+  late int _a = context.read<FamilyStore>().selectedId;
+  late int _b = context.read<FamilyStore>().selected.fatherId ?? _a;
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +73,7 @@ class _KinshipScreenState extends State<KinshipScreen> {
               SectionCard(
                 title: 'خريطة انتشار الفروع والمواطن',
                 icon: Icons.map_rounded,
-                trailing: PillBadge('${locations.length} مواطن'),
+                trailing: PillBadge('${store.knownPlaceCount} مواطن'),
                 child: Column(
                   children: [
                     for (final e in locations.entries)

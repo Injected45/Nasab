@@ -118,4 +118,14 @@ void main() {
     expect(cache.data, isNull);
     expect(s.persons, isEmpty);
   });
+
+  test('known places ignore the unspecified bucket', () async {
+    final s = make();
+    await s.start();
+    expect(s.knownPlaceCount, s.locations.length);
+    repo.persons.updateAll((_, p) => p.copyWith(currentPlace: null));
+    await s.refresh();
+    expect(s.locations, {'غير محدد': 10});
+    expect(s.knownPlaceCount, 0);
+  });
 }

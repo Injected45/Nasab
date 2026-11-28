@@ -50,6 +50,10 @@ class FamilyStore extends ChangeNotifier {
   List<Marriage> get marriages => List.unmodifiable(_marriages.values);
   List<FamilyEvent> get events => _events;
   Map<String, int> get locations => _locations;
+
+  /// Places actually recorded («غير محدد» is the server's bucket for none).
+  int get knownPlaceCount => _locations.keys.where((k) => k != unknownPlace).length;
+  static const unknownPlace = 'غير محدد';
   int get pendingCount => _pendingCount;
   Genealogy get genealogy => _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList());
 
