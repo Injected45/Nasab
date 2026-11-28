@@ -82,6 +82,18 @@ publish_update.bat                                  # publish them for the in-ap
 - **Signing:** release builds always use the permanent keystore through `android/key.properties`, kept outside the repo. There is no debug-key fallback, because in-app updates only install over an app signed with the same key.
 - **In-app updates:** `lib/update/` checks the repo's `updates` branch via the GitHub API and installs the new APK. Build numbers are bumped by `tools/bump-build.ps1`.
 
+### One-click launchers (Windows)
+
+| File | What it does |
+|---|---|
+| `backend\run_backend.bat` | Starts XAMPP MySQL if it is down. On a new machine it creates `.env`, the app key, the databases and the tables, and loads the shared family data. Every run applies new migrations (it never wipes data), then serves the API on `127.0.0.1:8300`. Options: `setup` (prepare only), `reseed` (wipe the local DB and reload the seed, asks first), `queue` (also run the queue worker), `lan` (listen on all interfaces, for a real phone). |
+| `nasab_app\run_emulator.bat [AVD]` | Uses the running emulator or starts one, checks that the API answers, then runs `flutter run` with `API_BASE_URL=http://10.0.2.2:8300/api/v1`. |
+| `nasab_app\build_apk_release.bat [https-url]` | Builds the release APKs (arm64 + arm32) into `release\`. The real API address is baked in, so pass it, or set `NASAB_API_URL`, or type it when asked; plain `http://` is refused. Raises the build number and puts it back if the build fails. |
+
+- **Port:** the scripts use 8300, and `NASAB_PORT` changes it for both, because 8000 is often taken by another Laravel app. The manual commands above still use 8000.
+- `NASAB_NO_PAUSE=1` stops the scripts from waiting for a key after an error (for automation).
+- **Developer Mode:** on Windows, Flutter links plugins with symlinks (for example `flutter_secure_storage_windows`). Turn on Settings > System > For developers > Developer Mode, or `flutter pub get`, `run` and `build` stop with "Building with plugins requires symlink support".
+
 ## Architecture
 
 ### The server is the single authority
