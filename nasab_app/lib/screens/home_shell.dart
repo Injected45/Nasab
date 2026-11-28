@@ -18,7 +18,13 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  void _goTo(int i) => setState(() => _index = i);
+  /// Bumped each time the admin tab is opened, so it reloads its lists.
+  int _adminVisits = 0;
+
+  void _goTo(int i) => setState(() {
+        if (i == 3 && _index != 3) _adminVisits++;
+        _index = i;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +33,7 @@ class _HomeShellState extends State<HomeShell> {
       DashboardScreen(onOpenTree: () => _goTo(1)),
       const TreeScreen(),
       const KinshipScreen(),
-      const AdminScreen(),
+      AdminScreen(visit: _adminVisits),
     ];
     return Scaffold(
       body: IndexedStack(index: _index, children: pages),

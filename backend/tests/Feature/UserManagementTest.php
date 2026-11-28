@@ -24,6 +24,16 @@ it('invites a supervisor with a branch', function () {
     ])->assertCreated()->assertJsonPath('scope_label', 'فرع مختار');
 });
 
+// Found on the emulator: the create response had is_active = null (DB default
+// not loaded), which the app could not parse, so the invite sheet never closed.
+it('returns the complete account on create', function () {
+    $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/users', [
+        'name' => 'عضو', 'phone' => '+218911113333', 'role' => 'member', 'password' => 'temp12345',
+    ])->assertCreated()
+        ->assertJsonPath('is_active', true)
+        ->assertJsonPath('role', 'member');
+});
+
 it('requires a branch for supervisors', function () {
     $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/users', [
         'name' => 'مشرف', 'phone' => '+218911112223', 'role' => 'branch_supervisor', 'password' => 'temp12345',

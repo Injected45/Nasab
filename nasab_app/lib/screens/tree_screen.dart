@@ -244,105 +244,117 @@ class BatnBox extends StatelessWidget {
   }
 }
 
-/// Collapsible descendants tree from the root; branches leading to the
-/// selected person start expanded.
-class _FullTreeView extends StatelessWidget {
+/// Descendants tree from the roots, rendered as a flat list so very deep
+/// lineages (the real tree is ~80 generations) neither overflow the row
+/// width nor nest thousands of widgets. The path to the selected person
+/// starts expanded.
+class _FullTreeView extends StatefulWidget {
   const _FullTreeView({required this.genealogy, required this.selectedId});
   final Genealogy genealogy;
   final int selectedId;
 
   @override
+  State<_FullTreeView> createState() => _FullTreeViewState();
+}
+
+class _FullTreeViewState extends State<_FullTreeView> {
+  static const _maxIndent = 6;
+  late Set<int> _expanded = _initialExpanded();
+
+  Set<int> _initialExpanded() => {
+        for (final p in widget.genealogy.ancestorsOf(widget.selectedId).skip(1)) p.id,
+        for (final r in _roots()) r.id,
+      };
+
+  @override
+  void didUpdateWidget(covariant _FullTreeView old) {
+    super.didUpdateWidget(old);
+    if (old.selectedId != widget.selectedId) {
+      _expanded = {..._expanded, ..._initialExpanded()};
+    }
+  }
+
+  List<Person> _roots() => widget.genealogy.persons.where((p) => widget.genealogy.byId(p.fatherId) == null).toList()
+    ..sort((a, b) => a.id.compareTo(b.id));
+
+  /// Visible rows in depth-first order (iterative: no recursion limit).
+  List<(Person, int)> _rows() {
+    final g = widget.genealogy;
+    final out = <(Person, int)>[];
+    final seen = <int>{};
+    final stack = <(Person, int)>[for (final r in _roots().reversed) (r, 0)];
+    while (stack.isNotEmpty) {
+      final (p, depth) = stack.removeLast();
+      if (!seen.add(p.id)) continue;
+      out.add((p, depth));
+      if (_expanded.contains(p.id)) {
+        for (final c in g.childrenOf(p.id).reversed) {
+          stack.add((c, depth + 1));
+        }
+      }
+    }
+    return out;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final roots = genealogy.persons.where((p) => genealogy.byId(p.fatherId) == null).toList();
-    final path = genealogy.ancestorsOf(selectedId).map((p) => p.id).toSet();
+    final rows = _rows();
     return SectionCard(
       title: 'الشجرة الكاملة للفروع',
       icon: Icons.park_rounded,
       padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-      child: Column(
-        children: [
-          for (final r in roots)
-            _TreeNode(person: r, genealogy: genealogy, path: path, selectedId: selectedId, depth: 0, visited: const {}),
-        ],
-      ),
+      child: Column(children: [for (final (p, depth) in rows) _row(context, p, depth)]),
     );
   }
-}
 
-class _TreeNode extends StatelessWidget {
-  const _TreeNode({
-    required this.person,
-    required this.genealogy,
-    required this.path,
-    required this.selectedId,
-    required this.depth,
-    required this.visited,
-  });
-
-  final Person person;
-  final Genealogy genealogy;
-  final Set<int> path;
-  final int selectedId;
-  final int depth;
-  final Set<int> visited;
-
-  @override
-  Widget build(BuildContext context) {
-    final kids = visited.contains(person.id) ? const <Person>[] : genealogy.childrenOf(person.id);
-    final isSelected = person.id == selectedId;
-    final store = context.read<FamilyStore>();
-    final title = Row(
-      children: [
-        PersonAvatar(person, size: 32, highlighted: isSelected),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            person.firstName,
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              color: isSelected ? AppColors.emerald800 : AppColors.ink900,
-            ),
-          ),
-        ),
-        if (kids.isNotEmpty) PillBadge('${kids.length}', tone: BadgeTone.neutral),
-      ],
-    );
-    void onTap() {
-      store.select(person.id);
-      openPerson(context, person.id);
-    }
-
-    final inner = kids.isEmpty
-        ? ListTile(dense: true, contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 8), title: title, onTap: onTap)
-        : ExpansionTile(
-            key: PageStorageKey('node-${person.id}'),
-            dense: true,
-            tilePadding: const EdgeInsetsDirectional.only(start: 16, end: 8),
-            initiallyExpanded: path.contains(person.id) && !isSelected || depth < 1,
-            shape: const Border(),
-            collapsedShape: const Border(),
-            title: GestureDetector(onLongPress: onTap, child: title),
-            subtitle: const Text('اضغط مطولاً لفتح البطاقة', style: TextStyle(fontSize: 10.5, color: AppColors.ink500)),
-            childrenPadding: EdgeInsets.zero,
-            children: [
-              for (final k in kids)
-                _TreeNode(
-                  person: k,
-                  genealogy: genealogy,
-                  path: path,
-                  selectedId: selectedId,
-                  depth: depth + 1,
-                  visited: {...visited, person.id},
+  Widget _row(BuildContext context, Person p, int depth) {
+    final kids = widget.genealogy.childrenOf(p.id).length;
+    final open = _expanded.contains(p.id);
+    final isSelected = p.id == widget.selectedId;
+    final indent = (depth < _maxIndent ? depth : _maxIndent) * 14.0;
+    return InkWell(
+      onTap: () {
+        context.read<FamilyStore>().select(p.id);
+        openPerson(context, p.id);
+      },
+      child: Container(
+        margin: EdgeInsetsDirectional.only(start: indent),
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+        decoration: depth == 0
+            ? null
+            : const BoxDecoration(border: BorderDirectional(start: BorderSide(color: AppColors.gold500, width: 1.5))),
+        child: Row(
+          children: [
+            PersonAvatar(p, size: 32, highlighted: isSelected),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                p.firstName,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: isSelected ? AppColors.emerald800 : AppColors.ink900,
                 ),
+              ),
+            ),
+            // Deep rows stop indenting; the generation number keeps the place.
+            if (depth >= _maxIndent) ...[
+              PillBadge('ج $depth', tone: BadgeTone.gold),
+              const SizedBox(width: 4),
             ],
-          );
-    if (depth == 0) return inner;
-    return Container(
-      margin: const EdgeInsetsDirectional.only(start: 14),
-      decoration: const BoxDecoration(
-        border: BorderDirectional(start: BorderSide(color: AppColors.gold500, width: 1.5)),
+            if (kids > 0) ...[
+              PillBadge('$kids', tone: BadgeTone.neutral),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: open ? 'طي' : 'توسيع',
+                icon: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+                onPressed: () => setState(() => open ? _expanded.remove(p.id) : _expanded.add(p.id)),
+              ),
+            ] else
+              const SizedBox(width: 40),
+          ],
+        ),
       ),
-      child: inner,
     );
   }
 }

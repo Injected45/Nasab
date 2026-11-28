@@ -139,4 +139,21 @@ void main() {
     await cache.clear();
     expect(await cache.read(), isNull);
   });
+
+  test('a created user parses even without is_active', () async {
+    server.onPost('/users', (s) => s.reply(201, {
+          'id': 4,
+          'name': 'QA',
+          'phone': '+218915550123',
+          'role': 'member',
+          'role_label': 'عضو عائلة',
+          'scope_label': 'عرض واقتراح للمراجعة',
+          'is_active': null,
+          'branch_root_person_id': null,
+          'linked_person_id': null,
+          'last_login_at': null,
+        }), data: Matchers.any);
+    final u = await repo.createUser({'name': 'QA'});
+    expect(u.isActive, isTrue);
+  });
 }

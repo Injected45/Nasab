@@ -111,4 +111,22 @@ void main() {
     expect(w['fields'], {'bio': 'نبذة خالد'});
     expect(repo.persons[9]!.currentPlace, 'مصراتة');
   });
+
+  // Found on the emulator: closing the new-batn dialog crashed (controller
+  // disposed during the closing animation).
+  testWidgets('adding a new batn from the form works and selects it', (tester) async {
+    final repo = FakeFamilyRepository();
+    await pumpApp(tester, repo: repo, size: const Size(430, 1900));
+    await openForm(tester, fatherId: 7);
+
+    await tester.tap(find.byTooltip('بطن جديد'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'اسم الزوجة أو الأسرة'), 'أسرة جديدة');
+    await tester.tap(find.text('إضافة'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(repo.marriages.values.where((m) => m.wifeName == 'أسرة جديدة'), hasLength(1));
+    expect(find.text('أسرة جديدة'), findsOneWidget, reason: 'new batn is selected in the dropdown');
+  });
 }

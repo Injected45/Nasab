@@ -142,7 +142,7 @@ class UserAccount {
         role: AppRole.fromApi(j['role'] as String),
         roleLabel: j['role_label'] as String,
         scopeLabel: j['scope_label'] as String,
-        isActive: j['is_active'] as bool,
+        isActive: j['is_active'] as bool? ?? true,
         branchRootPersonId: j['branch_root_person_id'] as int?,
         linkedPersonId: j['linked_person_id'] as int?,
         lastLoginAt: j['last_login_at'] == null ? null : DateTime.parse(j['last_login_at'] as String).toLocal(),

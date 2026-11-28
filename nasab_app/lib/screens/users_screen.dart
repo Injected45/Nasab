@@ -20,7 +20,12 @@ class UsersScreen extends StatefulWidget {
 class _UsersScreenState extends State<UsersScreen> {
   late Future<List<UserAccount>> _users = context.read<FamilyRepository>().users();
 
-  void _reload() => setState(() => _users = context.read<FamilyRepository>().users());
+  void _reload() {
+    // Block body: a setState closure must not return the Future it assigns.
+    setState(() {
+      _users = context.read<FamilyRepository>().users();
+    });
+  }
 
   Future<void> _edit([UserAccount? user]) async {
     final saved = await showModalBottomSheet<bool>(
@@ -142,6 +147,11 @@ class _UserFormState extends State<_UserForm> {
         _errors = e.fieldErrors;
       });
       if (e.fieldErrors.isEmpty) showToast(context, e.message);
+    } catch (_) {
+      // Never leave the sheet stuck in "saving" on an unexpected error.
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showToast(context, 'حدث خطأ غير متوقع، حاول مرة أخرى.');
     }
   }
 

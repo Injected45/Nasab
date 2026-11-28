@@ -246,41 +246,10 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   }
 
   Future<void> _newBatn(FamilyStore store) async {
-    final wife = TextEditingController();
-    var inside = true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('إضافة بطن / زواج'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: wife, decoration: const InputDecoration(labelText: 'اسم الزوجة أو الأسرة')),
-              const SizedBox(height: 10),
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: true, label: Text('داخل العائلة')),
-                  ButtonSegment(value: false, label: Text('من خارجها')),
-                ],
-                selected: {inside},
-                onSelectionChanged: (s) => setLocal(() => inside = s.first),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إضافة')),
-          ],
-        ),
-      ),
-    );
-    final name = wife.text.trim();
-    wife.dispose();
-    if (ok != true || name.isEmpty || _fatherId == null) return;
+    final batn = await showDialog<({String name, bool inside})>(context: context, builder: (_) => const _BatnDialog());
+    if (batn == null || batn.name.isEmpty || _fatherId == null) return;
     try {
-      final m = await store.addMarriage(_fatherId!, name, inside: inside);
+      final m = await store.addMarriage(_fatherId!, batn.name, inside: batn.inside);
       if (mounted) setState(() => _marriageId = m.id);
     } on ApiException catch (e) {
       if (mounted) showToast(context, e.message);
@@ -500,6 +469,55 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Owns its controller so it outlives the dialog's closing animation.
+class _BatnDialog extends StatefulWidget {
+  const _BatnDialog();
+
+  @override
+  State<_BatnDialog> createState() => _BatnDialogState();
+}
+
+class _BatnDialogState extends State<_BatnDialog> {
+  final _wife = TextEditingController();
+  bool _inside = true;
+
+  @override
+  void dispose() {
+    _wife.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('إضافة بطن / زواج'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(controller: _wife, decoration: const InputDecoration(labelText: 'اسم الزوجة أو الأسرة')),
+          const SizedBox(height: 10),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: true, label: Text('داخل العائلة')),
+              ButtonSegment(value: false, label: Text('من خارجها')),
+            ],
+            selected: {_inside},
+            onSelectionChanged: (s) => setState(() => _inside = s.first),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (name: _wife.text.trim(), inside: _inside)),
+          child: const Text('إضافة'),
+        ),
+      ],
     );
   }
 }

@@ -17,7 +17,11 @@ import '../widgets/person_picker.dart';
 import 'users_screen.dart';
 
 class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key});
+  const AdminScreen({super.key, this.visit = 0});
+
+  /// Changes each time the tab is opened; the screen then reloads its
+  /// requests and settings (they change while the user is elsewhere).
+  final int visit;
 
   @override
   State<AdminScreen> createState() => _AdminScreenState();
@@ -35,6 +39,12 @@ class _AdminScreenState extends State<AdminScreen> {
   void initState() {
     super.initState();
     _reload();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminScreen old) {
+    super.didUpdateWidget(old);
+    if (old.visit != widget.visit) setState(_reload);
   }
 
   void _reload() {
@@ -121,7 +131,9 @@ class _AdminScreenState extends State<AdminScreen> {
                                 });
                                 if (!context.mounted) return;
                                 showToast(context, r.message);
-                                setState(() => _hideSensitive = _repo.hideSensitiveForMembers());
+                                setState(() {
+                                  _hideSensitive = _repo.hideSensitiveForMembers();
+                                });
                               },
                       );
                     },

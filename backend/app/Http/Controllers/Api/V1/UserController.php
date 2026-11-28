@@ -31,7 +31,8 @@ class UserController extends Controller
         $this->authorizeAdmin($request);
         $data = $request->validate($this->rules(null), $this->messages());
 
-        $user = User::query()->create($data);
+        // fresh(): load DB defaults (is_active) into the response.
+        $user = User::query()->create($data)->fresh();
         $this->audit->log($request->user(), 'user.created', $user, after: $user->attributesToArray());
 
         return (new UserResource($user->load('branchRoot')))->response()->setStatusCode(201);

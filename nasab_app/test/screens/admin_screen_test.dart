@@ -99,4 +99,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.persons, isEmpty);
   });
+
+  // Found on the emulator: the admin tab loaded its lists once at login, so a
+  // request made afterwards never appeared under «طلباتي».
+  testWidgets('returning to the admin tab reloads the requests', (tester) async {
+    final repo = FakeFamilyRepository();
+    await pumpApp(tester, role: 'member', repo: repo, size: const Size(430, 1600));
+    await openAdmin(tester);
+    expect(find.text('لم تقدّم أي طلبات بعد.'), findsOneWidget);
+
+    repo.requests = [pending];
+    await tester.tap(find.text('الرئيسية'));
+    await tester.pumpAndSettle();
+    await openAdmin(tester);
+
+    expect(find.text('إضافة «يوسف» ابن المهدي'), findsOneWidget);
+  });
 }
