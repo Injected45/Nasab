@@ -46,3 +46,6 @@ app.*.map.json
 
 # Release APK output
 /release/
+
+# Address of the live server API (read by run_emulator.bat and build_apk_release.bat); kept out of git
+/api_url.txt

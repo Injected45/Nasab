@@ -1,21 +1,26 @@
 @echo off
 rem ============================================================================
-rem  Runs the Nasab app (debug build) on the Android emulator, against the local API.
+rem  Runs the Nasab app (debug build) on the Android emulator, connected to the
+rem  live server.
 rem
 rem    run_emulator.bat [AVD name]
 rem
 rem   1. uses the emulator that is already running, or starts one: the argument, or
 rem      NASAB_AVD, or Medium_Phone_API_36 when it exists, or the first AVD that
 rem      "flutter emulators" lists
-rem   2. checks that the API answers; start it first with backend\run_backend.bat
-rem   3. flutter run, with API_BASE_URL pointing at the API (http://10.0.2.2:PORT/api/v1:
-rem      10.0.2.2 is how the emulator sees this computer)
+rem   2. finds the address of the server and checks that the server answers
+rem   3. flutter run, with API_BASE_URL set to that address
 rem
-rem  Log in with a dev account (password "password"), for example +218910000000.
+rem  The app talks to the LIVE server, so what you save in the emulator is real data.
+rem  Log in with a real account (an admin creates the accounts on the server).
+rem
+rem  The address of the server API comes from, in this order:
+rem    the NASAB_API_URL variable (use it to try another server, for example a local one)
+rem    the file api_url.txt next to this script: one line with the address. It is kept
+rem      out of git. The first time, the script asks for the address and saves it there.
 rem
 rem  Settings (set them before running):
-rem    NASAB_PORT        port of the local API (default 8300); must match run_backend.bat
-rem    NASAB_API_URL     use this API instead, for example https://api.example.com/api/v1
+rem    NASAB_API_URL     the API address, for example https://api.example.com/api/v1
 rem    NASAB_AVD         emulator to start when none is running
 rem    NASAB_NO_PAUSE=1  do not wait for a key when something fails
 rem
@@ -25,13 +30,21 @@ rem ============================================================================
 setlocal EnableExtensions
 cd /d "%~dp0"
 
-if not defined NASAB_PORT set "NASAB_PORT=8300"
 set "AVD=%~1"
 if not defined AVD set "AVD=%NASAB_AVD%"
-set "API_URL=http://10.0.2.2:%NASAB_PORT%/api/v1"
-set "HEALTH_URL=http://127.0.0.1:%NASAB_PORT%/api/v1/health"
-if defined NASAB_API_URL set "API_URL=%NASAB_API_URL%"
-if defined NASAB_API_URL set "HEALTH_URL=%NASAB_API_URL%/health"
+set "SAVE_URL="
+set "API_URL=%NASAB_API_URL%"
+if not defined API_URL if exist "api_url.txt" set /p "API_URL=" < "api_url.txt"
+if not defined API_URL goto ask_url
+:url_known
+for /f "tokens=*" %%u in ("%API_URL%") do set "API_URL=%%u"
+if "%API_URL:~-1%"=="/" set "API_URL=%API_URL:~0,-1%"
+if /i "%API_URL:~0,7%"=="http://" goto url_ok
+if /i "%API_URL:~0,8%"=="https://" goto url_ok
+goto bad_url
+:url_ok
+if defined SAVE_URL >"api_url.txt" echo(%API_URL%
+set "HEALTH_URL=%API_URL%/health"
 
 where adb >nul 2>&1
 if errorlevel 1 (
@@ -77,10 +90,11 @@ goto wait_boot_loop
 :have_device
 echo [1/3] Emulator: %DEVICE%
 
-rem ---- 2. the API ---------------------------------------------------------------
-echo [2/3] Checking the API at %HEALTH_URL%
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $r = Invoke-RestMethod -TimeoutSec 5 -Uri '%HEALTH_URL%'; if ($r.status -eq 'ok') { exit 0 } } catch { }; exit 1"
+rem ---- 2. the server ------------------------------------------------------------
+echo [2/3] Checking the server at %HEALTH_URL%
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $r = Invoke-RestMethod -TimeoutSec 15 -Uri '%HEALTH_URL%'; if ($r.status -eq 'ok') { exit 0 } } catch { }; exit 1"
 if errorlevel 1 goto no_api
+echo The server answers. The app will use it, so what you save in the emulator is real data.
 
 rem ---- 3. packages and the app ---------------------------------------------------
 echo [3/3] Getting the packages, then starting the app on %DEVICE% ...
@@ -95,6 +109,21 @@ if errorlevel 1 goto fail
 endlocal
 exit /b 0
 
+:ask_url
+echo The app needs the address of the server API, for example https://api.example.com/api/v1
+set /p "API_URL=API address: "
+if not defined API_URL goto no_url
+set "SAVE_URL=1"
+goto url_known
+
+:no_url
+echo No API address was given. Set NASAB_API_URL, or put the address in api_url.txt next to this script.
+goto fail
+
+:bad_url
+echo The API address must start with http:// or https:// . It was: %API_URL%
+goto fail
+
 :no_avd
 echo No Android emulator exists on this computer. Create one in Android Studio ^(Device Manager^).
 goto fail
@@ -105,9 +134,9 @@ goto fail
 
 :no_api
 echo.
-echo The API does not answer at %HEALTH_URL%
-echo Start it first with backend\run_backend.bat
-echo ^(if it runs on another port, set NASAB_PORT the same way for both; for a remote server set NASAB_API_URL^)
+echo The server does not answer at %HEALTH_URL%
+echo Check the internet connection and that the server is running.
+echo ^(to try another server, set NASAB_API_URL; to change the saved address, edit api_url.txt^)
 goto fail
 
 :pub_failed

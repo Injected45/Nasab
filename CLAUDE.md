@@ -72,25 +72,27 @@ flutter analyze
 flutter test                                        # all tests
 flutter test test/state/family_store_test.dart      # one file
 flutter test --plain-name "410 triggers a full reload"
-flutter run -d emulator-5554                        # debug: talks to http://10.0.2.2:8000/api/v1
-set NASAB_API_URL=https://api.<domain>/api/v1 && build_apk_release.bat   # release APKs (arm64 + arm32)
+run_emulator.bat                                    # debug app on the emulator, against the live server
+flutter run -d emulator-5554                        # debug against a LOCAL API: http://10.0.2.2:8000/api/v1
+build_apk_release.bat                               # release APKs (arm64 + arm32) for the live server
 publish_update.bat                                  # publish them for the in-app updater
 ```
 
-- **API address:** `API_BASE_URL` is required for release builds; `lib/core/config.dart` asserts it, and `build_apk_release.bat` refuses to run without `NASAB_API_URL`.
+- **API address:** `API_BASE_URL` is required for release builds; `lib/core/config.dart` asserts it. Both launchers read the live server's address from their argument or `NASAB_API_URL`, else from `nasab_app\api_url.txt` (one line, git-ignored, so the server address stays out of the public repo), and ask for it once when none exists.
 - **Cleartext HTTP:** allowed only in debug builds, through `android/app/src/debug/AndroidManifest.xml`.
 - **Signing:** release builds always use the permanent keystore through `android/key.properties`, kept outside the repo. There is no debug-key fallback, because in-app updates only install over an app signed with the same key.
 - **In-app updates:** `lib/update/` checks the repo's `updates` branch via the GitHub API and installs the new APK. Build numbers are bumped by `tools/bump-build.ps1`.
 
 ### One-click launchers (Windows)
 
+The API runs on the VPS, so there is no script for a local backend any more (the manual commands above still work for one). Two scripts cover the daily work:
+
 | File | What it does |
 |---|---|
-| `backend\run_backend.bat` | Starts XAMPP MySQL if it is down. On a new machine it creates `.env`, the app key, the databases and the tables, and loads the shared family data. Every run applies new migrations (it never wipes data), then serves the API on `127.0.0.1:8300`. Options: `setup` (prepare only), `reseed` (wipe the local DB and reload the seed, asks first), `queue` (also run the queue worker), `lan` (listen on all interfaces, for a real phone). |
-| `nasab_app\run_emulator.bat [AVD]` | Uses the running emulator or starts one, checks that the API answers, then runs `flutter run` with `API_BASE_URL=http://10.0.2.2:8300/api/v1`. |
-| `nasab_app\build_apk_release.bat [https-url]` | Builds the release APKs (arm64 + arm32) into `release\`. The real API address is baked in, so pass it, or set `NASAB_API_URL`, or type it when asked; plain `http://` is refused. Raises the build number and puts it back if the build fails. |
+| `nasab_app\run_emulator.bat [AVD]` | Uses the running emulator or starts one, checks that the live server answers, then runs `flutter run` with `API_BASE_URL` set to it. What you save in the emulator is real data. |
+| `nasab_app\build_apk_release.bat [https-url]` | Builds the release APKs (arm64 + arm32) into `release\`, with the live server's address baked in; plain `http://` is refused. Raises the build number and puts it back if the build fails. |
 
-- **Port:** the scripts use 8300, and `NASAB_PORT` changes it for both, because 8000 is often taken by another Laravel app. The manual commands above still use 8000.
+- **Another server:** set `NASAB_API_URL` before running to use a different one; `run_emulator.bat` checks `/health` from this PC, so it must answer there. A local API on the emulator (`http://10.0.2.2:...`) is not reachable from the PC, so use the manual `flutter run` command above for that.
 - `NASAB_NO_PAUSE=1` stops the scripts from waiting for a key after an error (for automation).
 - **Developer Mode:** on Windows, Flutter links plugins with symlinks (for example `flutter_secure_storage_windows`). Turn on Settings > System > For developers > Developer Mode, or `flutter pub get`, `run` and `build` stop with "Building with plugins requires symlink support".
 

@@ -1,13 +1,16 @@
 @echo off
 rem ============================================================================
-rem  Builds the release APKs of the app (64-bit and 32-bit) into release\ ,
-rem  where publish_update.bat picks them up.
+rem  Builds the release APKs of the app (64-bit and 32-bit), connected to the live
+rem  server, into release\ , where publish_update.bat picks them up.
 rem
 rem    build_apk_release.bat [https://your-server/api/v1]
 rem
-rem  The address of the real API is built into the app, so it must be given: as the
-rem  argument, or in NASAB_API_URL, or typed when it is asked for. It must start with
-rem  https:// because release builds refuse plain http.
+rem  The address of the server API is built into the app. It comes from, in this order:
+rem    the argument
+rem    the NASAB_API_URL variable
+rem    the file api_url.txt next to this script: one line with the address. It is kept
+rem      out of git. The first time, the script asks for the address and saves it there.
+rem  It must start with https:// because release builds refuse plain http.
 rem
 rem  The build number is raised for every build (tools\bump-build.ps1) and put back
 rem  when the build fails, so a failed attempt does not use up a number.
@@ -15,19 +18,24 @@ rem
 rem  Needs Windows Developer Mode (Flutter plugins use symlinks), android\key.properties
 rem  (the permanent signing key, kept outside git: never lose it) and the Android SDK.
 rem
-rem  Try the APK on a phone against the real API before publishing it: an app that
-rem  cannot reach its API stays on the login screen.
+rem  Try the APK on a phone against the live server before publishing it: an app that
+rem  cannot reach its server stays on the login screen.
 rem
 rem    NASAB_NO_PAUSE=1  do not wait for a key when something fails
 rem ============================================================================
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+set "SAVE_URL="
 set "API_URL=%~1"
 if not defined API_URL set "API_URL=%NASAB_API_URL%"
+if not defined API_URL if exist "api_url.txt" set /p "API_URL=" < "api_url.txt"
 if not defined API_URL goto ask_url
 :url_known
+for /f "tokens=*" %%u in ("%API_URL%") do set "API_URL=%%u"
+if "%API_URL:~-1%"=="/" set "API_URL=%API_URL:~0,-1%"
 if /i not "%API_URL:~0,8%"=="https://" goto bad_url
+if defined SAVE_URL >"api_url.txt" echo(%API_URL%
 if not exist "android\key.properties" goto no_key
 where flutter >nul 2>&1
 if errorlevel 1 (
@@ -51,7 +59,7 @@ for /f "tokens=1,2" %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -File
     set "VNAME=%%b"
 )
 if not defined BUILD goto fail
-echo Build %BUILD%  version %VNAME%  for the API %API_URL%
+echo Build %BUILD%  version %VNAME%  for the server %API_URL%
 
 echo [3/4] Building the release APKs (64-bit and 32-bit), this takes a few minutes...
 call flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --build-name=%VNAME% --build-number=%BUILD% --dart-define=APP_BUILD=%BUILD% --dart-define=API_BASE_URL=%API_URL%
@@ -75,13 +83,14 @@ endlocal
 exit /b 0
 
 :ask_url
-echo The release app needs the address of the real API, for example https://api.example.com/api/v1
+echo The release app needs the address of the server API, for example https://api.example.com/api/v1
 set /p "API_URL=API address: "
 if not defined API_URL goto no_url
+set "SAVE_URL=1"
 goto url_known
 
 :no_url
-echo No API address was given. Pass it as the argument or set NASAB_API_URL.
+echo No API address was given. Pass it as the argument, set NASAB_API_URL, or put it in api_url.txt next to this script.
 goto fail
 
 :bad_url
