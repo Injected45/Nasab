@@ -790,7 +790,12 @@ class _Box extends StatelessWidget {
     this.maxWidth = 260,
     this.minHeight = 0,
     this.minWidth = 64,
+    this.fill = false,
   });
+
+  /// Takes the whole row; the [trailing] opener sits at the end of the box
+  /// (instead of under the name), so every opener lines up on the same edge.
+  final bool fill;
   final double minWidth;
   final double maxWidth;
   final double minHeight;
@@ -820,7 +825,48 @@ class _Box extends StatelessWidget {
             maxWidth: maxWidth,
             minHeight: minHeight,
           ),
-          child: Align(
+          child: fill
+              ? Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 8, 8),
+                  child: Row(
+                    children: [
+                      // Balances the opener so the name stays centred.
+                      if (trailing != null) const SizedBox(width: 64),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              text,
+                              textAlign: TextAlign.center,
+                              style: AppTheme.naskh(
+                                size: 18,
+                                color: AppColors.ink900,
+                                height: 1.5,
+                              ),
+                            ),
+                            if (subtitle != null && subtitle!.isNotEmpty)
+                              Text(
+                                subtitle!,
+                                textAlign: TextAlign.center,
+                                style: AppTheme.naskh(
+                                  size: 14.5,
+                                  weight: FontWeight.w400,
+                                  color: AppColors.ink700,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (trailing != null)
+                        SizedBox(
+                          width: 64,
+                          child: FittedBox(fit: BoxFit.scaleDown, child: trailing),
+                        ),
+                    ],
+                  ),
+                )
+              : Align(
             widthFactor: 1,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1152,6 +1198,7 @@ class _ChainNode extends StatefulWidget {
 
 class _ChainNodeState extends State<_ChainNode> {
   late bool _open = UiMemory.isOpen('n:${widget.person.id}');
+  final _headKey = GlobalKey();
 
   /// The nickname without any «رضي الله عنه/عنها», so every box looks alike.
   static String? _plainNick(String? n) {
@@ -1199,28 +1246,88 @@ class _ChainNodeState extends State<_ChainNode> {
             setState(() => _open = !_open);
             UiMemory.setOpen('n:${p.id}', _open);
           };
-    Widget? expander(Color color) => !hasBranches
+    void closeAndScroll() {
+      tap();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = _headKey.currentContext;
+        if (c == null || !c.mounted) return;
+        Scrollable.ensureVisible(
+          c,
+          alignment: 0.2,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeInOut,
+        );
+      });
+    }
+
+    Widget? expander(Color color, {bool big = false}) => !hasBranches
         ? null
-        : Row(
+        : big
+        ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 open
                     ? Icons.keyboard_arrow_up_rounded
                     : Icons.keyboard_arrow_down_rounded,
-                size: 22,
+                size: 34,
                 color: color,
               ),
-              Text('$totalKids', style: AppTheme.naskh(size: 16, color: color)),
+              Text(
+                '$totalKids',
+                style: AppTheme.naskh(
+                  size: 24,
+                  weight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
             ],
+          )
+        // A small pill, filled when open, so an opener reads as a button and
+        // an open name is told apart from a closed one at a glance.
+        : AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: open ? color : Colors.white.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: color, width: 1.4),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedRotation(
+                  turns: open ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: open ? Colors.white : color,
+                  ),
+                ),
+                Text(
+                  '$totalKids',
+                  style: AppTheme.naskh(
+                    size: 16,
+                    weight: FontWeight.w800,
+                    color: open ? Colors.white : color,
+                  ),
+                ),
+              ],
+            ),
           );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        KeyedSubtree(
+          key: _headKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
         if (g.isProphet(p))
           _OrnateBanner(
             text: g.nameOf(p),
-            trailing: expander(AppColors.gold400),
+            trailing: expander(AppColors.gold400, big: true),
             onTap: widget.onUp,
             onExpand: tap,
             onLongPress: () => openPerson(context, p.id),
@@ -1230,7 +1337,7 @@ class _ChainNodeState extends State<_ChainNode> {
             text: '${p.firstName} الملقب ${p.nickname}',
             subtitle: 'الجد الجامع للأشراف البراعصة',
             emerald: true,
-            trailing: expander(AppColors.gold400),
+            trailing: expander(AppColors.gold400, big: true),
             onTap: widget.onUp,
             onExpand: tap,
             onLongPress: () => openPerson(context, p.id),
@@ -1240,24 +1347,64 @@ class _ChainNodeState extends State<_ChainNode> {
             text: boxText,
             subtitle: boxSub,
             tone: widget.tone,
-            minWidth: widget.uniform ? 210 : 190,
-            minHeight: 76,
-            trailing: expander(AppColors.ink700),
+            fill: widget.uniform,
+            maxWidth: widget.uniform ? double.infinity : 260,
+            minWidth: widget.uniform ? double.infinity : 190,
+            minHeight: widget.uniform ? 64 : 76,
+            trailing: expander(
+              widget.uniform ? const Color(0xFF5B3FA8) : AppColors.ink700,
+            ),
             onTap: tap,
             onLongPress: () => openPerson(context, p.id),
           ),
-        if (open && g.isProphet(p))
-          _ProphetSections(prophet: p, nextOnChain: next)
-        else if (open && p.nickname == 'برعاص')
-          _BranchPlates(father: p)
-        else if (open)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4),
-            child: _kidsBlock(g, kids, next),
+            ],
           ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          alignment: Alignment.topCenter,
+          child: !open
+              ? const SizedBox(width: double.infinity)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (g.isProphet(p))
+                      _ProphetSections(prophet: p, nextOnChain: next)
+                    else if (p.nickname == 'برعاص')
+                      // Its own fold bar steps back one name at a time.
+                      _BranchPlates(father: p, onClose: closeAndScroll)
+                    else
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 4),
+                        child: _kidsBlock(g, kids, next),
+                      ),
+                    // A long list of branches is closed from its own end, with
+                    // no need to scroll back up to the name.
+                    if (totalKids >= 4 && p.nickname != 'برعاص')
+                      _closeBar(p, closeAndScroll),
+                  ],
+                ),
+        ),
       ],
     );
   }
+
+  Widget _closeBar(Person p, VoidCallback close) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 4, top: 2, bottom: 4),
+    child: TextButton.icon(
+      key: Key('close-${p.id}'),
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.ink700,
+        backgroundColor: AppColors.gold100,
+        shape: const StadiumBorder(),
+        visualDensity: VisualDensity.compact,
+      ),
+      onPressed: close,
+      icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
+      label: Text('طي ${p.firstName}', style: AppTheme.naskh(size: 15)),
+    ),
+  );
 
   /// A name's branches: sons on the right and daughters on the left when both
   /// are there, otherwise one plain list. The child the chain carries on
@@ -1405,17 +1552,24 @@ class _OrnateBanner extends StatelessWidget {
                       Positioned(
                         left: 0,
                         right: 0,
-                        top: c.maxHeight * 0.73,
-                        height: c.maxHeight * 0.1,
+                        top: c.maxHeight * 0.68,
+                        height: c.maxHeight * 0.2,
                         child: Center(
                           child: InkResponse(
                             key: const Key('banner-expand'),
                             onTap: onExpand,
-                            radius: 36,
-                            child: Padding(
+                            radius: 44,
+                            // A dark pill with a gold rim, so the arrow and the
+                            // number read clearly on the lattice.
+                            child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 18,
-                                vertical: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xE6061712),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: _gold, width: 1.6),
                               ),
                               child: trailing,
                             ),
@@ -2195,8 +2349,11 @@ class _MiniPlate extends StatelessWidget {
 /// splits, and ends on one plate per son («فرع حسين» ...), all four side by
 /// side. Pressing a plate opens the tree under that son.
 class _BranchPlates extends StatefulWidget {
-  const _BranchPlates({required this.father});
+  const _BranchPlates({required this.father, this.onClose});
   final Person father;
+
+  /// Closes the father himself (used by the fold bar when no branch is open).
+  final VoidCallback? onClose;
 
   @override
   State<_BranchPlates> createState() => _BranchPlatesState();
@@ -2278,6 +2435,12 @@ class _BranchPlatesState extends State<_BranchPlates> {
                             onTap: () {
                               if (g.kidsOf(sons[i]).isEmpty) {
                                 openPerson(context, sons[i].id);
+                              } else if (sons[i].id == _selected &&
+                                  _validPath(g, sons[i], _path).isNotEmpty) {
+                                // Names are open under this branch: fold only
+                                // the last stage opened, not the whole branch.
+                                final v = _validPath(g, sons[i], _path);
+                                _setPath(v.sublist(0, v.length - 1));
                               } else {
                                 if (sons[i].id == _selected) {
                                   _forgetBelow(g, sons[i].id);
@@ -2316,9 +2479,57 @@ class _BranchPlatesState extends State<_BranchPlates> {
                   trunkInset: c.maxWidth - centres[sons.indexOf(chosen)],
                 ),
               ),
+            _foldBar(g, sons, chosen),
           ],
         );
       },
+    );
+  }
+
+  /// The fold button at the foot: always named after the name that comes
+  /// BEFORE the one you are on, and it goes back to that name only, one step
+  /// at a time (never straight to the father).
+  Widget _foldBar(Genealogy g, List<Person> sons, Person? chosen) {
+    final String label;
+    final VoidCallback? action;
+    if (chosen == null) {
+      if (widget.onClose == null) return const SizedBox.shrink();
+      label = 'طي ${widget.father.firstName}';
+      action = widget.onClose;
+    } else {
+      final v = _validPath(g, chosen, _path);
+      final before = v.length >= 2 ? g.byId(v[v.length - 2]) : chosen;
+      if (v.isEmpty) {
+        label = 'رجوع إلى ${widget.father.firstName}';
+        action = () {
+          _forgetBelow(g, chosen.id);
+          _path = [];
+          UiMemory.setValue('bx:${widget.father.id}', null);
+          setState(() => _selected = null);
+          UiMemory.setSelection('bp:${widget.father.id}', null);
+        };
+      } else {
+        label = 'رجوع إلى ${before?.firstName ?? chosen.firstName}';
+        action = () => _setPath(v.sublist(0, v.length - 1));
+      }
+    }
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4, top: 6, bottom: 4),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          key: Key('step-back-${widget.father.id}'),
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.ink700,
+            backgroundColor: AppColors.gold100,
+            shape: const StadiumBorder(),
+            visualDensity: VisualDensity.compact,
+          ),
+          onPressed: action,
+          icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
+          label: Text(label, style: AppTheme.naskh(size: 15)),
+        ),
+      ),
     );
   }
 }
@@ -2748,6 +2959,19 @@ class _ArrowTree extends StatelessWidget {
       children: rows,
     );
   }
+}
+
+/// The part of [path] that is still a real line of descent from [origin].
+List<int> _validPath(Genealogy g, Person origin, List<int> path) {
+  final out = <int>[];
+  var cur = origin;
+  for (final id in path) {
+    final next = g.kidsOf(cur).where((k) => k.id == id).firstOrNull;
+    if (next == null) break;
+    out.add(id);
+    cur = next;
+  }
+  return out;
 }
 
 /// The folded part of a long line: «أمحمد › علي › الحاج عبد» as small chips; a

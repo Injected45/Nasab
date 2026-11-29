@@ -420,6 +420,7 @@ class _FullTreeView extends StatefulWidget {
 
 class _FullTreeViewState extends State<_FullTreeView> {
   static const _maxIndent = 6;
+  final _selectedKey = GlobalKey();
   late Set<int> _expanded = _initialExpanded();
 
   Set<int> _initialExpanded() => {
@@ -464,7 +465,44 @@ class _FullTreeViewState extends State<_FullTreeView> {
       title: 'الشجرة الكاملة للفروع',
       icon: Icons.park_rounded,
       padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-      child: Column(children: [for (final (p, depth) in rows) _row(context, p, depth)]),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.unfold_less_rounded, size: 18),
+                  label: Text('طي الكل', style: AppTheme.naskh(size: 15)),
+                  onPressed: () => setState(
+                    () => _expanded = {for (final r in _roots()) r.id},
+                  ),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.my_location_rounded, size: 18),
+                  label: Text('المحدد', style: AppTheme.naskh(size: 15)),
+                  onPressed: () {
+                    setState(() => _expanded = _initialExpanded());
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      final c = _selectedKey.currentContext;
+                      if (c == null || !c.mounted) return;
+                      Scrollable.ensureVisible(
+                        c,
+                        alignment: 0.3,
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeInOut,
+                      );
+                    });
+                  },
+                ),
+              ],
+            ),
+          ),
+          for (final (p, depth) in rows) _row(context, p, depth),
+        ],
+      ),
     );
   }
 
@@ -474,6 +512,7 @@ class _FullTreeViewState extends State<_FullTreeView> {
     final isSelected = p.id == widget.selectedId;
     final indent = (depth < _maxIndent ? depth : _maxIndent) * 14.0;
     return InkWell(
+      key: isSelected ? _selectedKey : null,
       onTap: () {
         context.read<FamilyStore>().select(p.id);
         openPerson(context, p.id);
