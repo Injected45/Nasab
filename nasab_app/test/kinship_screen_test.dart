@@ -29,7 +29,7 @@ void main() {
     // starts from the selected person (Bar'as) and the Prophet ﷺ
     expect(
       find.textContaining(
-        'من الذرية (الجيل 31) عن طريق ابنته فاطمة',
+        'من الذرية (الجيل 21) عن طريق ابنته فاطمة',
         findRichText: true,
       ),
       findsOneWidget,

@@ -54,11 +54,11 @@ sudo chown -R www-data:www-data storage bootstrap/cache
 
 ## 3. First data and first admin
 
-The family tree lives in `backend/database/data/prophet_family.json` (247 persons, 25 marriages). Load it once, into the empty production database:
+The family tree lives in `backend/database/data/prophet_family.json` (237 persons, 25 marriages). Load it once, into the empty production database:
 
 ```bash
 php artisan nasab:import-json database/data/prophet_family.json
-# → Imported 247 persons and 25 marriages (original ids kept).
+# → Imported 237 persons and 25 marriages (original ids kept).
 php artisan nasab:create-admin "اسم المدير" +2189XXXXXXXX     # prompts for the password
 ```
 
@@ -66,7 +66,7 @@ php artisan nasab:create-admin "اسم المدير" +2189XXXXXXXX     # prompts
 - **Never seed production:** do **not** run `db:seed` there. It creates development accounts that all use the password `password`.
 - **Other devices:** data that people entered on a phone running the old offline app is exported from that app as JSON and imported the same way. IDs are remapped automatically when the tree isn't empty.
 
-**Verify:** log in from the app with the admin phone. The dashboard shows 247 persons.
+**Verify:** log in from the app with the admin phone. The dashboard shows 237 persons.
 
 ## 4. Accounts
 

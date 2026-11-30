@@ -130,7 +130,7 @@ void main() {
     expect(terms(hasan, husayn), ['أخ شقيق']);
     expect(first(hasan, prophet), 'سبط (ابن ابنته)');
     expect(first(prophet, hasan), 'جد (أبو الأم)');
-    expect(first(baraas, prophet), 'من الذرية (الجيل 31) عن طريق ابنته فاطمة');
+    expect(first(baraas, prophet), 'من الذرية (الجيل 21) عن طريق ابنته فاطمة');
 
     // the line from Bar'as down
     expect(
