@@ -14,6 +14,9 @@ class AuthStore extends ChangeNotifier {
   final AuthApi _api;
   final TokenStore _tokens;
 
+  static const _devPhone = String.fromEnvironment('DEV_PHONE');
+  static const _devPassword = String.fromEnvironment('DEV_PASSWORD');
+
   AuthStatus _status = AuthStatus.unknown;
   Me? _me;
   bool _busy = false;
@@ -26,6 +29,12 @@ class AuthStore extends ChangeNotifier {
   Future<void> bootstrap() async {
     final token = await _tokens.read();
     if (token == null) {
+      // Debug runs only (run_emulator.bat passes dev_login.json): sign in by
+      // itself so the emulator never stops at the login screen. Release builds
+      // never do this; a failed attempt just shows the login screen.
+      if (kDebugMode && _devPhone.isNotEmpty && _devPassword.isNotEmpty) {
+        if (await login(_devPhone, _devPassword) == null) return;
+      }
       _set(AuthStatus.signedOut, null);
       return;
     }

@@ -45,6 +45,9 @@ goto bad_url
 :url_ok
 if defined SAVE_URL >"api_url.txt" echo(%API_URL%
 set "HEALTH_URL=%API_URL%/health"
+if defined NASAB_HEALTH_URL set "HEALTH_URL=%NASAB_HEALTH_URL%"
+set "LOGIN_FILE=dev_login.json"
+if defined NASAB_LOGIN_FILE set "LOGIN_FILE=%NASAB_LOGIN_FILE%"
 
 where adb >nul 2>&1
 if errorlevel 1 (
@@ -102,7 +105,10 @@ call flutter pub get > "%TEMP%\nasab_pubget.log" 2>&1
 set "PUBGET=%errorlevel%"
 type "%TEMP%\nasab_pubget.log"
 if not "%PUBGET%"=="0" goto pub_failed
-call flutter run -d %DEVICE% --dart-define=API_BASE_URL=%API_URL%
+if not exist "%LOGIN_FILE%" powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-dev-login.ps1
+set "LOGIN_ARG="
+if exist "%LOGIN_FILE%" set "LOGIN_ARG=--dart-define-from-file=%LOGIN_FILE%"
+call flutter run -d %DEVICE% --dart-define=API_BASE_URL=%API_URL% %LOGIN_ARG%
 if errorlevel 1 goto fail
 
 :done

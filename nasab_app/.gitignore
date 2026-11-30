@@ -49,3 +49,7 @@ app.*.map.json
 
 # Address of the live server API (read by run_emulator.bat and build_apk_release.bat); kept out of git
 /api_url.txt
+
+# Debug auto-login credentials (read by run_emulator.bat); never commit
+/dev_login.json
+/dev_login.local.json
