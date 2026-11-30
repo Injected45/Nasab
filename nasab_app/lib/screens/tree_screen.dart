@@ -34,6 +34,9 @@ class TreeScreen extends StatefulWidget {
 
 class _TreeScreenState extends State<TreeScreen> {
   late TreeView _view;
+
+  /// The fixed start buttons of the chain: adam / prophet / baras.
+  late String _anchor = UiMemory.getString('treeAnchor') ?? 'baras';
   final _scroll = ScrollController();
 
   bool _userScrolled = false;
@@ -61,6 +64,18 @@ class _TreeScreenState extends State<TreeScreen> {
         _restoring = false;
       }
     });
+  }
+
+  void _pickAnchor(String a) {
+    setState(() {
+      _anchor = a;
+      _view = TreeView.trunk;
+    });
+    UiMemory.setValue('treeAnchor', a);
+    UiMemory.setValue('treeView', TreeView.trunk.index);
+    UiMemory.setValue('treeScroll', 0.0);
+    _userScrolled = true;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _setView(TreeView v) {
@@ -104,6 +119,19 @@ class _TreeScreenState extends State<TreeScreen> {
     final store = context.watch<FamilyStore>();
     final g = store.genealogy;
     final selected = store.selected!;
+    final prophet = g.persons.where(g.isProphet).firstOrNull;
+    final baras = g.persons.where((p) => p.nickname == 'برعاص').firstOrNull;
+    final rootOf = baras ?? prophet;
+    final adam = rootOf == null ? null : g.ancestorsOf(rootOf.id).lastOrNull;
+    final anchors = <(String, String, Person)>[
+      if (adam != null) ('adam', 'آدم عليه السلام', adam),
+      if (prophet != null) ('prophet', 'محمد ﷺ', prophet),
+      if (baras != null) ('baras', 'محمد الملقب برعاص', baras),
+    ];
+    // The chain starts at the chosen fixed name, never at the selected person.
+    final anchorPerson = anchors.isEmpty
+        ? null
+        : (anchors.where((a) => a.$1 == _anchor).firstOrNull ?? anchors.last).$3;
 
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -126,7 +154,30 @@ class _TreeScreenState extends State<TreeScreen> {
               if (!_stepBack()) widget.onBack?.call();
             },
             subtitle: 'المحدد: ${g.nameOf(selected)}',
-            bottom: Wrap(
+            bottom: Column(
+             crossAxisAlignment: CrossAxisAlignment.stretch,
+             children: [
+              if (anchors.isNotEmpty) ...[
+                Row(
+                  children: [
+                    for (var i = 0; i < anchors.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: _AnchorButton(
+                          key: Key('anchor-${anchors[i].$1}'),
+                          label: anchors[i].$2,
+                          selected:
+                              _view == TreeView.trunk &&
+                              anchorPerson?.id == anchors[i].$3.id,
+                          onTap: () => _pickAnchor(anchors[i].$1),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
+              Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
@@ -144,12 +195,20 @@ class _TreeScreenState extends State<TreeScreen> {
                   ),
               ],
             ),
+             ],
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: switch (_view) {
               TreeView.chart => PersonChartView(person: selected),
-              TreeView.trunk => FullChainView(person: selected),
+              TreeView.trunk => anchorPerson == null
+                  ? FullChainView(person: selected)
+                  : FullChainView(
+                      key: ValueKey(anchorPerson.id),
+                      person: anchorPerson,
+                      foldAbove: true,
+                    ),
               TreeView.lineage => _LineageView(
                 chain: g.ancestorsOf(selected.id),
               ),
@@ -553,6 +612,47 @@ class _FullTreeViewState extends State<_FullTreeView> {
             ] else
               const SizedBox(width: 40),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One of the three fixed start buttons at the top of the tree tab.
+class _AnchorButton extends StatelessWidget {
+  const _AnchorButton({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.gold500 : Colors.white.withValues(alpha: 0.92),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: AppColors.gold500, width: selected ? 0 : 1.5),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: AppTheme.naskh(
+              size: 15,
+              weight: FontWeight.w800,
+              color: selected ? AppColors.ink900 : AppColors.emerald800,
+              height: 1.25,
+            ),
+          ),
         ),
       ),
     );

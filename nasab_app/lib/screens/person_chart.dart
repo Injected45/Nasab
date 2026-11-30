@@ -907,8 +907,15 @@ class _Box extends StatelessWidget {
 /// through the Prophet ﷺ (a station on the way) and on, through his daughter
 /// and the mothers where the line goes that way, to the selected person.
 class FullChainView extends StatefulWidget {
-  const FullChainView({super.key, required this.person});
+  const FullChainView({
+    super.key,
+    required this.person,
+    this.foldAbove = false,
+  });
   final Person person;
+
+  /// Start the page AT [person]: his ancestors stay folded behind «صعود».
+  final bool foldAbove;
 
   @override
   State<FullChainView> createState() => _FullChainViewState();
@@ -921,11 +928,11 @@ class _FullChainViewState extends State<FullChainView> {
 
   /// The chain opens AT محمد الملقب برعاص: his ancestors (up to the first one)
   /// stay folded above him until «صعود» is pressed.
-  late bool _showAbove = UiMemory.isOpen('chainAbove');
+  late bool _showAbove = UiMemory.isOpen('chainAbove:${widget.person.id}');
 
   void _setAbove(bool v) {
     setState(() => _showAbove = v);
-    UiMemory.setOpen('chainAbove', v);
+    UiMemory.setOpen('chainAbove:${widget.person.id}', v);
   }
 
   /// Jumps to a link that may be among the folded ancestors: unfolds first.
@@ -1058,11 +1065,12 @@ class _FullChainViewState extends State<FullChainView> {
         ? g.nameOf(person)
         : '${g.nameOf(person)} (${person.nickname})';
     final firstDown = top.length; // Fatima, when the line goes through her
-    // The chain starts at برعاص when it passes through him; what is above him
-    // is folded behind the «صعود» button.
-    final barasAt = links.indexWhere((l) => l.$1.nickname == 'برعاص');
-    final folded = barasAt > 0 && !_showAbove;
-    final startAt = folded ? barasAt : 0;
+    // The chain starts AT the chosen name (آدم / النبي ﷺ / برعاص); everything
+    // above him is folded behind the «صعود» button.
+    final anchorAt = links.length - 1;
+    final folded = widget.foldAbove && anchorAt > 0 && !_showAbove;
+    final startAt = folded ? anchorAt : 0;
+    final anchorName = person.nickname == 'برعاص' ? 'برعاص' : g.nameOf(person);
     final rows = <Widget>[];
     for (var i = startAt; i < links.length; i++) {
       final (x, edge, viaMother) = links[i];
@@ -1085,6 +1093,7 @@ class _FullChainViewState extends State<FullChainView> {
             person: x,
             nextOnChain: i + 1 < links.length ? links[i + 1].$1.id : null,
             uniform: true,
+            openFirst: i == links.length - 1,
             onUp: isProphet
                 ? _toTop
                 : ((x.nickname == 'برعاص' && viaProphet)
@@ -1177,7 +1186,7 @@ class _FullChainViewState extends State<FullChainView> {
             ],
           ),
           const SizedBox(height: 10),
-          if (barasAt > 0)
+          if (widget.foldAbove && anchorAt > 0)
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: Padding(
@@ -1201,8 +1210,8 @@ class _FullChainViewState extends State<FullChainView> {
                   ),
                   label: Text(
                     folded
-                        ? 'صعود: أجداد برعاص حتى ${g.nameOf(root)} ($barasAt اسمًا)'
-                        : 'طي ما فوق برعاص',
+                        ? 'صعود: أجداد $anchorName حتى ${g.nameOf(root)} ($anchorAt اسمًا)'
+                        : 'طي ما فوق $anchorName',
                     style: AppTheme.naskh(size: 16),
                   ),
                 ),
@@ -1227,12 +1236,17 @@ class _ChainNode extends StatefulWidget {
     this.nextOnChain,
     this.uniform = false,
     this.leaf = false,
+    this.openFirst = false,
     this.onUp,
   });
 
   /// Pressing a banner anywhere but on its number goes one level up (to the
   /// Prophet's container, or to the top of the page).
   final VoidCallback? onUp;
+
+  /// The name the page starts at: the first time it is shown it opens his
+  /// branches already (closing him is remembered).
+  final bool openFirst;
 
   /// A name that only opens its card: used for the brother the chain goes on
   /// through, whose branches are the chain itself.
@@ -1252,18 +1266,16 @@ class _ChainNode extends StatefulWidget {
 }
 
 class _ChainNodeState extends State<_ChainNode> {
-  late bool _open = UiMemory.isOpen('n:${widget.person.id}') || _seedBarasOpen();
+  late bool _open = UiMemory.isOpen('n:${widget.person.id}') || _seedOpen();
   final _headKey = GlobalKey();
 
-  /// The very first time the tree is opened, برعاص shows his branches already,
-  /// so the page starts with him and the way down. Closing him is remembered.
-  bool _seedBarasOpen() {
+  bool _seedOpen() {
     if (!UiMemory.enabled ||
-        widget.person.nickname != 'برعاص' ||
-        UiMemory.getInt('barasSeeded') != null) {
+        !widget.openFirst ||
+        UiMemory.getInt('seed:${widget.person.id}') != null) {
       return false;
     }
-    UiMemory.setValue('barasSeeded', 1);
+    UiMemory.setValue('seed:${widget.person.id}', 1);
     UiMemory.setOpen('n:${widget.person.id}', true);
     return true;
   }

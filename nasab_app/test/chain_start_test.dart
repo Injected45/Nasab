@@ -33,7 +33,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // First on the page: برعاص. His ancestors are not drawn yet.
-    expect(find.textContaining('الملقب برعاص'), findsOneWidget);
+    expect(find.textContaining('الملقب برعاص'), findsNWidgets(2)); // fixed button + banner
     expect(find.text('جد'), findsNothing);
     expect(find.byKey(const Key('chain-above')), findsOneWidget);
 

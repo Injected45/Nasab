@@ -45,7 +45,7 @@ void main() {
       double offset() => tester.state<ScrollableState>(scroll).position.pixels;
 
       // Bar'as banner: bring it into view
-      await tester.ensureVisible(find.textContaining('الملقب برعاص'));
+      await tester.ensureVisible(find.textContaining('الملقب برعاص').last);
       await tester.pumpAndSettle();
       final atBaras = offset();
       expect(atBaras, greaterThan(500));
@@ -53,7 +53,7 @@ void main() {
       // tapping the banner itself (not the number) goes up to the Prophet's banner
       // (the chain opens AT برعاص: his ancestors are folded until then)
       expect(find.text('محمد ﷺ'), findsNothing);
-      await tester.tap(find.textContaining('الملقب برعاص'));
+      await tester.tap(find.textContaining('الملقب برعاص').last);
       await tester.pumpAndSettle();
       expect(find.text('حسين'), findsNothing); // it did not open its branches
       expect(find.text('محمد ﷺ'), findsOneWidget); // the ancestors unfolded
