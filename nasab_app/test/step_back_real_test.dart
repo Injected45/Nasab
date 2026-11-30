@@ -29,6 +29,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // On the real tree the chain starts at برعاص, with «صعود» above him.
+    expect(find.byKey(const Key('chain-above')), findsOneWidget);
+    expect(find.textContaining('الملقب برعاص'), findsOneWidget);
+    expect(find.text('آدم عليه السلام'), findsOneWidget); // only the jump chip, no ancestor row
+
     await press(find.byKey(const Key('banner-expand')));
     await press(find.text('حسين'));
     await press(find.text('أمحمد'));

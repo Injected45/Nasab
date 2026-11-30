@@ -919,6 +919,25 @@ class _FullChainViewState extends State<FullChainView> {
   final _stationKey = GlobalKey();
   final _endKey = GlobalKey();
 
+  /// The chain opens AT محمد الملقب برعاص: his ancestors (up to the first one)
+  /// stay folded above him until «صعود» is pressed.
+  late bool _showAbove = UiMemory.isOpen('chainAbove');
+
+  void _setAbove(bool v) {
+    setState(() => _showAbove = v);
+    UiMemory.setOpen('chainAbove', v);
+  }
+
+  /// Jumps to a link that may be among the folded ancestors: unfolds first.
+  void _reveal(GlobalKey key) {
+    if (key.currentContext == null && !_showAbove) {
+      _setAbove(true);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jump(key));
+    } else {
+      _jump(key);
+    }
+  }
+
   /// «فلان بن فلان بن ...» read from the last link up to the first, following the
   /// chain as drawn (through the Prophet's daughter where the line goes that way).
   static String _nasabLine(Genealogy g, List<Person> chain) {
@@ -1039,8 +1058,13 @@ class _FullChainViewState extends State<FullChainView> {
         ? g.nameOf(person)
         : '${g.nameOf(person)} (${person.nickname})';
     final firstDown = top.length; // Fatima, when the line goes through her
+    // The chain starts at برعاص when it passes through him; what is above him
+    // is folded behind the «صعود» button.
+    final barasAt = links.indexWhere((l) => l.$1.nickname == 'برعاص');
+    final folded = barasAt > 0 && !_showAbove;
+    final startAt = folded ? barasAt : 0;
     final rows = <Widget>[];
-    for (var i = 0; i < links.length; i++) {
+    for (var i = startAt; i < links.length; i++) {
       final (x, edge, viaMother) = links[i];
       final isProphet = viaProphet && g.isProphet(x);
       final isEnd = x.id == person.id;
@@ -1051,7 +1075,7 @@ class _FullChainViewState extends State<FullChainView> {
               : (isProphet
                     ? _stationKey
                     : (i == links.length - 1 ? _endKey : null)),
-          first: i == 0,
+          first: i == startAt,
           last: i == links.length - 1,
           arrows: true,
           edge: edge,
@@ -1064,7 +1088,7 @@ class _FullChainViewState extends State<FullChainView> {
             onUp: isProphet
                 ? _toTop
                 : ((x.nickname == 'برعاص' && viaProphet)
-                      ? () => _jump(_stationKey)
+                      ? () => _reveal(_stationKey)
                       : null),
             tone: isProphet
                 ? PersonChartView._prophetTone
@@ -1109,13 +1133,13 @@ class _FullChainViewState extends State<FullChainView> {
                   _chipName(g, root),
                   style: AppTheme.naskh(size: 15),
                 ),
-                onPressed: () => _jump(_startKey),
+                onPressed: () => _reveal(_startKey),
               ),
               if (viaProphet && !g.isProphet(person))
                 ActionChip(
                   avatar: const Icon(Icons.flag_rounded, size: 18),
                   label: Text('النبي ﷺ', style: AppTheme.naskh(size: 15)),
-                  onPressed: () => _jump(_stationKey),
+                  onPressed: () => _reveal(_stationKey),
                 ),
               if (links.length > 1 && !g.isProphet(person))
                 ActionChip(
@@ -1153,6 +1177,37 @@ class _FullChainViewState extends State<FullChainView> {
             ],
           ),
           const SizedBox(height: 10),
+          if (barasAt > 0)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: FilledButton.tonalIcon(
+                  key: const Key('chain-above'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.gold100,
+                    foregroundColor: AppColors.ink900,
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () {
+                    final wasFolded = folded;
+                    _setAbove(wasFolded);
+                    if (!wasFolded) _toTop();
+                  },
+                  icon: Icon(
+                    folded
+                        ? Icons.keyboard_double_arrow_up_rounded
+                        : Icons.unfold_less_rounded,
+                  ),
+                  label: Text(
+                    folded
+                        ? 'صعود: أجداد برعاص حتى ${g.nameOf(root)} ($barasAt اسمًا)'
+                        : 'طي ما فوق برعاص',
+                    style: AppTheme.naskh(size: 16),
+                  ),
+                ),
+              ),
+            ),
           ...rows,
         ],
       ),
@@ -1197,8 +1252,21 @@ class _ChainNode extends StatefulWidget {
 }
 
 class _ChainNodeState extends State<_ChainNode> {
-  late bool _open = UiMemory.isOpen('n:${widget.person.id}');
+  late bool _open = UiMemory.isOpen('n:${widget.person.id}') || _seedBarasOpen();
   final _headKey = GlobalKey();
+
+  /// The very first time the tree is opened, برعاص shows his branches already,
+  /// so the page starts with him and the way down. Closing him is remembered.
+  bool _seedBarasOpen() {
+    if (!UiMemory.enabled ||
+        widget.person.nickname != 'برعاص' ||
+        UiMemory.getInt('barasSeeded') != null) {
+      return false;
+    }
+    UiMemory.setValue('barasSeeded', 1);
+    UiMemory.setOpen('n:${widget.person.id}', true);
+    return true;
+  }
 
   /// The nickname without any «رضي الله عنه/عنها», so every box looks alike.
   static String? _plainNick(String? n) {

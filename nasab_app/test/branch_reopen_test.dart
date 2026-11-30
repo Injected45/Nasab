@@ -48,7 +48,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await press(find.byKey(const Key('banner-expand')));
+    // the first time the tree opens, برعاص already shows his sons
+    expect(find.text('حسين'), findsOneWidget);
     await press(find.text('حسين'));
     await press(find.text('الشوبكي'));
     // all three sons of الشوبكي are there

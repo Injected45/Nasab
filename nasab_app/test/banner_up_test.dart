@@ -51,10 +51,13 @@ void main() {
       expect(atBaras, greaterThan(500));
 
       // tapping the banner itself (not the number) goes up to the Prophet's banner
+      // (the chain opens AT برعاص: his ancestors are folded until then)
+      expect(find.text('محمد ﷺ'), findsNothing);
       await tester.tap(find.textContaining('الملقب برعاص'));
       await tester.pumpAndSettle();
       expect(find.text('حسين'), findsNothing); // it did not open its branches
-      expect(offset(), lessThan(atBaras)); // it moved up the page
+      expect(find.text('محمد ﷺ'), findsOneWidget); // the ancestors unfolded
+      expect(tester.getTopLeft(find.text('محمد ﷺ')).dy, inInclusiveRange(0, 900));
 
       // the number opens the branches
       await tester.ensureVisible(find.byKey(const Key('banner-expand')).last);
