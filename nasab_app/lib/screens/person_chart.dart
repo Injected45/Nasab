@@ -1111,12 +1111,6 @@ class _FullChainViewState extends State<FullChainView> {
       );
     }
 
-    final hint = AppTheme.naskh(
-      size: 16,
-      weight: FontWeight.w400,
-      color: AppColors.ink700,
-      height: 1.7,
-    );
     return SectionCard(
       title: viaProphet
           ? 'سلسلة النسب من ${g.nameOf(root)} إلى $who'
@@ -1125,13 +1119,6 @@ class _FullChainViewState extends State<FullChainView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '${links.length} اسمًا في سلسلة واحدة متصلة، تبدأ من ${g.nameOf(root)}'
-            '${viaProphet && !g.isProphet(person) ? ' وتمر برسول الله ﷺ' : ''}'
-            ' وتنتهي بـ$who. اتبع الأسهم للنزول، واضغط على أي اسم له تفرعات لتنفتح تحته (يظهر عدد تفرعاته)، واضغط مطولًا لفتح بطاقته.',
-            style: hint,
-          ),
-          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 6,

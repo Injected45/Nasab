@@ -52,12 +52,12 @@ void main() {
 
       // tapping the banner itself (not the number) goes up to the Prophet's banner
       // (the chain opens AT برعاص: his ancestors are folded until then)
-      expect(find.text('محمد ﷺ'), findsNothing);
+      expect(find.textContaining('صعود: أجداد'), findsOneWidget);
       await tester.tap(find.textContaining('الملقب برعاص').last);
       await tester.pumpAndSettle();
       expect(find.text('حسين'), findsNothing); // it did not open its branches
-      expect(find.text('محمد ﷺ'), findsOneWidget); // the ancestors unfolded
-      expect(tester.getTopLeft(find.text('محمد ﷺ')).dy, inInclusiveRange(0, 900));
+      expect(find.textContaining('طي ما فوق'), findsOneWidget); // the ancestors unfolded
+      expect(tester.getTopLeft(find.text('محمد ﷺ').last).dy, inInclusiveRange(0, 900));
 
       // the number opens the branches
       await tester.ensureVisible(find.byKey(const Key('banner-expand')).last);
@@ -67,10 +67,10 @@ void main() {
       expect(find.text('حسين'), findsOneWidget);
 
       // tapping the Prophet's banner goes back to the top of the page
-      await tester.ensureVisible(find.text('محمد ﷺ'));
+      await tester.ensureVisible(find.text('محمد ﷺ').last);
       await tester.pumpAndSettle();
       expect(offset(), greaterThan(0));
-      await tester.tap(find.text('محمد ﷺ'), warnIfMissed: false);
+      await tester.tap(find.text('محمد ﷺ').last, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(offset(), 0);
       expect(tester.takeException(), isNull);

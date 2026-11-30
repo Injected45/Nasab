@@ -47,6 +47,14 @@ android {
         }
     }
 
+    // Store the native libraries compressed inside the APK (about 9 MB smaller to
+    // download; they are unpacked at install time).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // Never silently fall back to the debug key: that would break updates.
