@@ -78,8 +78,15 @@ class Genealogy {
     return d > m ? d : m;
   });
 
+  /// A father's children: sons first, then daughters (each in birth/entry order),
+  /// so females are never mixed in with males anywhere in the app.
   List<Person> childrenOf(int id) =>
-      persons.where((p) => p.fatherId == id).toList()..sort(_byBirth);
+      _sonsFirst(persons.where((p) => p.fatherId == id).toList()..sort(_byBirth));
+
+  static List<Person> _sonsFirst(List<Person> l) => [
+    ...l.where((p) => p.gender != Gender.female),
+    ...l.where((p) => p.gender == Gender.female),
+  ];
 
   /// By birth year; ties (and unknown years) keep the order they were entered.
   static int _byBirth(Person a, Person b) {
@@ -145,11 +152,11 @@ class Genealogy {
   /// children of the marriages she is the wife of (the Prophet's daughters).
   List<Person> kidsOf(Person p) {
     final seen = <int>{};
-    return [
+    return _sonsFirst([
       ...childrenOf(p.id),
       for (final m in marriagesOfWife(p.id)) ...childrenOfMarriage(m),
       ...(persons.where((c) => c.motherId == p.id).toList()..sort(_byBirth)),
-    ].where((c) => seen.add(c.id)).toList();
+    ].where((c) => seen.add(c.id)).toList());
   }
 
   /// Marriages in which the wife is herself the person [personId] (for example

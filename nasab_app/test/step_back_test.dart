@@ -49,14 +49,14 @@ void main() {
 
     // The fold button is named after the name BEFORE the one you are on
     // (علي's sons are showing → «أمحمد»), never after برعاص.
-    expect(find.text('رجوع إلى أمحمد'), findsOneWidget);
+    expect(find.text('رجوع إلى علي'), findsOneWidget);
     expect(find.text('طي محمد'), findsNothing);
     await press(find.byKey(const Key('step-back-2')));
     expect(find.text('سالم'), findsNothing);
     expect(find.text('علي'), findsWidgets);
 
     // Now أمحمد's sons show → the button names حسين.
-    expect(find.text('رجوع إلى حسين'), findsOneWidget);
+    expect(find.text('رجوع إلى أمحمد'), findsOneWidget);
     // The top plate also folds one stage, not the whole branch.
     await press(find.text('حسين'));
     expect(find.text('علي'), findsNothing);
@@ -64,7 +64,7 @@ void main() {
     expect(find.text('مسعود'), findsNothing); // حسين is still the chosen branch
 
     // Only حسين's sons left: the button names محمد and brings the brothers back.
-    expect(find.text('رجوع إلى محمد'), findsOneWidget);
+    expect(find.text('رجوع إلى حسين'), findsOneWidget);
     await press(find.byKey(const Key('step-back-2')));
     expect(find.text('مسعود'), findsWidgets);
     expect(find.text('طي محمد'), findsOneWidget);

@@ -2553,9 +2553,9 @@ class _BranchPlatesState extends State<_BranchPlates> {
     );
   }
 
-  /// The fold button at the foot: always named after the name that comes
-  /// BEFORE the one you are on, and it goes back to that name only, one step
-  /// at a time (never straight to the father).
+  /// The fold button at the foot: named after the name you land on (the one
+  /// whose sons are showing; he closes), one step at a time, never straight to
+  /// the father.
   Widget _foldBar(Genealogy g, List<Person> sons, Person? chosen) {
     final String label;
     final VoidCallback? action;
@@ -2565,9 +2565,11 @@ class _BranchPlatesState extends State<_BranchPlates> {
       action = widget.onClose;
     } else {
       final v = _validPath(g, chosen, _path);
-      final before = v.length >= 2 ? g.byId(v[v.length - 2]) : chosen;
+      // The name you land on: the one whose sons are showing now (he closes,
+      // and you are back on him).
+      final landing = v.isEmpty ? chosen : (g.byId(v.last) ?? chosen);
+      label = 'رجوع إلى ${landing.firstName}';
       if (v.isEmpty) {
-        label = 'رجوع إلى ${widget.father.firstName}';
         action = () {
           _forgetBelow(g, chosen.id);
           _path = [];
@@ -2576,7 +2578,6 @@ class _BranchPlatesState extends State<_BranchPlates> {
           UiMemory.setSelection('bp:${widget.father.id}', null);
         };
       } else {
-        label = 'رجوع إلى ${before?.firstName ?? chosen.firstName}';
         action = () => _setPath(v.sublist(0, v.length - 1));
       }
     }
@@ -2967,10 +2968,43 @@ class _ArrowTree extends StatelessWidget {
         return null;
       }
 
+      // Sons and daughters are told apart by a small heading at each level.
+      final mixed =
+          shown.any((c) => c.gender == Gender.female) &&
+          shown.any((c) => c.gender != Gender.female);
       for (var i = 0; i < shown.length; i++) {
         final node = shown[i];
         final hasKids = g.kidsOf(node).isNotEmpty;
         final label = labelBefore(node);
+        final prev = i > 0 ? shown[i - 1] : null;
+        if (selected == null &&
+            mixed &&
+            (prev == null ||
+                (prev.gender == Gender.female) !=
+                    (node.gender == Gender.female))) {
+          rows.add(
+            _ArrowBranchRow(
+              trunkInset: inset,
+              arrow: level == 0 ? 30 : 12,
+              showArrow: false,
+              last: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  node.gender == Gender.female ? 'البنات' : 'الأبناء',
+                  style: AppTheme.naskh(
+                    size: 15,
+                    weight: FontWeight.w800,
+                    color: node.gender == Gender.female
+                        ? const Color(0xFFB5405A)
+                        : AppColors.emerald800,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         if (label != null) {
           rows.add(
             _ArrowBranchRow(

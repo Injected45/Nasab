@@ -433,13 +433,28 @@ class BatnBox extends StatelessWidget {
               PillBadge('${group.children.length} أبناء'),
             ],
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final c in group.children)
-                ActionChip(
+          // Sons and daughters are kept apart: two rows, each with its own heading.
+          for (final (title, list) in [
+            ('الأبناء', [for (final c in group.children) if (c.gender != Gender.female) c]),
+            ('البنات', [for (final c in group.children) if (c.gender == Gender.female) c]),
+          ])
+            if (list.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              if (group.children.any((c) => c.gender == Gender.female) &&
+                  group.children.any((c) => c.gender != Gender.female))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                  ),
+                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final c in list)
+                    ActionChip(
                   avatar: PersonAvatar(c, size: 24),
                   backgroundColor: AppColors.emerald100,
                   side: BorderSide.none,
@@ -456,8 +471,9 @@ class BatnBox extends StatelessWidget {
                     openPerson(context, c.id);
                   },
                 ),
+                ],
+              ),
             ],
-          ),
         ],
       ),
     );

@@ -45,7 +45,7 @@ Never run `db:seed` in production.
 
 ### Shared database data (team seed)
 
-Everyone on the team gets the same data from one committed file: `backend/database/data/prophet_family.json`. It holds the real tree: 237 persons, 25 marriages, wife/mother links and `stage`.
+Everyone on the team gets the same data from one committed file: `backend/database/data/prophet_family.json`. It holds the real tree: 250 persons, 25 marriages, wife/mother links and `stage`.
 
 - **Get the shared data:** `php artisan migrate:fresh --seed` (in `backend/`). It wipes your local DB and loads that file plus the 3 dev accounts.
 - **Share your local data changes:**
@@ -156,7 +156,7 @@ Changing a user's role or branch revokes their tokens, so devices reload under t
 - **Wife links:** `marriages.wife_id` links a wife who has her own person record. Imported, exported, returned by the API and re-pointed on merge.
 - **`persons.stage`:** documentation stage 1–5, used by the app's stage views. The source data uses 1 (Prophet's lineage), 2 (Ashraf line to برعاص) and 5 (local families).
 - **Seed data:**
-  - Real data: `backend/database/data/prophet_family.json`, about 237 persons and 80 generations deep. UI that recurses per generation breaks on it; the full-tree view is a flat list for that reason.
+  - Real data: `backend/database/data/prophet_family.json`, about 250 persons and 80 generations deep. UI that recurses per generation breaks on it; the full-tree view is a flat list for that reason.
   - Test fixture: `DevFamilySeeder`, the 10-person demo family from the prototype. Backend tests use it, and so does the app via `test/fixtures/seed_data.dart`. Server and client tests share its ids and expectations.
 
 ## Testing conventions
