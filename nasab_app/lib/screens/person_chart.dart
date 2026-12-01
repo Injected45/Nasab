@@ -2673,16 +2673,19 @@ class _BranchChip extends StatelessWidget {
                   ),
                 ),
               ),
+              // The whole line is always shown: the font shrinks to the plate's width.
               if (subtitle != null)
-                Text(
-                  subtitle!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.naskh(
-                    size: 14,
-                    weight: FontWeight.w400,
-                    color: Colors.white70,
-                    height: 1.2,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    subtitle!,
+                    maxLines: 1,
+                    style: AppTheme.naskh(
+                      size: 14,
+                      weight: FontWeight.w400,
+                      color: Colors.white70,
+                      height: 1.2,
+                    ),
                   ),
                 ),
               if (count > 0)
@@ -2839,6 +2842,15 @@ class _TrunkArrowPainter extends CustomPainter {
       old.rtl != rtl;
 }
 
+/// «مرزوقة بنت عبدالرسول محمود المبروك…» → «مرزوقة عبدالرسول»: the wife's name and
+/// her father's, so a batn heading stays short.
+String shortWife(String w) {
+  final i = w.indexOf(' بنت ');
+  if (i < 0) return w;
+  final father = w.substring(i + 5).trim().split(RegExp(r'\s+')).first;
+  return '${w.substring(0, i)} $father';
+}
+
 /// The family link of a plate: «أمه مريم بنت عبدالجواد» when his mother is herself
 /// in the tree, and «زوجة محمد بن أبوفراج» for a woman whose husband is.
 String? kinLine(Genealogy g, Person node) {
@@ -2847,7 +2859,8 @@ String? kinLine(Genealogy g, Person node) {
   if (mother != null) {
     final grand = g.byId(mother.fatherId);
     final who = node.gender == Gender.female ? 'أمها' : 'أمه';
-    return '$who ${mother.firstName}${grand == null ? '' : ' بنت ${grand.firstName}'}';
+    // Short on purpose: «أمه مرزوقة عبدالرسول» (her name and her father's), never her whole lineage.
+    return '$who ${mother.firstName}${grand == null ? '' : ' ${grand.firstName}'}';
   }
   if (node.gender == Gender.female) {
     final husband = g.byId(g.marriagesOfWife(node.id).firstOrNull?.husbandId);
@@ -2968,7 +2981,7 @@ class _ArrowTree extends StatelessWidget {
         if (!headed) return null;
         for (final b in byMother) {
           if (b.children.isNotEmpty && b.children.first.id == node.id) {
-            return b.marriage == null ? null : 'من ${b.marriage!.wifeName}';
+            return b.marriage == null ? null : 'من ${shortWife(b.marriage!.wifeName)}';
           }
         }
         return null;
@@ -3020,12 +3033,17 @@ class _ArrowTree extends StatelessWidget {
               last: false,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(
-                  label,
-                  style: AppTheme.naskh(
-                    size: 17,
-                    color: AppColors.gold600,
-                    height: 1.3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: AppTheme.naskh(
+                      size: 17,
+                      color: AppColors.gold600,
+                      height: 1.3,
+                    ),
                   ),
                 ),
               ),

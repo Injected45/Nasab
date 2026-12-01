@@ -22,6 +22,10 @@ class _KinshipScreenState extends State<KinshipScreen> {
   int? _a;
   int? _b;
 
+  /// When the two are related both through fathers and through mothers: which
+  /// side the user chose (null = the closest tie, as found).
+  bool? _viaMother;
+
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
@@ -38,6 +42,16 @@ class _KinshipScreenState extends State<KinshipScreen> {
     final a = g.byId(_a)!;
     final b = g.byId(_b)!;
     final report = g.kinshipReport(a.id, b.id);
+    // Related by the father's line AND by the mother's line (both of the family):
+    // the user picks which side to read; by default the closest tie, as found.
+    final both = report.hasBothSides;
+    final closest = report.relations.firstOrNull;
+    final side = both ? (_viaMother ?? (closest?.viaMother ?? false)) : null;
+    final main = report.relations.isEmpty
+        ? null
+        : (side == null
+              ? report.relations.first
+              : (side ? report.byMother : report.byFather).first);
     final locations = g.locations();
     final maxCount = locations.values.fold(1, (m, v) => v > m ? v : m);
 
@@ -64,7 +78,10 @@ class _KinshipScreenState extends State<KinshipScreen> {
                       label: 'الشخص الأول',
                       persons: store.persons,
                       value: _a,
-                      onChanged: (v) => setState(() => _a = v),
+                      onChanged: (v) => setState(() {
+                        _a = v;
+                        _viaMother = null;
+                      }),
                     ),
                     Center(
                       child: IconButton(
@@ -77,6 +94,7 @@ class _KinshipScreenState extends State<KinshipScreen> {
                           final t = _a;
                           _a = _b;
                           _b = t;
+                          _viaMother = null;
                         }),
                       ),
                     ),
@@ -84,7 +102,10 @@ class _KinshipScreenState extends State<KinshipScreen> {
                       label: 'الشخص الثاني',
                       persons: store.persons,
                       value: _b,
-                      onChanged: (v) => setState(() => _b = v),
+                      onChanged: (v) => setState(() {
+                        _b = v;
+                        _viaMother = null;
+                      }),
                     ),
                     const SizedBox(height: 14),
                     if (report.relations.isEmpty)
@@ -92,12 +113,26 @@ class _KinshipScreenState extends State<KinshipScreen> {
                         'لا توجد صلة نسب بينهما في الأسماء المسجَّلة حاليًا.',
                       )
                     else ...[
+                      if (both)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: SegmentedButton<bool>(
+                            key: const Key('kin-side'),
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(value: false, label: Text('من جهة الأب')),
+                              ButtonSegment(value: true, label: Text('من جهة الأم')),
+                            ],
+                            selected: {side!},
+                            onSelectionChanged: (s) => setState(() => _viaMother = s.first),
+                          ),
+                        ),
                       // The closest tie first and in full; any further ties (through
                       // another line of the family) are folded underneath.
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: _KinshipResultView(
-                          result: report.relations.first,
+                          result: main!,
                           a: a,
                           b: b,
                         ),
@@ -119,7 +154,7 @@ class _KinshipScreenState extends State<KinshipScreen> {
                               ),
                             ),
                             children: [
-                              for (final r in report.relations.skip(1))
+                              for (final r in report.relations.where((r) => !identical(r, main)))
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 10),
                                   child: _KinshipResultView(

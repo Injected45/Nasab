@@ -52,6 +52,10 @@ class Relationship {
     spouse: p,
   );
 
+  /// True when a step of either route goes through a mother (a tie «من جهة الأم»);
+  /// false when both routes run through fathers only («من جهة الأب»).
+  bool get viaMother => !marriage && (motherA.any((m) => m) || motherB.any((m) => m));
+
   int get stepsA => motherA.length;
   int get stepsB => motherB.length;
 
@@ -67,6 +71,15 @@ class KinshipReport {
   final List<Relationship> relations;
 
   Relationship? get closest => relations.isEmpty ? null : relations.first;
+
+  /// Blood ties that run through fathers only / through at least one mother.
+  List<Relationship> get byFather =>
+      relations.where((r) => !r.marriage && !r.viaMother).toList();
+  List<Relationship> get byMother =>
+      relations.where((r) => r.viaMother).toList();
+
+  /// True when the two are related both ways, so the user may choose the side.
+  bool get hasBothSides => byFather.isNotEmpty && byMother.isNotEmpty;
 
   /// The closest tie of blood (leaving the marriage tie aside).
   Relationship? get closestByBlood =>

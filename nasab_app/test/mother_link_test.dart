@@ -69,12 +69,12 @@ void main() {
     // pressing her opens her son, who points back to her
     await press(find.text('مريم'));
     expect(find.text('عبدالله'), findsOneWidget);
-    expect(find.text('أمه مريم بنت عبدالجواد'), findsOneWidget);
+    expect(find.text('أمه مريم عبدالجواد'), findsOneWidget);
     // the father's side shows the same son with the same link
     await press(find.text('عبدالجواد')); // close
     await press(find.text('محمد').last);
     expect(find.text('عبدالله'), findsOneWidget);
-    expect(find.text('أمه مريم بنت عبدالجواد'), findsOneWidget);
+    expect(find.text('أمه مريم عبدالجواد'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
