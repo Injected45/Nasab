@@ -4,7 +4,7 @@ import 'helpers.dart';
 import 'package:nasab_app/models/person.dart';
 
 void main() {
-  testWidgets('the name you press rises into view so the new names stay on screen', (
+  testWidgets('the page rises to the end of the branches that open', (
     tester,
   ) async {
     // A short phone screen: the names opened below used to fall off the bottom.
@@ -45,10 +45,13 @@ void main() {
     await press(find.text('أمحمد'));
     await press(find.text('علي'));
     await tester.pumpAndSettle();
-    // علي's eight sons opened under him: he has been brought up near the top.
-    final top = tester.getTopLeft(find.text('علي').last).dy;
-    expect(top, lessThan(900 * 0.45));
-    expect(find.text('ابن0'), findsWidgets);
+    // علي's eight sons opened under him: the page rose to their END, so the last
+    // son and the «رجوع» button are both on screen.
+    final back = tester.getBottomLeft(find.byKey(const Key('step-back-2'))).dy;
+    expect(back, lessThanOrEqualTo(900));
+    expect(back, greaterThan(0));
+    final last = tester.getTopLeft(find.text('ابن7').last).dy;
+    expect(last, inInclusiveRange(0, back));
     expect(tester.takeException(), isNull);
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:provider/provider.dart';
 
 import '../domain/genealogy.dart';
@@ -658,27 +659,30 @@ class _Labeled extends StatelessWidget {
 }
 
 /// After a name opens its branches the new names appear BELOW it, often off the
-/// screen. Brings the pressed name up to the top part of the screen (once the
-/// opening animation has made room: about 14 frames), so the newest name stays
-/// in view and the page rises by itself instead of the reader scrolling after
-/// every press. Counts frames rather than using a timer, so nothing is left
-/// pending when a screen closes.
-void _bringUp(GlobalKey key, [int frames = 0]) {
+/// screen. Scrolls DOWN, once the opening animation has made room (about 14
+/// frames), until the END of what opened (the last branch and the «رجوع» button)
+/// is on screen, so the page rises by itself instead of the reader scrolling
+/// after every press. It never scrolls up. Counts frames rather than using a
+/// timer, so nothing is left pending when a screen closes.
+void _showEndOf(GlobalKey key, [int frames = 0]) {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (frames < 14) {
       WidgetsBinding.instance.scheduleFrame();
-      _bringUp(key, frames + 1);
+      _showEndOf(key, frames + 1);
       return;
     }
     final c = key.currentContext;
     if (c == null || !c.mounted) return;
     final box = c.findRenderObject();
-    if (box is! RenderBox || !box.attached) return;
-    final dy = box.localToGlobal(Offset.zero).dy;
-    if (dy >= 0 && dy <= MediaQuery.sizeOf(c).height * 0.4) return;
-    Scrollable.ensureVisible(
-      c,
-      alignment: 0.15,
+    final scrollable = Scrollable.maybeOf(c);
+    if (box is! RenderBox || !box.attached || scrollable == null) return;
+    final target = RenderAbstractViewport.of(
+      box,
+    ).getOffsetToReveal(box, 1.0).offset;
+    final position = scrollable.position;
+    if (target <= position.pixels + 1) return;
+    position.animateTo(
+      target.clamp(position.minScrollExtent, position.maxScrollExtent),
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeInOut,
     );
@@ -1181,6 +1185,7 @@ class _ChainNode extends StatefulWidget {
 class _ChainNodeState extends State<_ChainNode> {
   late bool _open = UiMemory.isOpen('n:${widget.person.id}') || _seedOpen();
   final _headKey = GlobalKey();
+  final _bodyKey = GlobalKey();
 
   bool _seedOpen() {
     if (!UiMemory.enabled ||
@@ -1239,7 +1244,7 @@ class _ChainNodeState extends State<_ChainNode> {
             final opening = !_open;
             setState(() => _open = !_open);
             UiMemory.setOpen('n:${p.id}', _open);
-            if (opening) _bringUp(_headKey);
+            if (opening) _showEndOf(_bodyKey);
           };
     void closeAndScroll() {
       tap();
@@ -1362,6 +1367,7 @@ class _ChainNodeState extends State<_ChainNode> {
           child: !open
               ? const SizedBox(width: double.infinity)
               : Column(
+                  key: _bodyKey,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (g.isProphet(p))
@@ -2363,7 +2369,11 @@ class _BranchPlatesState extends State<_BranchPlates> {
       if (int.tryParse(s) != null) int.parse(s),
   ];
 
+  /// The foot of the plates (the «رجوع» button): kept in view as names open.
+  final _endKey = GlobalKey();
+
   void _setPath(List<int> p) {
+    if (p.length > _path.length) _showEndOf(_endKey);
     setState(() => _path = p);
     UiMemory.setValue('bx:${widget.father.id}', p.isEmpty ? null : p.join(','));
   }
@@ -2423,7 +2433,6 @@ class _BranchPlatesState extends State<_BranchPlates> {
                         // Once one branch is open the other brothers are hidden.
                         ? const SizedBox.shrink()
                         : _BranchChip(
-                            key: GlobalObjectKey(-sons[i].id),
                             name: sons[i].firstName,
                             fontSize: nameSize,
                             count: g.kidsOf(sons[i]).length,
@@ -2456,9 +2465,7 @@ class _BranchPlatesState extends State<_BranchPlates> {
                                   _selected,
                                 );
                                 if (_selected != null) {
-                                  _bringUp(
-                                    GlobalObjectKey(-sons[i].id),
-                                  );
+                                  _showEndOf(_endKey);
                                 }
                               }
                             },
@@ -2516,6 +2523,7 @@ class _BranchPlatesState extends State<_BranchPlates> {
       }
     }
     return Padding(
+      key: _endKey,
       padding: const EdgeInsetsDirectional.only(start: 4, top: 6, bottom: 4),
       child: Align(
         alignment: AlignmentDirectional.centerStart,
@@ -2990,7 +2998,7 @@ class _ArrowTree extends StatelessWidget {
             arrow: level == 0 ? 30 : 12,
             last: i == shown.length - 1,
             child: _BranchChip(
-              key: GlobalObjectKey(node.id),
+              key: ValueKey(node.id),
               name: node.firstName,
               fontSize: level == 0 ? 32 : 28,
               subtitle: kinLine(g, node),
@@ -3005,7 +3013,6 @@ class _ArrowTree extends StatelessWidget {
                   onPath(ids(j)); // back up: close him and what is under him
                 } else {
                   onPath([...ids(j), node.id]); // down: open him
-                  _bringUp(GlobalObjectKey(node.id));
                 }
               },
               onLongPress: () => openPerson(context, node.id),
