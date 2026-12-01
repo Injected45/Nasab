@@ -657,9 +657,38 @@ class _Labeled extends StatelessWidget {
   );
 }
 
+/// After a name opens its branches the new names appear BELOW it, often off the
+/// screen. Brings the pressed name up to the top part of the screen (once the
+/// opening animation has made room: about 14 frames), so the newest name stays
+/// in view and the page rises by itself instead of the reader scrolling after
+/// every press. Counts frames rather than using a timer, so nothing is left
+/// pending when a screen closes.
+void _bringUp(GlobalKey key, [int frames = 0]) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (frames < 14) {
+      WidgetsBinding.instance.scheduleFrame();
+      _bringUp(key, frames + 1);
+      return;
+    }
+    final c = key.currentContext;
+    if (c == null || !c.mounted) return;
+    final box = c.findRenderObject();
+    if (box is! RenderBox || !box.attached) return;
+    final dy = box.localToGlobal(Offset.zero).dy;
+    if (dy >= 0 && dy <= MediaQuery.sizeOf(c).height * 0.4) return;
+    Scrollable.ensureVisible(
+      c,
+      alignment: 0.15,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  });
+}
+
 /// One link of a long chain: a numbered dot on a gold trunk, with the name box
 /// hung beside it. The trunk runs through every row, so the line reads as one
 /// continuous sequence (child at the top, then each parent below).
+
 class _TrunkRow extends StatelessWidget {
   const _TrunkRow({
     super.key,
@@ -1207,8 +1236,10 @@ class _ChainNodeState extends State<_ChainNode> {
                 p.id,
               ); // closing: everything under it starts fresh
             }
+            final opening = !_open;
             setState(() => _open = !_open);
             UiMemory.setOpen('n:${p.id}', _open);
+            if (opening) _bringUp(_headKey);
           };
     void closeAndScroll() {
       tap();
@@ -2392,6 +2423,7 @@ class _BranchPlatesState extends State<_BranchPlates> {
                         // Once one branch is open the other brothers are hidden.
                         ? const SizedBox.shrink()
                         : _BranchChip(
+                            key: GlobalObjectKey(-sons[i].id),
                             name: sons[i].firstName,
                             fontSize: nameSize,
                             count: g.kidsOf(sons[i]).length,
@@ -2423,6 +2455,11 @@ class _BranchPlatesState extends State<_BranchPlates> {
                                   'bp:${widget.father.id}',
                                   _selected,
                                 );
+                                if (_selected != null) {
+                                  _bringUp(
+                                    GlobalObjectKey(-sons[i].id),
+                                  );
+                                }
                               }
                             },
                             onLongPress: () => openPerson(context, sons[i].id),
@@ -2953,7 +2990,7 @@ class _ArrowTree extends StatelessWidget {
             arrow: level == 0 ? 30 : 12,
             last: i == shown.length - 1,
             child: _BranchChip(
-              key: ValueKey(node.id),
+              key: GlobalObjectKey(node.id),
               name: node.firstName,
               fontSize: level == 0 ? 32 : 28,
               subtitle: kinLine(g, node),
@@ -2968,6 +3005,7 @@ class _ArrowTree extends StatelessWidget {
                   onPath(ids(j)); // back up: close him and what is under him
                 } else {
                   onPath([...ids(j), node.id]); // down: open him
+                  _bringUp(GlobalObjectKey(node.id));
                 }
               },
               onLongPress: () => openPerson(context, node.id),
