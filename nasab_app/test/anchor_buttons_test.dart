@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nasab_app/screens/tree_screen.dart';
 import 'helpers.dart';
 import 'fixtures/real_tree.dart';
 
@@ -19,7 +20,9 @@ void main() {
       events: t.events,
       selectedId: other,
     );
-    await tester.pumpWidget(await testApp(store));
+    final app = await testApp(store);
+    TreeScreen.defaultAnchor = 'adam'; // the real default
+    await tester.pumpWidget(app);
     await tester.pumpAndSettle();
     await tester.tap(find.text('الشجرة'));
     await tester.pumpAndSettle();
@@ -31,8 +34,10 @@ void main() {
     expect(find.byKey(const Key('anchor-baras')), findsOneWidget);
     expect(find.text('آدم عليه السلام'), findsWidgets);
 
-    // Opens at برعاص (default), not at the selected person.
-    expect(find.textContaining('صعود: أجداد برعاص حتى آدم'), findsOneWidget);
+    // Opens at آدم (default), not at the selected person: nothing above him.
+    expect(find.byKey(const Key('chain-above')), findsNothing);
+    expect(find.text('نسخ النسب'), findsNothing);
+    expect(find.text('نسخ مرقّمًا'), findsNothing);
 
     // كعب: the page starts at him, with his ancestors folded and his son under him.
     await tester.tap(find.byKey(const Key('anchor-kaab')));

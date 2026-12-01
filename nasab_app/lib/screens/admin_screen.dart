@@ -10,6 +10,7 @@ import '../models/me.dart';
 import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
+import '../update/build_info.dart';
 import '../widgets/common.dart';
 import '../widgets/logo.dart';
 import '../widgets/page_header.dart';
@@ -201,6 +202,12 @@ class _AdminScreenState extends State<AdminScreen> {
                           'تطبيق مخصص لحفظ النسب الأبوي، وتقسيم الذرية حسب البطون، وحاسبة القرابة، وخريطة المواطن، والمرويات الصوتية، بنظام صلاحيات دقيق وحوكمة واضحة بدون أي سجلات مالية.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: AppColors.ink500, height: 1.7, fontSize: 13),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          kAppVersion.isEmpty ? 'نسخة التطوير' : 'الإصدار $kAppVersion',
+                          key: const Key('app-version'),
+                          style: AppTheme.naskh(size: 14, weight: FontWeight.w800, color: AppColors.emerald800),
                         ),
                       ],
                     ),

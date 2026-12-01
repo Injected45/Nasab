@@ -5,6 +5,7 @@ import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/models/family_event.dart';
 import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
+import 'package:nasab_app/screens/tree_screen.dart';
 import 'package:nasab_app/state/family_store.dart';
 
 import 'fakes/fake_auth_api.dart';
@@ -22,6 +23,7 @@ Future<FamilyStore> pumpApp(
   addTearDown(tester.view.reset);
   final store = FamilyStore(repo: repo ?? FakeFamilyRepository(), cache: MemorySnapshotCache());
   final auth = await signedInAuth(me: {...meFor(role), 'linked_person_id': 7});
+  TreeScreen.defaultAnchor = 'baras';
   await tester.pumpWidget(NasabApp(auth: auth, store: store));
   await tester.pumpAndSettle();
   return store;
@@ -49,6 +51,8 @@ Future<Widget> testApp(FamilyStore store, {String role = 'super_admin'}) async {
   final auth = await signedInAuth(
     me: {...meFor(role), 'linked_person_id': _intendedSelection[store]},
   );
+  // Most tests walk the chain from برعاص; anchor_buttons_test covers the real default.
+  TreeScreen.defaultAnchor = 'baras';
   return NasabApp(auth: auth, store: store);
 }
 

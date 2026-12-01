@@ -3,6 +3,10 @@
 /// distributed build": the updater stays out of the way.
 const int kAppBuild = int.fromEnvironment('APP_BUILD');
 
+/// Version name shown in the admin screen, for example 1.0.19 (set by the release
+/// and web builds with `--dart-define=APP_VERSION=<name>`; empty in `flutter run`).
+const String kAppVersion = String.fromEnvironment('APP_VERSION');
+
 /// Where the published release description lives (branch `updates`, written by
 /// publish_update.bat).
 const String kUpdateManifestUrl = 'https://raw.githubusercontent.com/Injected45/Nasab/updates/version.json';

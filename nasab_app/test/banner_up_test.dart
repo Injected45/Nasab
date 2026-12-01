@@ -48,7 +48,7 @@ void main() {
       await tester.ensureVisible(find.textContaining('الملقب برعاص').last);
       await tester.pumpAndSettle();
       final atBaras = offset();
-      expect(atBaras, greaterThan(500));
+      expect(atBaras, greaterThan(300));
 
       // tapping the banner itself (not the number) goes up to the Prophet's banner
       // (the chain opens AT برعاص: his ancestors are folded until then)

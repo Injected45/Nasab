@@ -29,7 +29,7 @@ void main() {
     await tester.tap(find.text('الشجرة'));
     await tester.pumpAndSettle();
     // The full chain (trunk) is the default tree view.
-    expect(find.text('نسخ النسب'), findsOneWidget);
+    expect(find.textContaining('من آدم'), findsWidgets);
 
     await tester.tap(find.text('المخطط'));
     await tester.pumpAndSettle();
@@ -78,7 +78,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
-      expect(find.text('نسخ النسب'), findsOneWidget);
+      expect(find.textContaining('من آدم'), findsWidgets);
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
       expect(find.text('المناسبات الاجتماعية والإشعارات'), findsOneWidget);
@@ -90,7 +90,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('نسخ النسب'), findsOneWidget);
+      expect(find.textContaining('من آدم'), findsWidgets);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('المناسبات الاجتماعية والإشعارات'), findsOneWidget);
@@ -132,7 +132,7 @@ void main() {
     // the brothers show together; the chain's own link is among them as a plain name
     expect(find.text('سالم'), findsNWidgets(2));
     expect(store.selected!.id, 7); // the chain was not cut
-    expect(find.text('نسخ النسب'), findsOneWidget);
+    expect(find.textContaining('من آدم'), findsWidgets);
     await tester.tap(find.text('برعاص'));
     await tester.pumpAndSettle();
     expect(find.text('مختار'), findsNothing);

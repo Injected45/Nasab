@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../domain/genealogy.dart';
@@ -19,8 +18,12 @@ import 'person_detail_screen.dart';
 /// coloured box. Tap a name to centre the chart on that person; long-press to
 /// open his card.
 class PersonChartView extends StatelessWidget {
-  const PersonChartView({super.key, required this.person});
+  const PersonChartView({super.key, required this.person, this.onCenter});
   final Person person;
+
+  /// Called when a name is tapped to centre the chart on him. Without it the
+  /// tap selects him in the whole app.
+  final void Function(Person)? onCenter;
 
   // Box colours, borrowed from the printed chart.
   static const _sons = _Tone(Color(0xFFFFE28A), Color(0xFFE5B72E));
@@ -98,10 +101,12 @@ class PersonChartView extends StatelessWidget {
               ),
           ];
 
+    void center(Person x) => (onCenter ?? (Person y) => store.select(y.id))(x);
+
     Widget person_(Person x, _Tone tone, {String? text}) => _Box(
       text: text ?? g.nameOf(x),
       tone: tone,
-      onTap: () => store.select(x.id),
+      onTap: () => center(x),
       onLongPress: () => openPerson(context, x.id),
     );
 
@@ -153,7 +158,7 @@ class PersonChartView extends StatelessWidget {
         ),
     ];
 
-    final link = _prophetLink(context, g, p, store);
+    final link = _prophetLink(context, g, p, store, onCenter);
 
     final sections = <Widget>[
       if (ancestorsBoxes.isNotEmpty)
@@ -354,6 +359,7 @@ class PersonChartView extends StatelessWidget {
     Genealogy g,
     Person p,
     FamilyStore store,
+    void Function(Person)? onCenter,
   ) {
     final prophet = g.persons.where(g.isProphet).firstOrNull;
     if (prophet == null || g.isProphet(p)) return null;
@@ -413,7 +419,7 @@ class PersonChartView extends StatelessWidget {
                   : (isProphet
                         ? _prophetTone
                         : (viaMother ? _maternal : _paternal)),
-              onTap: i == 0 ? null : () => store.select(x.id),
+              onTap: i == 0 ? null : () => (onCenter ?? (Person y) => store.select(y.id))(x),
               onLongPress: () => openPerson(context, x.id),
             ),
           ),
@@ -709,13 +715,7 @@ class _TrunkRow extends StatelessWidget {
               color: first ? AppColors.emerald800 : Colors.white,
               border: Border.all(color: gold, width: 2),
             ),
-            child: first
-                ? const Icon(
-                    Icons.person_rounded,
-                    size: 14,
-                    color: Colors.white,
-                  )
-                : number == null
+            child: number == null
                 ? Container(
                     width: 8,
                     height: 8,
@@ -945,54 +945,6 @@ class _FullChainViewState extends State<FullChainView> {
     }
   }
 
-  /// «فلان فلان ...» read from the last link up to the first, following the
-  /// chain as drawn (through the Prophet's daughter where the line goes that way).
-  static String _nasabLine(Genealogy g, List<Person> chain) {
-    if (chain.isEmpty) return '';
-    final last = chain.last;
-    final b = StringBuffer(g.nameOf(last));
-    final nick = last.nickname;
-    if (nick != null && nick.isNotEmpty) b.write(' ($nick)');
-    for (var i = chain.length - 1; i > 0; i--) {
-      b.write(
-        '${chain[i].fatherLink}${g.nameOf(chain[i - 1], asFather: true)}',
-      );
-    }
-    return b.toString();
-  }
-
-  /// One name per line, from the first ancestor down: «1- آدم عليه السلام».
-  static String _nasabList(Genealogy g, List<Person> chain) {
-    final b = StringBuffer();
-    for (var i = 0; i < chain.length; i++) {
-      final p = chain[i];
-      final nick = (p.nickname == null || p.nickname!.isEmpty)
-          ? ''
-          : ' (${p.nickname})';
-      if (i > 0) b.writeln();
-      b.write('${i + 1}- ${g.nameOf(p)}$nick');
-    }
-    return b.toString();
-  }
-
-  Future<void> _copy(BuildContext context, String text, String done) async {
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(done), duration: const Duration(seconds: 2)),
-      );
-  }
-
-  /// The name as written on a jump button: «آدم عليه السلام», «محمد برعاص».
-  static String _chipName(Genealogy g, Person p) {
-    final nick = (p.nickname ?? '')
-        .replaceAll(RegExp(r'\s*رضي الله عنه\S*'), '')
-        .trim();
-    return nick.isEmpty ? g.nameOf(p) : '${g.nameOf(p)} $nick';
-  }
-
   /// Back to the very top of the tree page.
   void _toTop() {
     final scrollable = Scrollable.maybeOf(context);
@@ -1115,64 +1067,9 @@ class _FullChainViewState extends State<FullChainView> {
       title: viaProphet
           ? 'سلسلة النسب من ${g.nameOf(root)} إلى $who'
           : 'نسبه من ${g.nameOf(root)}',
-      icon: Icons.account_tree_rounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.vertical_align_top_rounded, size: 18),
-                label: Text(
-                  _chipName(g, root),
-                  style: AppTheme.naskh(size: 15),
-                ),
-                onPressed: () => _reveal(_startKey),
-              ),
-              if (viaProphet && !g.isProphet(person))
-                ActionChip(
-                  avatar: const Icon(Icons.flag_rounded, size: 18),
-                  label: Text('النبي ﷺ', style: AppTheme.naskh(size: 15)),
-                  onPressed: () => _reveal(_stationKey),
-                ),
-              if (links.length > 1 && !g.isProphet(person))
-                ActionChip(
-                  avatar: const Icon(
-                    Icons.vertical_align_bottom_rounded,
-                    size: 18,
-                  ),
-                  label: Text(
-                    _chipName(g, person),
-                    style: AppTheme.naskh(size: 15),
-                  ),
-                  onPressed: () => _jump(_endKey),
-                ),
-              ActionChip(
-                avatar: const Icon(Icons.copy_rounded, size: 18),
-                label: Text('نسخ النسب', style: AppTheme.naskh(size: 15)),
-                onPressed: () => _copy(
-                  context,
-                  _nasabLine(g, [for (final l in links) l.$1]),
-                  'تم نسخ النسب',
-                ),
-              ),
-              ActionChip(
-                avatar: const Icon(
-                  Icons.format_list_numbered_rounded,
-                  size: 18,
-                ),
-                label: Text('نسخ مرقّمًا', style: AppTheme.naskh(size: 15)),
-                onPressed: () => _copy(
-                  context,
-                  _nasabList(g, [for (final l in links) l.$1]),
-                  'تم نسخ السلسلة مرقّمة',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
           if (widget.foldAbove && anchorAt > 0)
             Align(
               alignment: AlignmentDirectional.centerStart,

@@ -62,7 +62,7 @@ if not defined BUILD goto fail
 echo Build %BUILD%  version %VNAME%  for the server %API_URL%
 
 echo [3/4] Building the release APKs (64-bit and 32-bit), this takes a few minutes...
-call flutter build apk --release --split-per-abi --obfuscate --split-debug-info=buildsymbols --target-platform android-arm,android-arm64 --build-name=%VNAME% --build-number=%BUILD% --dart-define=APP_BUILD=%BUILD% --dart-define=API_BASE_URL=%API_URL%
+call flutter build apk --release --split-per-abi --obfuscate --split-debug-info=buildsymbols --target-platform android-arm,android-arm64 --build-name=%VNAME% --build-number=%BUILD% --dart-define=APP_BUILD=%BUILD% --dart-define=APP_VERSION=%VNAME% --dart-define=API_BASE_URL=%API_URL%
 if errorlevel 1 goto build_failed
 
 echo [4/4] Copying the APKs...

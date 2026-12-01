@@ -22,6 +22,11 @@ class TreeBackController {
 }
 
 class TreeScreen extends StatefulWidget {
+  /// The chain page opens at آدم عليه السلام until the user picks another start.
+  /// (Tests that start from برعاص change this.)
+  @visibleForTesting
+  static String defaultAnchor = 'adam';
+
   const TreeScreen({super.key, this.onBack, this.controller});
   final TreeBackController? controller;
 
@@ -35,9 +40,14 @@ class TreeScreen extends StatefulWidget {
 class _TreeScreenState extends State<TreeScreen> {
   late TreeView _view;
 
-  /// The fixed start buttons of the chain: adam / prophet / baras.
-  late String _anchor = UiMemory.getString('treeAnchor') ?? 'baras';
+  /// The fixed start buttons of the chain: adam / kaab / prophet / baras.
+  late String _anchor =
+      UiMemory.getString('treeAnchor') ?? TreeScreen.defaultAnchor;
   final _scroll = ScrollController();
+
+  /// The person the chart is centred on after a tap on a name inside it. null =
+  /// the chart stands on محمد الملقب برعاص: every time the chart tab is opened.
+  int? _chartCenter;
 
   bool _userScrolled = false;
   bool _restoring = false; // our own jumps must not overwrite the saved spot
@@ -79,7 +89,10 @@ class _TreeScreenState extends State<TreeScreen> {
   }
 
   void _setView(TreeView v) {
-    setState(() => _view = v);
+    setState(() {
+      _view = v;
+      if (v == TreeView.chart) _chartCenter = null;
+    });
     UiMemory.setValue('treeView', v.index);
     UiMemory.setValue('treeScroll', 0.0);
   }
@@ -114,6 +127,33 @@ class _TreeScreenState extends State<TreeScreen> {
     super.dispose();
   }
 
+  /// The chart stands on محمد الملقب برعاص; a tap on a name inside it centres the
+  /// chart on him, and the button brings it back to برعاص.
+  Widget _chartBody(Genealogy g, Person? baras, Person selected) {
+    final centre = g.byId(_chartCenter) ?? baras ?? selected;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (baras != null && centre.id != baras.id)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ActionChip(
+                key: const Key('chart-back-baras'),
+                avatar: const Icon(Icons.undo_rounded, size: 18),
+                label: Text('العودة إلى محمد برعاص', style: AppTheme.naskh(size: 15)),
+                onPressed: () => setState(() => _chartCenter = null),
+              ),
+            ),
+          ),
+        PersonChartView(
+          person: centre,
+          onCenter: (p) => setState(() => _chartCenter = p.id),
+        ),
+      ],
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
@@ -206,7 +246,7 @@ class _TreeScreenState extends State<TreeScreen> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: switch (_view) {
-              TreeView.chart => PersonChartView(person: selected),
+              TreeView.chart => _chartBody(g, baras, selected),
               TreeView.trunk => anchorPerson == null
                   ? FullChainView(person: selected)
                   : FullChainView(
