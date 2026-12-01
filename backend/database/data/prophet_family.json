@@ -3571,7 +3571,7 @@
       "gender": "male",
       "isAlive": false,
       "fatherId": 170,
-      "marriageId": null,
+      "marriageId": 133,
       "birthYear": null,
       "deathYear": null,
       "birthPlace": null,
@@ -3593,7 +3593,7 @@
       "gender": "female",
       "isAlive": false,
       "fatherId": 170,
-      "marriageId": null,
+      "marriageId": 134,
       "birthYear": null,
       "deathYear": null,
       "birthPlace": null,
@@ -3615,7 +3615,7 @@
       "gender": "male",
       "isAlive": false,
       "fatherId": 170,
-      "marriageId": null,
+      "marriageId": 134,
       "birthYear": null,
       "deathYear": null,
       "birthPlace": null,
@@ -3637,7 +3637,7 @@
       "gender": "female",
       "isAlive": false,
       "fatherId": 170,
-      "marriageId": null,
+      "marriageId": 134,
       "birthYear": null,
       "deathYear": null,
       "birthPlace": null,
@@ -6516,6 +6516,22 @@
       "originType": "داخل العائلة/القبيلة",
       "order": 1,
       "wifeId": 294
+    },
+    {
+      "id": 133,
+      "husbandId": 170,
+      "wifeName": "فاطمة علي عبدالحميد علي عبدربة",
+      "originType": "من خارج العائلة/القبيلة",
+      "order": 1,
+      "wifeId": null
+    },
+    {
+      "id": 134,
+      "husbandId": 170,
+      "wifeName": "فاطمة أحمد",
+      "originType": "من خارج العائلة/القبيلة",
+      "order": 2,
+      "wifeId": null
     }
   ],
   "events": [],
