@@ -218,7 +218,7 @@ void main() {
     await tester.tap(find.text('البطاقة'));
     await tester.pumpAndSettle();
     expect(
-      find.text('المهدي بن عبدالله بن سالم بن برعاص بن عدنان بن آدم'),
+      find.text('المهدي عبدالله سالم برعاص عدنان آدم'),
       findsOneWidget,
     );
     expect(find.text('+218-92-0000002'), findsOneWidget);

@@ -65,7 +65,7 @@ void main() {
     await press(find.text('حسين'));
     // her side: مريم, under her father, is shown as the wife of her husband
     await press(find.text('عبدالجواد'));
-    expect(find.text('زوجة محمد بن حسين'), findsOneWidget);
+    expect(find.text('زوجة محمد حسين'), findsOneWidget);
     // pressing her opens her son, who points back to her
     await press(find.text('مريم'));
     expect(find.text('عبدالله'), findsOneWidget);

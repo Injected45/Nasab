@@ -26,12 +26,18 @@ void main() {
 
     // The buttons are always the same three.
     expect(find.byKey(const Key('anchor-adam')), findsOneWidget);
+    expect(find.byKey(const Key('anchor-kaab')), findsOneWidget);
     expect(find.byKey(const Key('anchor-prophet')), findsOneWidget);
     expect(find.byKey(const Key('anchor-baras')), findsOneWidget);
     expect(find.text('آدم عليه السلام'), findsWidgets);
 
     // Opens at برعاص (default), not at the selected person.
     expect(find.textContaining('صعود: أجداد برعاص حتى آدم'), findsOneWidget);
+
+    // كعب: the page starts at him, with his ancestors folded and his son under him.
+    await tester.tap(find.byKey(const Key('anchor-kaab')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('صعود: أجداد كعب'), findsOneWidget);
 
     // النبي ﷺ: the page starts at him.
     await tester.tap(find.byKey(const Key('anchor-prophet')));

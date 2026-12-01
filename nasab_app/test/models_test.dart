@@ -20,11 +20,11 @@ void main() {
       Person(id: 9, firstName: 'محمد', fatherId: 5), // another Muhammad
       Person(id: 10, firstName: 'محمد', fatherId: 4), // another Muhammad
     ], const []);
-    expect(g.nasabOf(3), 'صفية بنت عبدالمطلب بن هاشم');
-    expect(g.nasabOf(5), 'علي بن أبي طالب بن عبدالمطلب بن هاشم');
-    expect(g.nasabOf(4), 'أبو طالب بن عبدالمطلب بن هاشم');
-    expect(g.nasabOf(7), 'محمد ﷺ بن عبدالله بن عبدالمطلب بن هاشم');
-    expect(g.nasabOf(8), 'فاطمة بنت محمد ﷺ بن عبدالله بن عبدالمطلب بن هاشم');
+    expect(g.nasabOf(3), 'صفية بنت عبدالمطلب هاشم');
+    expect(g.nasabOf(5), 'علي أبي طالب عبدالمطلب هاشم');
+    expect(g.nasabOf(4), 'أبو طالب عبدالمطلب هاشم');
+    expect(g.nasabOf(7), 'محمد ﷺ عبدالله عبدالمطلب هاشم');
+    expect(g.nasabOf(8), 'فاطمة بنت محمد ﷺ عبدالله عبدالمطلب هاشم');
     // the Prophet is recognised even when the line is cut short
     expect(g.nasabOf(8, limit: 2), 'فاطمة بنت محمد ﷺ');
     expect(g.isProphet(g.byId(7)!), isTrue);

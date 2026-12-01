@@ -203,7 +203,7 @@ class PersonChartView extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.end,
                     children: [
                       _Labeled(
-                        '${d.sonOrDaughter} ${g.nameOf(p, asFather: true)}',
+                        '${d.fatherLink.trimLeft()}${g.nameOf(p, asFather: true)}',
                         person_(d, _daughters),
                       ),
                       for (final m in asWife(d))
@@ -945,7 +945,7 @@ class _FullChainViewState extends State<FullChainView> {
     }
   }
 
-  /// «فلان بن فلان بن ...» read from the last link up to the first, following the
+  /// «فلان فلان ...» read from the last link up to the first, following the
   /// chain as drawn (through the Prophet's daughter where the line goes that way).
   static String _nasabLine(Genealogy g, List<Person> chain) {
     if (chain.isEmpty) return '';
@@ -955,7 +955,7 @@ class _FullChainViewState extends State<FullChainView> {
     if (nick != null && nick.isNotEmpty) b.write(' ($nick)');
     for (var i = chain.length - 1; i > 0; i--) {
       b.write(
-        ' ${chain[i].sonOrDaughter} ${g.nameOf(chain[i - 1], asFather: true)}',
+        '${chain[i].fatherLink}${g.nameOf(chain[i - 1], asFather: true)}',
       );
     }
     return b.toString();
@@ -2866,7 +2866,7 @@ String? kinLine(Genealogy g, Person node) {
     final husband = g.byId(g.marriagesOfWife(node.id).firstOrNull?.husbandId);
     if (husband != null) {
       final hf = g.byId(husband.fatherId);
-      return 'زوجة ${husband.firstName}${hf == null ? '' : ' بن ${hf.firstName}'}';
+      return 'زوجة ${husband.firstName}${hf == null ? '' : ' ${hf.firstName}'}';
     }
   }
   return null;

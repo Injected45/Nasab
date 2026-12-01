@@ -123,13 +123,14 @@ class Person {
       ? firstName
       : '$firstName — $nickname';
 
-  /// Name as it reads after «بن»: «أبو بكر» becomes «أبي بكر» (genitive).
+  /// Name as it reads after the father link: «أبو بكر» becomes «أبي بكر» (genitive).
   String get asFather => firstName.startsWith('أبو ')
       ? 'أبي ${firstName.substring(4)}'
       : firstName;
 
-  /// «بن» for a male, «بنت» for a female.
-  String get sonOrDaughter => gender == Gender.female ? 'بنت' : 'بن';
+  /// What joins this person to his father's name in a chain: a plain space for a
+  /// male (the word «بن» is not written), « بنت » for a female.
+  String get fatherLink => gender == Gender.female ? ' بنت ' : ' ';
 
   /// Human-friendly year, handling BCE values used for historical ancestors.
   static String formatYear(int? y) {

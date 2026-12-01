@@ -9,7 +9,7 @@ void main() {
   test('on the real tree عبدالونيس and يعقوب are related by the father and by the mother', () {
     final t = RealTree.load();
     final g = Genealogy(t.persons, t.marriages);
-    final ya = t.persons.firstWhere((p) => p.firstName == 'يعقوب' && g.nasabOf(p.id, limit: 6).contains('أبوفراج بن محمود بن الشوبكي'));
+    final ya = t.persons.firstWhere((p) => p.firstName == 'يعقوب' && g.nasabOf(p.id, limit: 6).contains('أبوفراج محمود الشوبكي'));
     final r = g.kinshipReport(282, ya.id);
     expect(r.hasBothSides, isTrue);
     // the father's line meets at عبدالمولى, through fathers only

@@ -121,10 +121,15 @@ class _TreeScreenState extends State<TreeScreen> {
     final selected = store.selected!;
     final prophet = g.persons.where(g.isProphet).firstOrNull;
     final baras = g.persons.where((p) => p.nickname == 'برعاص').firstOrNull;
+    // كعب بن لؤي: the ancestor between آدم and the Prophet ﷺ, a fixed start of his own.
+    final kaab = g.persons
+        .where((p) => p.firstName == 'كعب' && g.byId(p.fatherId)?.firstName == 'لؤي')
+        .firstOrNull;
     final rootOf = baras ?? prophet;
     final adam = rootOf == null ? null : g.ancestorsOf(rootOf.id).lastOrNull;
     final anchors = <(String, String, Person)>[
       if (adam != null) ('adam', 'آدم عليه السلام', adam),
+      if (kaab != null) ('kaab', 'كعب', kaab),
       if (prophet != null) ('prophet', 'محمد ﷺ', prophet),
       if (baras != null) ('baras', 'محمد الملقب برعاص', baras),
     ];

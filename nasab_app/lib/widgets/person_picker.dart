@@ -132,7 +132,7 @@ class _PickerSheetState extends State<_PickerSheet> {
   }
 }
 
-/// «بن فلان بن فلان بن فلان» (and the nickname): what tells two people of the
+/// «فلان فلان فلان» (the fathers, and the nickname): what tells two people of the
 /// same first name apart.
 String personLineage(Genealogy g, Person p) {
   final full = g.nasabOf(p.id, limit: 5);

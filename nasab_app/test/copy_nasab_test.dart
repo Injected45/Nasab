@@ -44,7 +44,7 @@ void main() {
       await tester.tap(find.text('نسخ النسب'));
       await tester.pumpAndSettle();
       expect(clip, startsWith('المهدي'));
-      expect(clip, contains(' بن عبدالله بن سالم بن برعاص '));
+      expect(clip, contains(' عبدالله سالم برعاص '));
       expect(clip, endsWith('آدم'));
       expect(find.text('تم نسخ النسب'), findsOneWidget);
 

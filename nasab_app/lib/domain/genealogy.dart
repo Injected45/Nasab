@@ -220,7 +220,7 @@ class Genealogy {
     return isProphet(p) ? '$base $kSalla' : base;
   }
 
-  /// «فلان بن فلان بن فلان» (or «بنت» after a woman), optionally cut to the
+  /// «فلان فلان فلان» (or «بنت» after a woman), optionally cut to the
   /// first [limit] links. The Prophet is recognised from the full chain.
   String nasabOf(int id, {int? limit}) {
     var chain = ancestorsOf(id);
@@ -231,7 +231,7 @@ class Genealogy {
         b.write(nameOf(chain[0]));
       } else {
         b.write(
-          ' ${chain[i - 1].sonOrDaughter} ${nameOf(chain[i], asFather: true)}',
+          '${chain[i - 1].fatherLink}${nameOf(chain[i], asFather: true)}',
         );
       }
     }

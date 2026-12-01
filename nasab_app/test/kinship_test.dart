@@ -198,7 +198,7 @@ void main() {
     });
 
     test('his nasab continues through her', () {
-      expect(g.nasabOf(50, limit: 4), 'ولد أمه بن البنت بنت الأب بن الجد');
+      expect(g.nasabOf(50, limit: 4), 'ولد أمه البنت بنت الأب الجد');
       expect(g.kidsOf(g.byId(7)!).map((p) => p.id), containsAll([16, 50]));
     });
   });

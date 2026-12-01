@@ -37,7 +37,7 @@ void main() {
     expect(find.text('الأصل'), findsOneWidget);
     expect(find.textContaining('تمرّ هذه الصلة عبر: فاطمة'), findsOneWidget);
     // each field names the fathers, so two people of one name are never confused
-    expect(find.textContaining('بن فخر الدين بن يحيى'), findsWidgets);
+    expect(find.textContaining('فخر الدين يحيى'), findsWidgets);
 
     // the second tie (through Abu Talib, the Prophet's uncle) is folded underneath
     await tester.ensureVisible(find.textContaining('صلات أخرى بينهما'));
