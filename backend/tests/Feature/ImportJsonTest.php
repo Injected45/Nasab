@@ -99,7 +99,8 @@ it('keeps wife and mother links from the family file', function () use ($real) {
         ->and(Marriage::find(120)->wife_id)->toBeNull()
         ->and(Person::find(238)->mother_id)->toBe(133)
         ->and(Person::whereNotNull('mother_id')->count())->toBe(4)
-        ->and(Marriage::whereNotNull('wife_id')->count())->toBe(7);
+        ->and(Marriage::find(132)->wife_id)->toBe(294)   // مرزوقة, wife of صالح بن أدم, linked to her own record
+        ->and(Marriage::whereNotNull('wife_id')->count())->toBe(8);
 });
 
 it('remaps wife and mother links when ids are remapped', function () use ($real) {
