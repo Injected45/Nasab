@@ -1,0 +1,19 @@
+{
+    "build":  21,
+    "versionName":  "1.0.21",
+    "notes":  "عند الضغط على مربع له فروع تصعد الشاشة حتى يظهر آخر فرع وزر «رجوع» في أسفلها، ويصعد الباقي للأعلى.",
+    "mandatory":  true,
+    "publishedAt":  "2026-12-01T06:02:25.8022055+02:00",
+    "assets":  {
+                   "arm64-v8a":  {
+                                     "url":  "https://raw.githubusercontent.com/Injected45/Nasab/36d06ab9cf8848d322d3c24e3d1acb1051f3eee3/Nasab-64-1.0.21.apk",
+                                     "sha256":  "83f879d454474516a6363c42e2a00f93dbf8096ab51cbff231460d4adf3b920e",
+                                     "size":  10448146
+                                 },
+                   "armeabi-v7a":  {
+                                       "url":  "https://raw.githubusercontent.com/Injected45/Nasab/36d06ab9cf8848d322d3c24e3d1acb1051f3eee3/Nasab-32-1.0.21.apk",
+                                       "sha256":  "aba0fcd97c1667f890476dd40dc776db2763b47129a8e3492cbca6f1946445b6",
+                                       "size":  10000030
+                                   }
+               }
+}
