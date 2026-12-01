@@ -142,6 +142,15 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       showToast(context, 'يرجى اختيار الأب في السلسلة.');
       return;
     }
+    // A wife linked to her husband's batn already shows his children: a child is
+    // never recorded again under her alone.
+    final parent = store.genealogy.byId(_fatherId);
+    if (!_isEdit &&
+        parent?.gender == Gender.female &&
+        store.genealogy.marriagesOfWife(parent!.id).isNotEmpty) {
+      showToast(context, 'هذه الزوجة مرتبطة ببطن زوجها: أضف الابن تحت أبيه في بطنها، فيظهر عندها تلقائيًا بلا تكرار.');
+      return;
+    }
     final birth = int.tryParse(_birth.text.trim());
     final death = _alive ? null : int.tryParse(_death.text.trim());
     if (birth != null && death != null && death < birth) {
@@ -286,7 +295,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   }
 
   Future<void> _newBatn(FamilyStore store) async {
-    final batn = await showDialog<({String name, bool inside})>(
+    final batn = await showDialog<({String name, bool inside, int? wifeId})>(
       context: context,
       builder: (_) => const _BatnDialog(),
     );
@@ -296,6 +305,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         husbandId: _fatherId!,
         wifeName: batn.name,
         originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
+        wifeId: batn.wifeId,
       );
       if (mounted) setState(() => _marriageId = m.id);
     } on ApiException catch (e) {
@@ -634,11 +644,32 @@ class _BatnDialog extends StatefulWidget {
 class _BatnDialogState extends State<_BatnDialog> {
   final _wife = TextEditingController();
   bool _inside = true;
+  int? _wifeId;
 
   @override
   void dispose() {
     _wife.dispose();
     super.dispose();
+  }
+
+  /// Picks the wife among the women of the tree: her own record is linked, and
+  /// the name is filled in with her lineage (still editable).
+  Future<void> _pickWife() async {
+    final store = context.read<FamilyStore>();
+    final g = store.genealogy;
+    final id = await pickPerson(
+      context,
+      persons: [for (final p in store.persons) if (p.gender == Gender.female) p],
+      title: 'اختر الزوجة من الشجرة',
+    );
+    if (id == null || !mounted) return;
+    final w = g.byId(id);
+    if (w == null) return;
+    final father = w.fatherId == null ? '' : g.nasabOf(w.fatherId!, limit: 6).replaceAll(' بن ', ' ');
+    setState(() {
+      _wifeId = id;
+      _wife.text = father.isEmpty ? w.firstName : '${w.firstName} بنت $father';
+    });
   }
 
   @override
@@ -661,14 +692,26 @@ class _BatnDialogState extends State<_BatnDialog> {
               ButtonSegment(value: false, label: Text('من خارجها')),
             ],
             selected: {_inside},
-            onSelectionChanged: (s) => setState(() => _inside = s.first),
+            onSelectionChanged: (s) => setState(() {
+              _inside = s.first;
+              if (!_inside) _wifeId = null;
+            }),
           ),
+          if (_inside) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const Key('pick-wife'),
+              icon: const Icon(Icons.link_rounded),
+              label: Text(_wifeId == null ? 'اختيار الزوجة من الشجرة (يمنع التكرار)' : 'تم ربطها بسجلها: غيّر الاختيار'),
+              onPressed: _pickWife,
+            ),
+          ],
         ],
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
         FilledButton(
-          onPressed: () => Navigator.pop(context, (name: _wife.text.trim(), inside: _inside)),
+          onPressed: () => Navigator.pop(context, (name: _wife.text.trim(), inside: _inside, wifeId: _inside ? _wifeId : null)),
           child: const Text('إضافة'),
         ),
       ],

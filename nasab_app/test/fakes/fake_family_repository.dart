@@ -139,13 +139,14 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside}) async {
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId}) async {
     _check();
     final id = marriages.keys.fold(100, (m, k) => k > m ? k : m) + 1;
     final m = Marriage(
       id: id,
       husbandId: fatherId,
       wifeName: wifeName,
+      wifeId: wifeId,
       originType: inside ? Marriage.insideLabel : Marriage.outsideLabel,
       order: marriages.values.where((e) => e.husbandId == fatherId).length + 1,
     );

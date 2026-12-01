@@ -2891,6 +2891,12 @@ List<Color> _levelColors(int level) {
   return palette[level % palette.length];
 }
 
+/// A daughter's plate keeps her level's colour in a softer, lighter shade, so
+/// she is told apart from the sons without looking like another colour.
+List<Color> _shaded(List<Color> c, bool female) => female
+    ? [for (final x in c) Color.lerp(x, Colors.white, 0.3)!]
+    : c;
+
 /// The line of descent under one of Bar'as's sons, hung on an arrow trunk.
 ///
 /// [path] is the chain of names opened so far (each the son of the one before,
@@ -3039,7 +3045,7 @@ class _ArrowTree extends StatelessWidget {
               count: g.kidsOf(node).length,
               selected: selected != null,
               wide: true,
-              colors: _levelColors(j),
+              colors: _shaded(_levelColors(j), node.gender == Gender.female),
               onTap: () {
                 if (!hasKids) {
                   openPerson(context, node.id);

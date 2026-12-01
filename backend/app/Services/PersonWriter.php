@@ -93,6 +93,7 @@ class PersonWriter
     public function applyCreate(User $user, array $data): Person
     {
         $this->assertMarriageBelongsToFather($data['marriage_id'] ?? null, $data['father_id'] ?? null);
+        $this->assertNotLinkedWifeAlone($data['father_id'] ?? null, $data['mother_id'] ?? null);
 
         return DB::transaction(function () use ($user, $data) {
             $person = new Person(self::normalizeLife($data));
@@ -143,9 +144,26 @@ class PersonWriter
                 throw ValidationException::withMessages(['mother_id' => self::CYCLE]);
             }
         }
+        if (array_key_exists('mother_id', $data) && ($data['father_id'] ?? $person->father_id) === null) {
+            $this->assertNotLinkedWifeAlone(null, $data['mother_id']);
+        }
         if (array_key_exists('marriage_id', $data) || array_key_exists('father_id', $data)) {
             $marriageId = array_key_exists('marriage_id', $data) ? $data['marriage_id'] : $person->marriage_id;
             $this->assertMarriageBelongsToFather($marriageId, $fatherId);
+        }
+    }
+
+    /**
+     * A wife whose record is linked to her husband's batn already shows his children
+     * on her page, so a child is never recorded again under her alone.
+     */
+    private function assertNotLinkedWifeAlone(?int $fatherId, ?int $motherId): void
+    {
+        if ($fatherId !== null || $motherId === null) {
+            return;
+        }
+        if (Marriage::query()->where('wife_id', $motherId)->exists()) {
+            throw ValidationException::withMessages(['mother_id' => 'هذه الزوجة مرتبطة ببطن زوجها: أضف الابن تحت أبيه في بطنها، فيظهر عندها تلقائيًا بلا تكرار.']);
         }
     }
 

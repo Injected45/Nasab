@@ -359,11 +359,13 @@ class FamilyStore extends ChangeNotifier {
     required int husbandId,
     required String wifeName,
     required String originType,
+    int? wifeId,
   }) async {
     final m = await repo.addMarriage(
       husbandId,
       wifeName,
       inside: originType == Marriage.insideLabel,
+      wifeId: wifeId,
     );
     _marriages[m.id] = m;
     _genealogy = null;
