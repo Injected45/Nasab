@@ -93,7 +93,14 @@ class MarriageController extends Controller
         if ($wifeId === null) {
             return;
         }
-        if ($origin !== OriginType::Inside->value) {
+        // A wife from outside the family may be linked only to a record of her own
+        // that stands outside every line (no father, no mother in the tree), made so
+        // she can carry her own status — like the outside husbands الربيع (68) and
+        // أبو العاص (70). A woman of the family stays refused for an outside marriage.
+        // Owner, 2026-12-07: رابحة عيسى معيوف, first wife of عبدالله (205).
+        $wife = Person::query()->find($wifeId);
+        $standalone = $wife !== null && $wife->father_id === null && $wife->mother_id === null;
+        if ($origin !== OriginType::Inside->value && ! $standalone) {
             throw ValidationException::withMessages(['wife_id' => 'الربط بسجل الزوجة خاص بالزوجات من داخل العائلة.']);
         }
         $why = $guard->refusal($husband, $wifeId, $exceptMarriageId);

@@ -41,6 +41,22 @@ it('refuses a wife that is not a woman, an outside origin, or a second link to t
         ->assertStatus(422)->assertJsonValidationErrors('wife_id');
 });
 
+it('links a wife from outside the family only to a standalone record of her own', function () {
+    // her own record outside every line: allowed (she can then carry her own status)
+    $outsider = Person::create(['first_name' => 'رابحة عيسى معيوف', 'gender' => 'female']);
+    $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/persons/7/marriages', [
+        'wife_name' => 'رابحة عيسى معيوف', 'origin_type' => 'outside', 'wife_id' => $outsider->id,
+    ])->assertCreated()->assertJsonPath('wife_id', $outsider->id);
+
+    // a woman of the family (she has a father, or a mother, in the tree): still refused
+    $daughter = Person::create(['first_name' => 'بنت', 'gender' => 'female', 'mother_id' => $outsider->id]);
+    foreach ([$this->wife->id, $daughter->id] as $id) {
+        $m = Marriage::create(['husband_id' => 8, 'wife_name' => 'خارجية', 'origin_type' => 'outside', 'order' => 9]);
+        $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/marriages/{$m->id}", ['version' => 1, 'wife_id' => $id])
+            ->assertStatus(422)->assertJsonValidationErrors('wife_id');
+    }
+});
+
 it('links an existing batn to the wife and bumps its version', function () {
     $m = Marriage::create(['husband_id' => 7, 'wife_name' => 'مريم بنت مختار', 'origin_type' => 'inside', 'order' => 1]);
     $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/marriages/{$m->id}", ['version' => 1, 'wife_id' => $this->wife->id])
