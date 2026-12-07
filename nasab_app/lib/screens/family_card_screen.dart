@@ -221,7 +221,7 @@ class _AliveSheetState extends State<AliveSheet> {
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
-                'الشريط الأسود على البطاقة يتبع هذا الاختيار. مَن قبل محمود الشوبكي وعبدالمولى متوفون ثابتاً.',
+                'الشريط الأسود على البطاقة يتبع هذا الاختيار. مَن قبل الشوبكي وعبدالمولى عبدالمولى متوفون ثابتاً.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: Colors.black54),
               ),

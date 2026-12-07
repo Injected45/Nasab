@@ -132,17 +132,32 @@ void main() {
   });
 
   group('who may be marked alive (owner, 2026-12-07)', () {
-    test('the two roots are محمود بن الشوبكي and عبدالمولى بن عبدالمولى بن عبدالمولى', () {
-      expect(LivingBranches.roots, {129, 132});
-      expect(g.ancestorsOf(132).take(2).map((p) => p.firstName).toList(), ['محمود', 'الشوبكي']);
+    test('the two roots are الشوبكي and عبدالمولى بن عبدالمولى, both sons of عبدالمولى (128)', () {
+      expect(LivingBranches.roots, {129, 130});
+      expect(g.ancestorsOf(130).take(2).map((p) => p.firstName).toList(), ['الشوبكي', 'عبدالمولى']);
       expect(g.ancestorsOf(129).take(3).map((p) => p.firstName).toList(), ['عبدالمولى', 'عبدالمولى', 'عبدالمولى']);
+      expect(g.byId(130)!.fatherId, 128);
+      expect(g.byId(129)!.fatherId, 128);
+    });
+
+    test('everyone under the two, at every level, is choosable (owner: «جميع من تحت هذه الأسماء»)', () {
+      final under = g.persons.where((p) => g.ancestorsOf(p.id).any((a) => a.id == 129 || a.id == 130)).toList();
+      expect(under.length, greaterThan(100));
+      for (final p in under) {
+        expect(LivingBranches.canChoose(g, p.id), isTrue, reason: '${p.id} ${p.firstName}');
+      }
+      // الشوبكي's other children, not only محمود (132)
+      for (final id in [131, 132, 133, 134, 135]) {
+        expect(LivingBranches.canChoose(g, id), isTrue, reason: '$id');
+      }
+      expect(LivingBranches.canChoose(g, 128), isFalse, reason: 'their father is above them');
     });
 
     test('the whole line above them is fixed and deceased; everyone alive is choosable', () {
       final above = {
         for (final r in LivingBranches.roots) ...g.ancestorsOf(r).skip(1).map((p) => p.id),
       };
-      expect(above, containsAll([130, 128, 127, 126, 66, 33, 118]));
+      expect(above, containsAll([128, 127, 126, 66, 33, 118]));
       for (final id in above) {
         expect(LivingBranches.canChoose(g, id), isFalse, reason: '$id is above the two roots');
         expect(g.byId(id)!.isAlive, isFalse, reason: '$id is above the two roots and must be deceased');
@@ -152,6 +167,7 @@ void main() {
       }
       expect(LivingBranches.canChoose(g, 4), isFalse); // the Prophet ﷺ
       expect(LivingBranches.canChoose(g, 129), isTrue);
+      expect(LivingBranches.canChoose(g, 130), isTrue);
       expect(LivingBranches.canChoose(g, 132), isTrue);
       expect(LivingBranches.canChoose(g, 174), isTrue); // كاملة, wife of عبدالله (205)
       for (final k in g.kidsOf(g.byId(205)!)) {
@@ -205,6 +221,14 @@ void main() {
       final after = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_MourningRibbon').evaluate().length;
       expect(after, before - 1, reason: 'يونس is alive now: his ribbon is gone');
     });
+
+    // 133 عائشة بنت الشوبكي (no children recorded), 268 صالح (of عبدالمولى's line), 130 الشوبكي himself
+    for (final id in [133, 268, 130]) {
+      testWidgets('the option on the card of $id (under الشوبكي and عبدالمولى, even with no children)', (tester) async {
+        await open(tester, id);
+        expect(find.text('تعيين الأحياء والمتوفين'), findsOneWidget);
+      });
+    }
 
     testWidgets('no option on a card of the line above the two roots', (tester) async {
       await open(tester, 2); // عبدالمطلب

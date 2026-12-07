@@ -101,15 +101,16 @@ extension FamilyCardPeople on FamilyCard {
   }
 }
 
-/// Who may be marked alive or deceased (owner's order, 2026-12-07): the whole
-/// line above محمود بن الشوبكي (132) and عبدالمولى بن عبدالمولى بن عبدالمولى
-/// (129) is deceased, fixed; the choice is offered for those two, their
-/// descendants, and a wife married into them. Everyone else in the tree is
-/// historical and stays deceased.
+/// Who may be marked alive or deceased (owner's orders, 2026-12-07): the whole
+/// line above الشوبكي (130) and عبدالمولى بن عبدالمولى (129) is deceased,
+/// fixed; the choice is offered for those two, everyone under them at every
+/// level, and a wife married into them. Everyone else in the tree is
+/// historical and stays deceased. (The first order named محمود بن الشوبكي, 132;
+/// the second widened it to all of الشوبكي's line: «جميع من تحت هذه الأسماء».)
 abstract final class LivingBranches {
-  /// محمود بن الشوبكي and عبدالمولى بن عبدالمولى بن عبدالمولى; a test pins
+  /// الشوبكي and عبدالمولى بن عبدالمولى (sons of عبدالمولى, 128); a test pins
   /// these ids to those names, so a renumbered tree fails loudly.
-  static const roots = {129, 132};
+  static const roots = {129, 130};
 
   static bool canChoose(Genealogy g, int id) {
     bool under(int x) => g.ancestorsOf(x).any((a) => roots.contains(a.id));
