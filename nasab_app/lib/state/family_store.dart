@@ -287,8 +287,10 @@ class FamilyStore extends ChangeNotifier {
     }
   }
 
-  /// Adds [draft] (its id is ignored), directly or as a proposal.
-  Future<StoreResult> addPerson(Person draft) {
+  /// Adds [draft] (its id is ignored), directly or as a proposal. The new
+  /// person becomes the selected one unless [selectNew] is false (the family
+  /// editor adds several children in a row and must not move the selection).
+  Future<StoreResult> addPerson(Person draft, {bool selectNew = true}) {
     draft = _parentFix(draft);
     if (draft.firstName.trim().isEmpty) {
       return Future.value(const StoreResult(false, 'يرجى إدخال الاسم الأول.'));
@@ -297,7 +299,7 @@ class FamilyStore extends ChangeNotifier {
       for (final e in draft.copyWith(firstName: draft.firstName.trim()).toApiFields().entries)
         if (e.value != null) e.key: e.value,
     };
-    return _write(() => repo.createPerson(fields), selectNew: true);
+    return _write(() => repo.createPerson(fields), selectNew: selectNew);
   }
 
   /// Saves the fields of [edited] that differ from [original] (a record

@@ -297,7 +297,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   Future<void> _newBatn(FamilyStore store) async {
     final batn = await showDialog<({String name, bool inside, int? wifeId})>(
       context: context,
-      builder: (_) => const _BatnDialog(),
+      builder: (_) => const BatnDialog(),
     );
     if (batn == null || batn.name.isEmpty || _fatherId == null) return;
     try {
@@ -633,15 +633,18 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   }
 }
 
-/// Owns its controller so it outlives the dialog's closing animation.
-class _BatnDialog extends StatefulWidget {
-  const _BatnDialog();
+/// Adds a batn (a wife): her name, inside or outside the family, and for an
+/// inside wife her own record picked from the tree. Shared by the person form
+/// and the family editor. Owns its controller so it outlives the dialog's
+/// closing animation.
+class BatnDialog extends StatefulWidget {
+  const BatnDialog({super.key});
 
   @override
-  State<_BatnDialog> createState() => _BatnDialogState();
+  State<BatnDialog> createState() => _BatnDialogState();
 }
 
-class _BatnDialogState extends State<_BatnDialog> {
+class _BatnDialogState extends State<BatnDialog> {
   final _wife = TextEditingController();
   bool _inside = true;
   int? _wifeId;

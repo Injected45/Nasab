@@ -14,6 +14,12 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/family_card_view.dart';
 import '../widgets/logo.dart';
+import 'family_edit_screen.dart';
+
+final _goldOutline = OutlinedButton.styleFrom(
+  foregroundColor: AppColors.gold500,
+  side: const BorderSide(color: AppColors.gold500),
+);
 
 void openFamilyCard(BuildContext context, int personId) {
   Navigator.push(
@@ -100,7 +106,8 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
       );
     }
     final card = FamilyCard.of(g, p);
-    final choosable = store.role.canDirectEdit && card.people.any((x) => LivingBranches.canChoose(g, x.id));
+    final editor = store.role.canDirectEdit;
+    final choosable = editor && card.people.any((x) => LivingBranches.canChoose(g, x.id));
     return Scaffold(
       backgroundColor: AppColors.emerald950,
       appBar: AppBar(
@@ -146,20 +153,33 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                 ),
               ),
             ),
-            if (choosable)
+            if (choosable || editor)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.gold500,
-                      side: const BorderSide(color: AppColors.gold500),
-                    ),
-                    onPressed: _busy ? null : () => _chooseAlive(card, g),
-                    icon: const Icon(Icons.how_to_reg_rounded),
-                    label: const Text('تعيين الأحياء والمتوفين'),
-                  ),
+                child: Row(
+                  children: [
+                    if (choosable)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: _goldOutline,
+                          onPressed: _busy ? null : () => _chooseAlive(card, g),
+                          icon: const Icon(Icons.how_to_reg_rounded),
+                          label: const FittedBox(child: Text('تعيين الأحياء والمتوفين')),
+                        ),
+                      ),
+                    if (choosable && editor) const SizedBox(width: 10),
+                    // Add or delete a son or daughter, or add a wife, anywhere in
+                    // the tree (owner, 2026-12-07).
+                    if (editor)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: _goldOutline,
+                          onPressed: _busy ? null : () => openFamilyEdit(context, p.id),
+                          icon: const Icon(Icons.edit_rounded),
+                          label: const FittedBox(child: Text('تعديل الأسرة')),
+                        ),
+                      ),
+                  ],
                 ),
               ),
           ],

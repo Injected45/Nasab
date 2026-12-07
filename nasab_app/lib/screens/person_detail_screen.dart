@@ -13,6 +13,7 @@ import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/delete_person_dialog.dart';
 import 'family_card_screen.dart';
 import 'person_form_screen.dart';
 import 'tree_screen.dart';
@@ -443,30 +444,8 @@ Future<void> _confirmDelete(
   FamilyStore store,
   Person p,
 ) async {
-  final descendants = store.branchIds(p.id).length - 1;
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('حذف «${store.genealogy.nameOf(p)}»؟'),
-      content: Text(
-        descendants == 0
-            ? 'سيتم حذف هذا الاسم وكل بياناته نهائياً. لا يمكن التراجع.'
-            : 'سيتم حذف هذا الاسم وكل بياناته، وكذلك ذريته ($descendants) وبياناتهم نهائياً. لا يمكن التراجع.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-          onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('حذف'),
-        ),
-      ],
-    ),
-  );
-  if (ok != true || !context.mounted) return;
+  final ok = await confirmDeletePerson(context, store, p);
+  if (!ok || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   final result = await store.deletePerson(p.id);
