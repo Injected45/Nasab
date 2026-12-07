@@ -186,7 +186,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = card.main;
-    final nasab = g.nasabOf(p.id, limit: 7);
+    final nasab = CardNasab.of(g, p);
     return Column(
       children: [
         Row(

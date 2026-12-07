@@ -218,4 +218,36 @@ void main() {
       expect(find.text('تعيين الأحياء والمتوفين'), findsNothing);
     });
   });
+
+  group('the chain under the card title stops at الشوبكي and عبدالمولى (owner, 2026-12-07)', () {
+    test('his two examples, word for word', () {
+      expect(CardNasab.of(g, g.byId(205)!), 'عبدالله محمد أبوفراج محمود الشوبكي');
+      expect(CardNasab.of(g, g.byId(268)!), 'صالح أدم عقوب علي عبدالمولى عبدالمولى');
+    });
+
+    test('every person of the two lines, and nobody else', () {
+      for (final p in g.persons) {
+        final ids = g.ancestorsOf(p.id).map((a) => a.id).toList();
+        final nasab = CardNasab.of(g, p);
+        if (ids.contains(130)) {
+          expect(nasab, endsWith('الشوبكي'), reason: '${p.id} is of الشوبكي\'s line');
+          expect(nasab.split('الشوبكي').length, 2, reason: '${p.id}: nothing after الشوبكي');
+        } else if (ids.contains(129)) {
+          expect(nasab, endsWith('عبدالمولى عبدالمولى'), reason: '${p.id} is of the line of عبدالمولى (129)');
+          expect(nasab, isNot(endsWith('عبدالمولى عبدالمولى عبدالمولى')), reason: '${p.id}: one عبدالمولى too many');
+        } else {
+          expect(nasab, g.nasabOf(p.id, limit: 7), reason: '${p.id} is outside both lines: unchanged');
+        }
+      }
+    });
+
+    testWidgets('the card draws it', (tester) async {
+      tester.view.physicalSize = const Size(1320, 2868);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, g.byId(205)!), genealogy: g)));
+      expect(find.text('عبدالله محمد أبوفراج محمود الشوبكي'), findsOneWidget);
+      expect(find.textContaining('الشوبكي عبدالمولى'), findsNothing);
+    });
+  });
 }
