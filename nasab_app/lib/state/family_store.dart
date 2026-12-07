@@ -310,6 +310,33 @@ class FamilyStore extends ChangeNotifier {
     return _write(() => repo.updatePerson(original.id, changes, original.version));
   }
 
+  /// Sets who is alive and who is deceased (the family card's mourning ribbon
+  /// follows it): one write per changed person, then one sync. Members' changes
+  /// go for review like any other edit.
+  Future<StoreResult> setAlive(Map<int, bool> alive) async {
+    var applied = 0, queued = 0;
+    String? error;
+    for (final e in alive.entries) {
+      final p = genealogy.byId(e.key);
+      if (p == null || p.isAlive == e.value) continue;
+      try {
+        final r = await repo.updatePerson(p.id, {'is_alive': e.value}, p.version);
+        if (r is Queued) {
+          queued++;
+          _pendingCount++;
+        } else {
+          applied++;
+        }
+      } on ApiException catch (x) {
+        error ??= '${p.firstName}: ${x.fieldErrors.values.firstOrNull?.firstOrNull ?? x.message}';
+      }
+    }
+    if (applied + queued > 0) await refresh();
+    if (error != null) return StoreResult(false, error);
+    if (queued > 0) return StoreResult(true, 'أُرسلت التعديلات للمراجعة ($queued).', queued: true);
+    return StoreResult(true, applied == 0 ? 'لا توجد تغييرات للحفظ.' : 'تم حفظ الحالة ($applied).');
+  }
+
   /// Like [updatePerson] but throws [ApiException] (field errors, 409) so a
   /// form can show them in place.
   Future<WriteResult> savePersonChanges(Person original, Map<String, dynamic> changes) async {

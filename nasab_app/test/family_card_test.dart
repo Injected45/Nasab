@@ -1,0 +1,221 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nasab_app/domain/family_card.dart';
+import 'package:nasab_app/domain/genealogy.dart';
+import 'package:nasab_app/models/marriage.dart';
+import 'package:nasab_app/models/person.dart';
+import 'package:nasab_app/screens/family_card_screen.dart';
+import 'package:nasab_app/screens/person_detail_screen.dart';
+import 'package:nasab_app/widgets/family_card_view.dart';
+
+import 'fakes/fake_family_repository.dart';
+
+import 'fixtures/real_tree.dart';
+import 'helpers.dart';
+
+void main() {
+  late Genealogy g;
+
+  setUpAll(() async {
+    // The real font, so a layout overflow found here is one a phone would show.
+    final amiri = FontLoader('Amiri')
+      ..addFont(rootBundle.load('assets/fonts/Amiri-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Amiri-Bold.ttf'));
+    await amiri.load();
+    final t = RealTree.load();
+    g = Genealogy(t.persons, t.marriages);
+  });
+
+  group('FamilyCard.of over the real tree', () {
+    test('every child once, nobody else, sons and daughters apart', () {
+      for (final p in g.persons) {
+        final card = FamilyCard.of(g, p);
+        final ids = [
+          for (final b in card.branches) ...[...b.sons, ...b.daughters].map((k) => k.id),
+        ];
+        expect(ids.toSet().length, ids.length, reason: '${p.id}: a child shown twice');
+        expect(ids.toSet(), g.kidsOf(p).map((k) => k.id).toSet(),
+            reason: '${p.id}: the card must hold exactly his or her children (no grandchildren)');
+        for (final b in card.branches) {
+          expect(b.sons.every((k) => k.gender != Gender.female), isTrue, reason: '${p.id}: a girl among the sons');
+          expect(b.daughters.every((k) => k.gender == Gender.female), isTrue, reason: '${p.id}: a boy among the daughters');
+        }
+      }
+    });
+
+    test('a man: one branch per marriage, in order, childless wives included', () {
+      for (final p in g.persons.where((p) => p.gender != Gender.female)) {
+        final card = FamilyCard.of(g, p);
+        final marriages = g.marriagesOf(p.id);
+        final withWife = card.branches.where((b) => !b.unclassified).toList();
+        expect(withWife.map((b) => b.marriage!.id).toList(), marriages.map((m) => m.id).toList(), reason: '${p.id}');
+        for (final b in withWife) {
+          expect(b.spouseName, b.marriage!.wifeName);
+          final kids = [...b.sons, ...b.daughters];
+          expect(kids.every((k) => k.marriageId == b.marriage!.id), isTrue,
+              reason: '${p.id}: a child under the wrong wife');
+        }
+      }
+    });
+
+    test('the Prophet ﷺ: twelve wives, Khadija with two sons and four daughters', () {
+      final card = FamilyCard.of(g, g.byId(4)!);
+      expect(card.spouseCount, 12);
+      final khadija = card.branches.first;
+      expect(khadija.spouseName, startsWith('خديجة'));
+      expect(khadija.sons.map((k) => k.firstName), ['القاسم', 'عبدالله']);
+      expect(khadija.daughters.length, 4);
+      expect(card.branches.last.sons.map((k) => k.firstName), ['إبراهيم']);
+    });
+
+    test('a woman: her husband and their children', () {
+      final card = FamilyCard.of(g, g.byId(29)!); // فاطمة
+      expect(card.mainIsFemale, isTrue);
+      expect(card.branches.single.spouseName, 'علي');
+      expect(card.sonCount, 3);
+      expect(card.daughterCount, 2);
+    });
+
+    test('children recorded under no marriage get their own branch', () {
+      final card = FamilyCard.of(g, g.byId(2)!); // عبدالمطلب
+      expect(card.branches.length, 2);
+      expect(card.branches.last.unclassified, isTrue);
+      expect(card.branches.last.childCount, 16);
+    });
+  });
+
+  testWidgets('every family in the real tree fits the card without overflow', (tester) async {
+    tester.view.physicalSize = const Size(1320, 2868);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final people = g.persons.where((p) => g.kidsOf(p).isNotEmpty || g.marriagesOf(p.id).isNotEmpty || g.marriagesOfWife(p.id).isNotEmpty);
+    for (final p in people) {
+      await tester.pumpWidget(
+        MaterialApp(home: FamilyCardView(key: ValueKey(p.id), card: FamilyCard.of(g, p), genealogy: g)),
+      );
+      expect(tester.takeException(), isNull, reason: 'the card of ${p.id} ${p.firstName}');
+      expect(tester.getSize(find.byType(FamilyCardView)), FamilyCardView.size);
+    }
+  });
+
+  testWidgets('a black band marks every deceased person on the card, and only them', (tester) async {
+    tester.view.physicalSize = const Size(1320, 2868);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final p = g.byId(205)!; // عبدالله: six of his children are deceased (dictated 2026-12-07)
+    final card = FamilyCard.of(g, p);
+    await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: card, genealogy: g)));
+    final drawn = [
+      p,
+      for (final b in card.branches) ...[if (b.spouse != null) b.spouse!, ...b.sons, ...b.daughters],
+    ];
+    final deceased = drawn.where((x) => !x.isAlive).length;
+    final bands = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_MourningRibbon');
+    // +1: the sample in the legend.
+    expect(bands, findsNWidgets(deceased + 1));
+    expect(card.branches.expand((b) => [...b.sons, ...b.daughters]).where((k) => !k.isAlive).map((k) => k.firstName).toSet(),
+        {'أبوفراج', 'محمد', 'الشريف', 'نصيب', 'سالمة', 'يونس'});
+  });
+
+  testWidgets('the person card opens the family card with a share button', (tester) async {
+    await pumpApp(tester);
+    final ctx = tester.element(find.byType(Scaffold).first);
+    openPerson(ctx, 7);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('عرض بطاقة الأسرة'), 200);
+    await tester.tap(find.text('عرض بطاقة الأسرة'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FamilyCardScreen), findsOneWidget);
+    expect(find.text('مشاركة الصورة'), findsOneWidget);
+    expect(find.textContaining('أسرة '), findsWidgets);
+  });
+
+  group('who may be marked alive (owner, 2026-12-07)', () {
+    test('the two roots are محمود بن الشوبكي and عبدالمولى بن عبدالمولى بن عبدالمولى', () {
+      expect(LivingBranches.roots, {129, 132});
+      expect(g.ancestorsOf(132).take(2).map((p) => p.firstName).toList(), ['محمود', 'الشوبكي']);
+      expect(g.ancestorsOf(129).take(3).map((p) => p.firstName).toList(), ['عبدالمولى', 'عبدالمولى', 'عبدالمولى']);
+    });
+
+    test('the whole line above them is fixed and deceased; everyone alive is choosable', () {
+      final above = {
+        for (final r in LivingBranches.roots) ...g.ancestorsOf(r).skip(1).map((p) => p.id),
+      };
+      expect(above, containsAll([130, 128, 127, 126, 66, 33, 118]));
+      for (final id in above) {
+        expect(LivingBranches.canChoose(g, id), isFalse, reason: '$id is above the two roots');
+        expect(g.byId(id)!.isAlive, isFalse, reason: '$id is above the two roots and must be deceased');
+      }
+      for (final p in g.persons.where((p) => p.isAlive)) {
+        expect(LivingBranches.canChoose(g, p.id), isTrue, reason: '${p.id} ${p.firstName} is alive');
+      }
+      expect(LivingBranches.canChoose(g, 4), isFalse); // the Prophet ﷺ
+      expect(LivingBranches.canChoose(g, 129), isTrue);
+      expect(LivingBranches.canChoose(g, 132), isTrue);
+      expect(LivingBranches.canChoose(g, 174), isTrue); // كاملة, wife of عبدالله (205)
+      for (final k in g.kidsOf(g.byId(205)!)) {
+        expect(LivingBranches.canChoose(g, k.id), isTrue, reason: '${k.id}');
+      }
+    });
+
+    test('a wife from outside the tree, married into the branch, is choosable', () {
+      final t = RealTree.load();
+      final wife = Person(id: 9001, firstName: 'زوجة', gender: Gender.female, isAlive: false);
+      Marriage to(int husband) =>
+          Marriage(id: 9100, husbandId: husband, wifeName: 'زوجة', originType: Marriage.outsideLabel, order: 9, wifeId: 9001);
+      final g2 = Genealogy([...t.persons, wife], [...t.marriages, to(205)]);
+      expect(LivingBranches.canChoose(g2, 9001), isTrue);
+      final g3 = Genealogy([...t.persons, wife], [...t.marriages, to(4)]);
+      expect(LivingBranches.canChoose(g3, 9001), isFalse, reason: 'married to the Prophet ﷺ, outside the branch');
+    });
+  });
+
+  group('the alive/deceased sheet on the card screen', () {
+    Future<FakeFamilyRepository> open(WidgetTester tester, int id, {String role = 'super_admin'}) async {
+      tester.view.physicalSize = const Size(430, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final t = RealTree.load();
+      final store = memoryStore(persons: t.persons, marriages: t.marriages);
+      await tester.pumpWidget(await testApp(store, role: role));
+      await tester.pumpAndSettle();
+      openFamilyCard(tester.element(find.byType(Scaffold).first), id);
+      await tester.pumpAndSettle();
+      return fakeOf(store);
+    }
+
+    testWidgets('saves only what changed, and the ribbon follows', (tester) async {
+      final repo = await open(tester, 205);
+      final before = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_MourningRibbon').evaluate().length;
+      await tester.tap(find.text('تعيين الأحياء والمتوفين'));
+      await tester.pumpAndSettle();
+      expect(find.text('لا تغييرات'), findsOneWidget);
+      final yunus = find.byKey(const ValueKey('alive-306'));
+      await tester.scrollUntilVisible(yunus, 120,
+          scrollable: find.descendant(of: find.byType(AliveSheet), matching: find.byType(Scrollable)));
+      await tester.tap(find.descendant(of: yunus, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حفظ (1)'));
+      await tester.pumpAndSettle();
+      final updates = repo.writes.where((w) => w.containsKey('update')).toList();
+      expect(updates, hasLength(1));
+      expect(updates.single['update'], 306);
+      expect(updates.single['fields'], {'is_alive': true});
+      final after = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_MourningRibbon').evaluate().length;
+      expect(after, before - 1, reason: 'يونس is alive now: his ribbon is gone');
+    });
+
+    testWidgets('no option on a card of the line above the two roots', (tester) async {
+      await open(tester, 2); // عبدالمطلب
+      expect(find.text('مشاركة الصورة'), findsOneWidget);
+      expect(find.text('تعيين الأحياء والمتوفين'), findsNothing);
+    });
+
+    testWidgets('a member gets no option', (tester) async {
+      await open(tester, 205, role: 'member');
+      expect(find.text('مشاركة الصورة'), findsOneWidget);
+      expect(find.text('تعيين الأحياء والمتوفين'), findsNothing);
+    });
+  });
+}

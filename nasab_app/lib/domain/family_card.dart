@@ -1,0 +1,118 @@
+import '../models/marriage.dart';
+import '../models/person.dart';
+import 'genealogy.dart';
+
+/// One wife (or husband, when the chosen person is a woman) with the children
+/// of that marriage, split into sons and daughters. [spouseName] is null for
+/// the children not recorded under any marriage.
+class FamilyBranch {
+  const FamilyBranch({
+    required this.spouseName,
+    required this.sons,
+    required this.daughters,
+    this.marriage,
+    this.spouse,
+  });
+
+  final String? spouseName;
+  final Marriage? marriage;
+
+  /// The spouse's own record, when the tree has one.
+  final Person? spouse;
+  final List<Person> sons;
+  final List<Person> daughters;
+
+  bool get unclassified => spouseName == null;
+  int get childCount => sons.length + daughters.length;
+}
+
+/// The first generation of one person, as the family card draws it: the person,
+/// every spouse in marriage order, and each spouse's children. Grandchildren are
+/// never included. Names only: the card is an image meant to be shared.
+class FamilyCard {
+  const FamilyCard({required this.main, required this.branches});
+
+  final Person main;
+  final List<FamilyBranch> branches;
+
+  bool get mainIsFemale => main.gender == Gender.female;
+  int get spouseCount => branches.where((b) => !b.unclassified).length;
+  int get sonCount => branches.fold(0, (n, b) => n + b.sons.length);
+  int get daughterCount => branches.fold(0, (n, b) => n + b.daughters.length);
+
+  /// The heading of the children recorded under no marriage (the app's wording).
+  static const unclassifiedTitle = 'ذرية غير مصنفة ببطن';
+
+  static FamilyCard of(Genealogy g, Person p) {
+    final seen = <int>{};
+    final branches = <FamilyBranch>[];
+
+    FamilyBranch branch(String? name, List<Person> kids, {Marriage? m, Person? spouse}) {
+      final mine = kids.where((k) => seen.add(k.id)).toList();
+      return FamilyBranch(
+        spouseName: name,
+        marriage: m,
+        spouse: spouse,
+        sons: mine.where((k) => k.gender != Gender.female).toList(),
+        daughters: mine.where((k) => k.gender == Gender.female).toList(),
+      );
+    }
+
+    if (p.gender == Gender.female) {
+      for (final m in g.marriagesOfWife(p.id)) {
+        final husband = g.byId(m.husbandId);
+        branches.add(branch(
+          husband == null ? '' : g.nameOf(husband),
+          g.childrenOfMarriage(m),
+          m: m,
+          spouse: husband,
+        ));
+      }
+      // Children entered under their mother alone (no father recorded).
+      final rest = g.kidsOf(p).where((k) => !seen.contains(k.id)).toList();
+      if (rest.isNotEmpty) branches.add(branch(null, rest));
+    } else {
+      final kids = g.childrenOf(p.id);
+      final marriages = g.marriagesOf(p.id);
+      for (final m in marriages) {
+        branches.add(branch(
+          m.wifeName,
+          kids.where((k) => k.marriageId == m.id).toList(),
+          m: m,
+          spouse: g.byId(m.wifeId),
+        ));
+      }
+      final rest = kids.where((k) => !seen.contains(k.id)).toList();
+      if (rest.isNotEmpty) branches.add(branch(null, rest));
+    }
+    return FamilyCard(main: p, branches: branches);
+  }
+}
+
+extension FamilyCardPeople on FamilyCard {
+  /// Everyone drawn on the card, each once: the main person, the spouses
+  /// that have their own record, then the children branch by branch.
+  List<Person> get people {
+    final seen = <int>{};
+    return [
+      main,
+      for (final b in branches) ...[if (b.spouse != null) b.spouse!, ...b.sons, ...b.daughters],
+    ].where((p) => seen.add(p.id)).toList();
+  }
+}
+
+/// Who may be marked alive or deceased (owner's order, 2026-12-07): the whole
+/// line above محمود بن الشوبكي (132) and عبدالمولى بن عبدالمولى بن عبدالمولى
+/// (129) is deceased, fixed; the choice is offered for those two, their
+/// descendants, and a wife married into them. Everyone else in the tree is
+/// historical and stays deceased.
+abstract final class LivingBranches {
+  /// محمود بن الشوبكي and عبدالمولى بن عبدالمولى بن عبدالمولى; a test pins
+  /// these ids to those names, so a renumbered tree fails loudly.
+  static const roots = {129, 132};
+
+  static bool canChoose(Genealogy g, int id) {
+    bool under(int x) => g.ancestorsOf(x).any((a) => roots.contains(a.id));
+    return under(id) || g.marriagesOfWife(id).any((m) => under(m.husbandId));
+  }
+}

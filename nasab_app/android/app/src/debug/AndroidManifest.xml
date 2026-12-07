@@ -6,5 +6,12 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Debug only: the local Laravel server (http://10.0.2.2:8000) has no TLS.
          Release builds keep Android's default of HTTPS-only. -->
-    <application android:usesCleartextTraffic="true"/>
+    <application android:usesCleartextTraffic="true">
+        <!-- Debug only: on this PC's emulator Impeller crashes the whole emulator
+             (exit 139), at the latest when the family card is turned into an
+             image. Skia is stable there. Release builds (phones) keep Impeller. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
+    </application>
 </manifest>

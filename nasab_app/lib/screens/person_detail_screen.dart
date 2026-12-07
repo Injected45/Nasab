@@ -13,6 +13,7 @@ import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'family_card_screen.dart';
 import 'person_form_screen.dart';
 import 'tree_screen.dart';
 
@@ -168,6 +169,11 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               ),
             ),
             actions: [
+              IconButton(
+                tooltip: 'بطاقة الأسرة',
+                icon: const Icon(Icons.account_tree_rounded),
+                onPressed: () => openFamilyCard(context, p.id),
+              ),
               if (store.role == AppRole.superAdmin)
                 IconButton(
                   tooltip: 'حذف الاسم',
@@ -249,6 +255,28 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                             label: const Text('إضافة الأب الأعلى'),
                           ),
                         ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SectionCard(
+                  title: 'بطاقة الأسرة',
+                  icon: Icons.account_tree_rounded,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        p.gender == Gender.female
+                            ? 'صورة جاهزة للمشاركة: ${g.nameOf(p)} وأزواجها وأبناؤها وبناتها.'
+                            : 'صورة جاهزة للمشاركة: ${g.nameOf(p)} وزوجاته وأبناؤه وبناته.',
+                        style: const TextStyle(color: AppColors.ink700),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        onPressed: () => openFamilyCard(context, p.id),
+                        icon: const Icon(Icons.account_tree_rounded, size: 18),
+                        label: const Text('عرض بطاقة الأسرة'),
+                      ),
                     ],
                   ),
                 ),

@@ -1,0 +1,273 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../domain/family_card.dart';
+import '../domain/genealogy.dart';
+import '../models/person.dart';
+import '../state/family_store.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common.dart';
+import '../widgets/family_card_view.dart';
+import '../widgets/logo.dart';
+
+void openFamilyCard(BuildContext context, int personId) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => FamilyCardScreen(personId: personId)),
+  );
+}
+
+/// Shows the family card of one person (by id, so two people with the same
+/// name are never confused) and shares it as a 1320 × 2868 PNG.
+class FamilyCardScreen extends StatefulWidget {
+  const FamilyCardScreen({super.key, required this.personId});
+  final int personId;
+
+  @override
+  State<FamilyCardScreen> createState() => _FamilyCardScreenState();
+}
+
+class _FamilyCardScreenState extends State<FamilyCardScreen> {
+  final _card = GlobalKey();
+  final _shareButton = GlobalKey();
+  bool _busy = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The emblem must be decoded before the card is turned into an image.
+    precacheImage(const AssetImage(NasabLogo.asset), context);
+  }
+
+  /// The card as PNG bytes, drawn from the same widget that is on screen.
+  Future<Uint8List> _png() async {
+    final boundary = _card.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: FamilyCardView.pixelRatio);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      return data!.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }
+
+  Future<void> _share() async {
+    setState(() => _busy = true);
+    try {
+      final bytes = await _png();
+      final name = 'nasab-family-${widget.personId}.png';
+      final box = _shareButton.currentContext?.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(bytes, mimeType: 'image/png', name: name)],
+          fileNameOverrides: [name],
+          sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } catch (_) {
+      if (mounted) showToast(context, 'تعذّرت مشاركة الصورة. حاول مرة أخرى.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _chooseAlive(FamilyCard card, Genealogy g) async {
+    final changes = await showModalBottomSheet<Map<int, bool>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => AliveSheet(card: card, genealogy: g),
+    );
+    if (changes == null || changes.isEmpty || !mounted) return;
+    final r = await context.read<FamilyStore>().setAlive(changes);
+    if (mounted) showToast(context, r.message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<FamilyStore>();
+    final g = store.genealogy;
+    final p = g.byId(widget.personId);
+    if (p == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: EmptyHint('هذا السجل لم يعد موجوداً (ربما تم دمجه).')),
+      );
+    }
+    final card = FamilyCard.of(g, p);
+    final choosable = store.role.canDirectEdit && card.people.any((x) => LivingBranches.canChoose(g, x.id));
+    return Scaffold(
+      backgroundColor: AppColors.emerald950,
+      appBar: AppBar(
+        backgroundColor: AppColors.emerald950,
+        title: const Text('بطاقة الأسرة'),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    child: RepaintBoundary(
+                      key: _card,
+                      child: FamilyCardView(card: card, genealogy: g),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: _shareButton,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.gold500,
+                    foregroundColor: AppColors.emerald950,
+                  ),
+                  onPressed: _busy ? null : _share,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.share_rounded),
+                  label: const Text('مشاركة الصورة'),
+                ),
+              ),
+            ),
+            if (choosable)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.gold500,
+                      side: const BorderSide(color: AppColors.gold500),
+                    ),
+                    onPressed: _busy ? null : () => _chooseAlive(card, g),
+                    icon: const Icon(Icons.how_to_reg_rounded),
+                    label: const Text('تعيين الأحياء والمتوفين'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The alive/deceased choice for the people on one card. Only those
+/// [LivingBranches] allows can be changed; the rest are listed as fixed so
+/// nobody wonders where they went. Pops the changed entries (id → alive).
+class AliveSheet extends StatefulWidget {
+  const AliveSheet({super.key, required this.card, required this.genealogy});
+  final FamilyCard card;
+  final Genealogy genealogy;
+
+  @override
+  State<AliveSheet> createState() => _AliveSheetState();
+}
+
+class _AliveSheetState extends State<AliveSheet> {
+  late final Map<int, bool> _alive = {for (final p in widget.card.people) p.id: p.isAlive};
+
+  String _role(Person p) {
+    final card = widget.card;
+    if (p.id == card.main.id) return card.mainIsFemale ? 'الأم' : 'الأب';
+    for (final b in card.branches) {
+      if (b.spouse?.id == p.id) return card.mainIsFemale ? 'الزوج' : 'الزوجة';
+    }
+    return p.gender == Gender.female ? 'بنت' : 'ابن';
+  }
+
+  Map<int, bool> get _changes => {
+        for (final p in widget.card.people)
+          if (_alive[p.id] != p.isAlive) p.id: _alive[p.id]!,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final g = widget.genealogy;
+    final people = widget.card.people;
+    final open = people.where((p) => LivingBranches.canChoose(g, p.id)).toList();
+    final fixed = people.where((p) => !LivingBranches.canChoose(g, p.id)).toList();
+    final n = _changes.length;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Text(
+                'الأحياء والمتوفون',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                'الشريط الأسود على البطاقة يتبع هذا الاختيار. مَن قبل محمود الشوبكي وعبدالمولى متوفون ثابتاً.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final p in open)
+                    SwitchListTile(
+                      key: ValueKey('alive-${p.id}'),
+                      value: _alive[p.id]!,
+                      onChanged: (v) => setState(() => _alive[p.id] = v),
+                      title: Text(p.firstName),
+                      subtitle: Text(
+                        '${_role(p)} · ${_alive[p.id]! ? 'حيّ' : 'متوفى'}',
+                        style: TextStyle(
+                          color: _alive[p.id]! ? AppColors.emerald900 : Colors.black87,
+                          fontWeight: _alive[p.id] != p.isAlive ? FontWeight.w700 : null,
+                        ),
+                      ),
+                    ),
+                  for (final p in fixed)
+                    ListTile(
+                      key: ValueKey('fixed-${p.id}'),
+                      enabled: false,
+                      title: Text(p.firstName),
+                      subtitle: Text('${_role(p)} · ${p.isAlive ? 'حيّ' : 'متوفى'} (ثابت)'),
+                      trailing: const Icon(Icons.lock_outline_rounded),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: n == 0 ? null : () => Navigator.pop(context, _changes),
+                  child: Text(n == 0 ? 'لا تغييرات' : 'حفظ ($n)'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

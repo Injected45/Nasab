@@ -1,0 +1,1118 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../domain/family_card.dart';
+import '../domain/genealogy.dart';
+import '../models/person.dart';
+import 'logo.dart';
+
+/// The family card: one person, his wives (or her husbands) and their children,
+/// drawn as a shareable image the size of an iPhone 16 Pro Max screen
+/// (440 × 956 points; 1320 × 2868 pixels at ×3). The size is fixed and the
+/// phone's font setting is ignored, so the image is the same on every device.
+class FamilyCardView extends StatelessWidget {
+  const FamilyCardView({super.key, required this.card, required this.genealogy});
+
+  final FamilyCard card;
+  final Genealogy genealogy;
+
+  static const size = Size(440, 956);
+  static const pixelRatio = 3.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.maybeOf(context) ?? const MediaQueryData();
+    return MediaQuery(
+      data: mq.copyWith(textScaler: TextScaler.noScaling),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: DefaultTextStyle(
+          style: const TextStyle(fontFamily: 'Amiri', color: Colors.white),
+          child: SizedBox.fromSize(size: size, child: _Card(card: card, g: genealogy)),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Colours
+
+class _Tone {
+  const _Tone(this.hi, this.lo, this.label);
+  final Color hi;
+  final Color lo;
+  final String label;
+}
+
+const _father = _Tone(Color(0xFF1B9468), Color(0xFF062E1E), 'الأب');
+const _mother = _Tone(Color(0xFF8A5CC8), Color(0xFF2A0F4C), 'الأم');
+const _son = _Tone(Color(0xFF3683D6), Color(0xFF0A2A57), 'الذكور');
+const _daughter = _Tone(Color(0xFFE0759C), Color(0xFF731B42), 'الإناث');
+const _neutral = _Tone(Color(0xFF8A8172), Color(0xFF2B2720), '');
+
+const _gold = Color(0xFFE2B652);
+const _goldLight = Color(0xFFFFF1B8);
+const _rim = [
+  Color(0xFFFCEDB0),
+  Color(0xFFC9952B),
+  Color(0xFFF6D77F),
+  Color(0xFF8E600F),
+  Color(0xFFEBC662),
+];
+const _rimStops = [0.0, 0.32, 0.55, 0.8, 1.0];
+const _bgTop = Color(0xFF052319);
+const _bgBottom = Color(0xFF0B4733);
+
+// ---------------------------------------------------------------------------
+// The card
+
+class _Card extends StatelessWidget {
+  const _Card({required this.card, required this.g});
+  final FamilyCard card;
+  final Genealogy g;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = card.main;
+    final stats = <(String, int, _Tone)>[
+      if (card.spouseCount > 0)
+        (card.mainIsFemale ? 'الأزواج' : 'الزوجات', card.spouseCount, card.mainIsFemale ? _father : _mother),
+      if (card.sonCount > 0) ('الذكور', card.sonCount, _son),
+      if (card.daughterCount > 0) ('الإناث', card.daughterCount, _daughter),
+    ];
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_bgTop, _bgBottom, _bgTop],
+          stops: [0, 0.55, 1],
+        ),
+      ),
+      child: Stack(
+        children: [
+          // Soft light behind the tree and the faint emblem.
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0, 0.05),
+                  radius: 0.85,
+                  colors: [const Color(0xFF1C7A57).withValues(alpha: 0.45), Colors.transparent],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 70,
+            right: 70,
+            top: 330,
+            child: Opacity(
+              opacity: 0.06,
+              // The emblem is a ring on a square photo: clip it round so no square shows.
+              child: Center(
+                child: ClipOval(
+                  child: Image.asset(NasabLogo.asset, width: 250, height: 250, fit: BoxFit.cover),
+                ),
+              ),
+            ),
+          ),
+          // Double gold frame.
+          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _FramePainter()))),
+          Positioned(
+            left: 24,
+            right: 24,
+            top: 28,
+            bottom: 24,
+            child: Column(
+              children: [
+                _Header(card: card, g: g),
+                const SizedBox(height: 10),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [for (final s in stats) _StatPill(s.$1, s.$2, s.$3)],
+                ),
+                const SizedBox(height: 18),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      var layout = _TreeLayout.build(card, g);
+                      // A small family is drawn roomier, so it fills the page instead of floating in it.
+                      final room = box.maxHeight / layout.height;
+                      if (room > 1.25) {
+                        final roomy = _TreeLayout.build(card, g, k: math.min(1.45, room * 0.9));
+                        if (roomy.height <= box.maxHeight) layout = roomy;
+                      }
+                      return FittedBox(
+                        fit: BoxFit.scaleDown,
+                        // A small family sits in the middle of the page, a large one is shrunk to fit.
+                        alignment: const Alignment(0, -0.25),
+                        child: SizedBox(
+                          width: _TreeLayout.width,
+                          height: layout.height,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned.fill(child: CustomPaint(painter: _LinkPainter(layout))),
+                              for (final it in layout.items)
+                                Positioned.fromRect(rect: it.rect, child: it.child),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _Footer(femaleMain: p.gender == Gender.female),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.card, required this.g});
+  final FamilyCard card;
+  final Genealogy g;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = card.main;
+    final nasab = g.nasabOf(p.id, limit: 7);
+    return Column(
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                gradient: const LinearGradient(colors: _rim, stops: _rimStops),
+                boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 8, offset: Offset(0, 3))],
+              ),
+              child: const NasabLogo(size: 40),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'نسب برعاص',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: _gold, height: 1.2),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _gold.withValues(alpha: 0.8), width: 1.2),
+                color: const Color(0x22000000),
+              ),
+              child: const Text(
+                'بطاقة الأسرة',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _goldLight, height: 1.4),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            'أسرة ${g.nameOf(p)}',
+            style: const TextStyle(
+              fontSize: 32,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+              color: _goldLight,
+              shadows: [
+                Shadow(color: Color(0xAA000000), blurRadius: 8, offset: Offset(0, 3)),
+                Shadow(color: Color(0x66E2B652), blurRadius: 14),
+              ],
+            ),
+          ),
+        ),
+        if (nasab.isNotEmpty && nasab != g.nameOf(p))
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              nasab,
+              maxLines: 1,
+              style: const TextStyle(fontSize: 14, color: Color(0xFFCFE6DC), height: 1.5),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StatPill extends StatelessWidget {
+  const _StatPill(this.label, this.count, this.tone);
+  final String label;
+  final int count;
+  final _Tone tone;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(4, 3, 10, 3),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(16),
+      color: const Color(0x33000000),
+      border: Border.all(color: _gold.withValues(alpha: 0.55)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Dot(tone, 12),
+        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(fontSize: 13, color: Color(0xFFE9F3EE), height: 1.3)),
+        const SizedBox(width: 6),
+        Container(
+          constraints: const BoxConstraints(minWidth: 22),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            gradient: const LinearGradient(colors: _rim, stops: _rimStops),
+          ),
+          child: Text(
+            '$count',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF2A1C04), height: 1.35),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Footer extends StatelessWidget {
+  const _Footer({required this.femaleMain});
+  final bool femaleMain;
+
+  @override
+  Widget build(BuildContext context) {
+    final legend = [_father, _mother, _son, _daughter];
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (final t in legend) ...[
+              _Dot(t, 12),
+              const SizedBox(width: 5),
+              Text(t.label, style: const TextStyle(fontSize: 13, color: Color(0xFFE9F3EE), height: 1.3)),
+              const SizedBox(width: 14),
+            ],
+            const _MournSample(),
+            const SizedBox(width: 5),
+            const Text('متوفى', style: TextStyle(fontSize: 13, color: Color(0xFFE9F3EE), height: 1.3)),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Container(height: 1, width: 180, color: _gold.withValues(alpha: 0.4)),
+        const SizedBox(height: 5),
+        const Text(
+          'الأنساب • البطون • الذاكرة العائلية',
+          style: TextStyle(fontSize: 12.5, color: Color(0xFFBFD8CD), height: 1.3),
+        ),
+      ],
+    );
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot(this.tone, this.size);
+  final _Tone tone;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: RadialGradient(center: const Alignment(-0.3, -0.4), colors: [tone.hi, tone.lo]),
+      border: Border.all(color: _gold, width: 1.2),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Raised gold-rimmed boxes
+
+class _Bevel extends StatelessWidget {
+  const _Bevel({
+    required this.tone,
+    required this.radius,
+    required this.child,
+    this.rim = 2.4,
+    this.lift = 1,
+    this.mourning = 0,
+  });
+
+  final _Tone tone;
+  final double radius;
+  final double rim;
+  final double lift;
+  final Widget child;
+
+  /// Deceased: how far from the top-left corner the thin black mourning
+  /// ribbon crosses the box (0 = alive or unknown).
+  final double mourning;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: _rim,
+        stops: _rimStops,
+      ),
+      boxShadow: [
+        BoxShadow(color: const Color(0xAA000000), blurRadius: 12 * lift, offset: Offset(0, 6 * lift)),
+        BoxShadow(color: const Color(0x55000000), blurRadius: 3 * lift, offset: Offset(0, 2 * lift)),
+      ],
+    ),
+    padding: EdgeInsets.all(rim),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(math.max(0, radius - rim)),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [tone.hi, tone.lo],
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Glossy top half and a darker lower edge: the raised look.
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x55FFFFFF), Color(0x14FFFFFF), Color(0x00FFFFFF), Color(0x33000000)],
+                  stops: [0, 0.45, 0.52, 1],
+                ),
+              ),
+            ),
+            child,
+            if (mourning > 0) Positioned.fill(child: _MourningRibbon(reach: mourning)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The owner's mark for «متوفى» (7 Dec 2026): a thin dark-black ribbon across
+/// the top-left corner of the box, from its top edge down to its left side, as
+/// on a mourning photograph. The corner stays visible behind it; it is a sign,
+/// so it must stay thin and never cover the name.
+class _MourningRibbon extends StatelessWidget {
+  const _MourningRibbon({required this.reach, this.thickness});
+
+  /// Distance from the corner, along each edge, where the ribbon meets it.
+  final double reach;
+  final double? thickness;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: CustomPaint(painter: _RibbonPainter(reach, thickness ?? math.max(3.2, reach * 0.17))),
+  );
+}
+
+class _RibbonPainter extends CustomPainter {
+  _RibbonPainter(this.reach, this.thickness);
+  final double reach;
+  final double thickness;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Drawn past both edges; the box's rounded clip trims the ends cleanly.
+    final a = Offset(reach + thickness * 2, -thickness * 2);
+    final b = Offset(-thickness * 2, reach + thickness * 2);
+    canvas.drawLine(
+      a + const Offset(0, 1.2),
+      b + const Offset(0, 1.2),
+      Paint()
+        ..color = const Color(0x66000000)
+        ..strokeWidth = thickness + 1.2
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1),
+    );
+    canvas.drawLine(a, b, Paint()
+      ..color = const Color(0xFF080808)
+      ..strokeWidth = thickness);
+    // A faint sheen along the upper edge keeps it from looking flat.
+    final n = const Offset(-1, -1) / math.sqrt2 * (thickness / 2 - 0.5);
+    canvas.drawLine(a + n, b + n, Paint()
+      ..color = const Color(0x40FFFFFF)
+      ..strokeWidth = 0.6);
+  }
+
+  @override
+  bool shouldRepaint(_RibbonPainter old) => old.reach != reach || old.thickness != thickness;
+}
+
+String _initial(String name) {
+  var n = name.trim();
+  if (n.startsWith('ال') && n.length > 2) n = n.substring(2);
+  return n.isEmpty ? '؟' : n.characters.first;
+}
+
+class _Medallion extends StatelessWidget {
+  const _Medallion(this.text, this.tone, this.size);
+  final String text;
+  final _Tone tone;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    padding: EdgeInsets.all(size * 0.075),
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: SweepGradient(
+        colors: [Color(0xFFFCEDB0), Color(0xFFB8861F), Color(0xFFF6D77F), Color(0xFF8E600F), Color(0xFFFCEDB0)],
+      ),
+      boxShadow: [BoxShadow(color: Color(0x88000000), blurRadius: 5, offset: Offset(0, 2))],
+    ),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          center: const Alignment(-0.35, -0.45),
+          radius: 0.9,
+          colors: [Color.lerp(tone.hi, Colors.white, 0.18)!, tone.lo],
+        ),
+      ),
+      child: Center(
+        child: Text(
+          _initial(text),
+          style: TextStyle(
+            fontSize: size * 0.44,
+            fontWeight: FontWeight.w700,
+            color: _goldLight,
+            height: 1.15,
+            shadows: const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A parent card: medallion, role and name.
+class _PersonCard extends StatelessWidget {
+  const _PersonCard({
+    required this.tone,
+    required this.role,
+    required this.name,
+    this.big = false,
+    this.showMedal = true,
+    this.large = false,
+    this.deceased = false,
+  });
+
+  final bool showMedal;
+  final bool deceased;
+
+  /// A wife standing beside her husband: as big as his card, so her name is too.
+  final bool large;
+
+  final _Tone tone;
+  final String role;
+  final String name;
+  final bool big;
+
+  @override
+  Widget build(BuildContext context) {
+    final medal = big ? 52.0 : (large ? 46.0 : 38.0);
+    final ribbon = deceased ? (big ? 30.0 : 24.0) : 0.0;
+    final side = big ? 10.0 : 7.0;
+    return _Bevel(
+      tone: tone,
+      radius: big ? 22 : 18,
+      rim: big ? 3 : 2.4,
+      lift: big ? 1.3 : 1,
+      mourning: ribbon,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(start: side, end: side, top: 5, bottom: 5),
+        child: Row(
+          children: [
+            if (showMedal) ...[
+              _Medallion(name, tone, medal),
+              SizedBox(width: big ? 10 : 7),
+            ],
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (role.isNotEmpty)
+                    Text(
+                      role,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: big ? 13.5 : 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _gold,
+                        height: 1.25,
+                      ),
+                    ),
+                  Flexible(
+                    child: LayoutBuilder(
+                      builder: (context, c) {
+                        final text = Text(
+                          name,
+                          maxLines: big ? 1 : null,
+                          softWrap: !big,
+                          style: TextStyle(
+                            fontSize: big ? 23 : (large ? 20 : 15),
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            height: 1.25,
+                            shadows: const [Shadow(color: Color(0x99000000), blurRadius: 4, offset: Offset(0, 1.5))],
+                          ),
+                        );
+                        // A long name is made smaller, never cut.
+                        return FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: big ? text : SizedBox(width: c.maxWidth, child: text),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A child: a small raised capsule with a medallion and the name.
+class _ChildChip extends StatelessWidget {
+  const _ChildChip(this.name, this.tone, {this.deceased = false});
+  final String name;
+  final _Tone tone;
+  final bool deceased;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final h = c.maxHeight;
+      // A narrow chip gives the whole width to the name, so it stays readable.
+      final medal = c.maxWidth >= 120;
+      // Across the rounded left end, clear of the name.
+      final ribbon = deceased ? h * 0.6 : 0.0;
+      return _Bevel(
+        tone: tone,
+        radius: h / 2,
+        rim: 1.8,
+        lift: 0.7,
+        mourning: ribbon,
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: medal ? 3 : h * 0.3,
+            end: deceased ? h * 0.42 : (medal ? h * 0.32 : h * 0.3),
+          ),
+          child: Row(
+            children: [
+              if (medal) ...[
+                _Medallion(name, tone, h - 8),
+                const SizedBox(width: 5),
+              ],
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: medal ? AlignmentDirectional.centerStart : Alignment.center,
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: h * 0.42,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      height: 1.2,
+                      shadows: const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// The heading of a group of children: gold pill, colour dot, title, count.
+class _GroupPill extends StatelessWidget {
+  const _GroupPill(this.tone, this.count);
+  final _Tone tone;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(15),
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFBE7A0), Color(0xFFDDAE45), Color(0xFFB5821E)],
+      ),
+      boxShadow: const [
+        BoxShadow(color: Color(0x99000000), blurRadius: 8, offset: Offset(0, 4)),
+      ],
+      border: Border.all(color: const Color(0xFF7A5208), width: 0.8),
+    ),
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Dot(tone, 11),
+          const SizedBox(width: 5),
+          Text(
+            tone.label,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF2A1C04), height: 1.3),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              color: const Color(0xFF0B3A29),
+            ),
+            child: Text(
+              '$count',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _goldLight, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Layout: every box gets a rectangle, and the gold links are drawn between them.
+
+class _Placed {
+  const _Placed(this.rect, this.child);
+  final Rect rect;
+  final Widget child;
+}
+
+class _TreeLayout {
+  _TreeLayout._(this.card, this.g, this.k);
+
+  /// Vertical roominess: 1 normally, more for a small family so it fills the page.
+  final double k;
+
+  final FamilyCard card;
+  final Genealogy g;
+  final items = <_Placed>[];
+  final lines = <List<Offset>>[];
+  final dots = <Offset>[];
+  final rings = <Offset>[];
+  double height = 0;
+
+  static const width = 392.0;
+  double get _chipH => 34.0 * k;
+  double get _chipGap => 8.0 * k;
+  double get _pillH => 30.0 * math.min(k, 1.2);
+  double get _drop => 22.0 * k;
+  double get _parentH => 92.0 * math.min(k, 1.12);
+
+  static _TreeLayout build(FamilyCard card, Genealogy g, {double k = 1}) {
+    final l = _TreeLayout._(card, g, k);
+    final n = card.branches.length;
+    if (n <= 1) {
+      l._couple();
+    } else if (n == 2) {
+      l._twoColumns();
+    } else {
+      l._spine();
+    }
+    return l;
+  }
+
+  _Tone get _mainTone => card.mainIsFemale ? _mother : _father;
+  _Tone get _spouseTone => card.mainIsFemale ? _father : _mother;
+
+  Widget _mainCard() => _PersonCard(
+    tone: _mainTone,
+    role: card.mainIsFemale ? 'الأم' : 'الأب',
+    name: g.nameOf(card.main),
+    big: true,
+    deceased: !card.main.isAlive,
+  );
+
+  static const _fem = [
+    'الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة',
+    'السابعة', 'الثامنة', 'التاسعة', 'العاشرة', 'الحادية عشرة', 'الثانية عشرة',
+  ];
+  static const _masc = [
+    'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس',
+    'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر',
+  ];
+
+  Widget _spouseCard(FamilyBranch b, {bool large = false}) {
+    if (b.unclassified) {
+      return _PersonCard(tone: _neutral, role: '', name: FamilyCard.unclassifiedTitle, showMedal: false);
+    }
+    final i = card.branches.where((x) => !x.unclassified).toList().indexOf(b);
+    final several = card.spouseCount > 1;
+    final base = card.mainIsFemale ? 'الزوج' : 'الزوجة';
+    final ord = card.mainIsFemale ? _masc : _fem;
+    final role = !several ? base : (i < ord.length ? '$base ${ord[i]}' : '$base ${i + 1}');
+    return _PersonCard(
+      large: large,
+      tone: _spouseTone,
+      role: role,
+      name: b.spouseName!.isEmpty ? '—' : b.spouseName!,
+      // Only a spouse with her own record has a known life status.
+      deceased: b.spouse != null && !b.spouse!.isAlive,
+    );
+  }
+
+  void _put(Rect r, Widget w) => items.add(_Placed(r, w));
+
+  /// One person on top (with the wife beside him when there is one), and the
+  /// children below split into sons and daughters.
+  void _couple() {
+    final b = card.branches.isEmpty ? null : card.branches.first;
+    final h = _parentH;
+    const cx = width / 2;
+    Offset from;
+    if (b != null && !b.unclassified) {
+      const w = 170.0;
+      final mainR = Rect.fromLTWH(width - w, 0, w, h);
+      final wifeR = Rect.fromLTWH(0, 0, w, h);
+      _put(mainR, _mainCard());
+      _put(wifeR, _spouseCard(b, large: true));
+      lines.add([Offset(wifeR.right, h / 2), Offset(mainR.left, h / 2)]);
+      rings.add(Offset(cx, h / 2));
+      // The children's line leaves from the rings between husband and wife.
+      from = Offset(cx, h / 2 + 15);
+    } else {
+      // No wife recorded: the children hang straight from the father.
+      const w = 236.0;
+      _put(Rect.fromLTWH((width - w) / 2, 0, w, h), _mainCard());
+      from = Offset(cx, h);
+    }
+    height = h;
+    if (b == null || b.childCount == 0) return;
+    height = _kids(0, width, h + _drop * 1.6, from, b, wide: true);
+  }
+
+  /// Two wives side by side under the father, each with her children.
+  void _twoColumns() {
+    const mainW = 230.0, gap = 10.0;
+    final mainH = _parentH;
+    _put(Rect.fromLTWH((width - mainW) / 2, 0, mainW, mainH), _mainCard());
+    final cw = (width - gap) / 2;
+    final top = mainH + _drop * 1.8;
+    final forkY = mainH + _drop * 0.9;
+    var bottom = top;
+    for (var i = 0; i < 2; i++) {
+      final x0 = width - (i + 1) * cw - i * gap;
+      final cx = x0 + cw / 2;
+      lines.add([Offset(width / 2, mainH), Offset(width / 2, forkY), Offset(cx, forkY), Offset(cx, top)]);
+      bottom = math.max(bottom, _block(x0, cw, top, card.branches[i]));
+    }
+    dots.add(Offset(width / 2, forkY));
+    height = bottom;
+  }
+
+  /// Three wives or more: a gold spine down the middle, each wife with her
+  /// children hanging off it, alternating sides so the page stays balanced.
+  void _spine() {
+    const mainW = 236.0, gap = 22.0;
+    final mainH = _parentH;
+    _put(Rect.fromLTWH((width - mainW) / 2, 0, mainW, mainH), _mainCard());
+    final cw = (width - gap) / 2;
+    final spineX = width / 2;
+    final start = mainH + 26;
+    var yRight = start, yLeft = start;
+    var lastTick = start;
+    for (final b in card.branches) {
+      final right = yRight <= yLeft;
+      final x0 = right ? width - cw : 0.0;
+      final y = right ? yRight : yLeft;
+      final cardR = _spouseRect(x0, cw, y);
+      final tickX = right ? cardR.left : cardR.right;
+      lines.add([Offset(spineX, cardR.center.dy), Offset(tickX, cardR.center.dy)]);
+      dots.add(Offset(spineX, cardR.center.dy));
+      lastTick = math.max(lastTick, cardR.center.dy);
+      final bottom = _block(x0, cw, y, b) + 16;
+      if (right) {
+        yRight = bottom;
+      } else {
+        yLeft = bottom;
+      }
+    }
+    lines.add([Offset(spineX, mainH), Offset(spineX, lastTick)]);
+    height = math.max(yRight, yLeft) - 16;
+  }
+
+  double get _spouseH => 80.0 * math.min(k, 1.12);
+
+  Rect _spouseRect(double x0, double w, double y) =>
+      Rect.fromLTWH(x0 + 3, y, w - 6, _spouseH);
+
+  /// A wife's card and her children under it; returns the bottom.
+  double _block(double x0, double w, double y, FamilyBranch b) {
+    final r = _spouseRect(x0, w, y);
+    _put(r, _spouseCard(b));
+    if (b.childCount == 0) return r.bottom;
+    return _kids(x0, w, r.bottom + _drop * 1.5, Offset(r.center.dx, r.bottom), b);
+  }
+
+  /// The children of one branch below [from]: sons and daughters side by side
+  /// (or one group alone), each under its own heading. Returns the bottom.
+  double _kids(double x0, double w, double top, Offset from, FamilyBranch b, {bool wide = false}) {
+    final groups = <(List<Person>, _Tone)>[
+      if (b.sons.isNotEmpty) (b.sons, _son),
+      if (b.daughters.isNotEmpty) (b.daughters, _daughter),
+    ];
+    final forkY = top - _drop * 0.7;
+    if (groups.length == 1) {
+      final n = groups.first.$1.length;
+      final gw = wide && n >= 6 ? w : math.min(w, wide ? 230.0 : w);
+      final gx = x0 + (w - gw) / 2;
+      lines.add([from, Offset(from.dx, forkY), Offset(gx + gw / 2, forkY), Offset(gx + gw / 2, top)]);
+      return _group(gx, gw, top, groups.first.$1, groups.first.$2);
+    }
+    const gap = 8.0;
+    final gw = (w - gap) / 2;
+    var bottom = top;
+    lines.add([from, Offset(from.dx, forkY)]);
+    for (var i = 0; i < 2; i++) {
+      final gx = x0 + w - (i + 1) * gw - i * gap;
+      final cx = gx + gw / 2;
+      lines.add([Offset(from.dx, forkY), Offset(cx, forkY), Offset(cx, top)]);
+      bottom = math.max(bottom, _group(gx, gw, top, groups[i].$1, groups[i].$2));
+    }
+    dots.add(Offset(from.dx, forkY));
+    return bottom;
+  }
+
+  /// A heading and its children, each child joined to a gold rail.
+  double _group(double x0, double w, double y, List<Person> kids, _Tone tone) {
+    final pw = math.min(w - 4, 132.0);
+    final pill = Rect.fromLTWH(x0 + (w - pw) / 2, y, pw, _pillH);
+    _put(pill, _GroupPill(tone, kids.length));
+    final n = kids.length;
+    final cols = (w >= 300 && n >= 4) || (w >= 186 && n >= 7) ? 2 : 1;
+    final top = pill.bottom + 14;
+    final rows = (n / cols).ceil();
+    double mid(int row) => top + row * (_chipH + _chipGap) + _chipH / 2;
+    final lastMid = mid(rows - 1);
+    if (cols == 1) {
+      final railX = x0 + w - 9;
+      final chipL = x0 + 2, chipR = railX - 12;
+      lines.add([
+        Offset(pill.center.dx, pill.bottom),
+        Offset(pill.center.dx, pill.bottom + 7),
+        Offset(railX, pill.bottom + 7),
+        Offset(railX, lastMid),
+      ]);
+      for (var i = 0; i < n; i++) {
+        final m = mid(i);
+        lines.add([Offset(railX, m), Offset(chipR, m)]);
+        _put(Rect.fromLTRB(chipL, m - _chipH / 2, chipR, m + _chipH / 2), _ChildChip(g.nameOf(kids[i]), tone, deceased: !kids[i].isAlive));
+      }
+    } else {
+      final railX = x0 + w / 2;
+      lines.add([Offset(railX, pill.bottom), Offset(railX, lastMid)]);
+      for (var i = 0; i < n; i++) {
+        final m = mid(i ~/ 2);
+        final right = i.isEven;
+        final l = right ? railX + 12 : x0 + 2;
+        final r = right ? x0 + w - 2 : railX - 12;
+        lines.add([Offset(railX, m), Offset(right ? l : r, m)]);
+        _put(Rect.fromLTRB(l, m - _chipH / 2, r, m + _chipH / 2), _ChildChip(g.nameOf(kids[i]), tone, deceased: !kids[i].isAlive));
+      }
+    }
+    return top + rows * (_chipH + _chipGap) - _chipGap;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Painters
+
+Path _rounded(List<Offset> pts, double r) {
+  final pts2 = <Offset>[pts.first];
+  for (final p in pts.skip(1)) {
+    if ((p - pts2.last).distance > 0.01) pts2.add(p);
+  }
+  final path = Path()..moveTo(pts2.first.dx, pts2.first.dy);
+  for (var i = 1; i < pts2.length - 1; i++) {
+    final a = pts2[i - 1], b = pts2[i], c = pts2[i + 1];
+    final d1 = (b - a).distance, d2 = (c - b).distance;
+    final rr = math.min(r, math.min(d1, d2) / 2);
+    final p1 = b - (b - a) / d1 * rr;
+    final p2 = b + (c - b) / d2 * rr;
+    path.lineTo(p1.dx, p1.dy);
+    path.quadraticBezierTo(b.dx, b.dy, p2.dx, p2.dy);
+  }
+  path.lineTo(pts2.last.dx, pts2.last.dy);
+  return path;
+}
+
+class _LinkPainter extends CustomPainter {
+  _LinkPainter(this.l);
+  final _TreeLayout l;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shadow = Paint()
+      ..color = const Color(0x99000000)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6);
+    final gold = Paint()
+      ..color = _gold
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final shine = Paint()
+      ..color = _goldLight.withValues(alpha: 0.85)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9
+      ..strokeCap = StrokeCap.round;
+    final paths = [for (final pts in l.lines) _rounded(pts, 10)];
+    for (final p in paths) {
+      canvas.drawPath(p.shift(const Offset(0, 2)), shadow);
+    }
+    for (final p in paths) {
+      canvas.drawPath(p, gold);
+    }
+    for (final p in paths) {
+      canvas.drawPath(p.shift(const Offset(-0.4, -0.6)), shine);
+    }
+    for (final d in l.dots) {
+      canvas.drawCircle(d + const Offset(0, 1.5), 5, Paint()..color = const Color(0x88000000));
+      canvas.drawCircle(
+        d,
+        4.6,
+        Paint()
+          ..shader = const RadialGradient(
+            center: Alignment(-0.4, -0.5),
+            colors: [Color(0xFFFFF4C4), Color(0xFFB8861F)],
+          ).createShader(Rect.fromCircle(center: d, radius: 4.6)),
+      );
+    }
+    for (final c in l.rings) {
+      // Two interlaced rings between husband and wife.
+      canvas.drawCircle(c + const Offset(0, 2), 15, Paint()..color = const Color(0x99000000)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+      canvas.drawCircle(
+        c,
+        15,
+        Paint()
+          ..shader = const RadialGradient(colors: [Color(0xFF0F5A40), Color(0xFF04241A)])
+              .createShader(Rect.fromCircle(center: c, radius: 15)),
+      );
+      canvas.drawCircle(c, 15, Paint()..color = _gold..style = PaintingStyle.stroke..strokeWidth = 1.8);
+      final ring = Paint()
+        ..color = _goldLight
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2;
+      canvas.drawCircle(c + const Offset(-3.6, 0), 5.6, ring);
+      canvas.drawCircle(c + const Offset(3.6, 0), 5.6, ring);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LinkPainter old) => old.l != l;
+}
+
+class _FramePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outer = RRect.fromRectAndRadius(
+      Rect.fromLTWH(10, 10, size.width - 20, size.height - 20),
+      const Radius.circular(30),
+    );
+    final inner = outer.deflate(5);
+    canvas.drawRRect(
+      outer,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: _rim,
+          stops: _rimStops,
+        ).createShader(outer.outerRect),
+    );
+    canvas.drawRRect(
+      inner,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..color = _gold.withValues(alpha: 0.55),
+    );
+    // Small diamonds at the middle of each side.
+    final dia = Paint()..color = _gold;
+    for (final c in [
+      Offset(size.width / 2, 10),
+      Offset(size.width / 2, size.height - 10),
+      Offset(10, size.height / 2),
+      Offset(size.width - 10, size.height / 2),
+    ]) {
+      final p = Path()
+        ..moveTo(c.dx, c.dy - 5)
+        ..lineTo(c.dx + 5, c.dy)
+        ..lineTo(c.dx, c.dy + 5)
+        ..lineTo(c.dx - 5, c.dy)
+        ..close();
+      canvas.drawPath(p, dia);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FramePainter old) => false;
+}
+
+/// The legend's sample: a small box with the mourning ribbon across its corner.
+class _MournSample extends StatelessWidget {
+  const _MournSample();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 22,
+    height: 13,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(4),
+      border: Border.all(color: _gold, width: 1),
+      gradient: const LinearGradient(colors: [Color(0xFF5E7F73), Color(0xFF2F4A40)]),
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: const _MourningRibbon(reach: 9, thickness: 2.4),
+    ),
+  );
+}
