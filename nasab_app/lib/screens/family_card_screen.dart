@@ -21,6 +21,36 @@ final _goldOutline = OutlinedButton.styleFrom(
   side: const BorderSide(color: AppColors.gold500),
 );
 
+/// The card as PNG bytes at its fixed size (1320 × 2868), whatever shape
+/// the screen gave it: drawn once, off screen, from the same widget.
+Future<Uint8List> familyCardPng(BuildContext context, FamilyCard card, Genealogy g) async {
+  final key = GlobalKey();
+  final entry = OverlayEntry(
+    builder: (_) => Positioned(
+      left: -10000,
+      top: 0,
+      child: RepaintBoundary(
+        key: key,
+        child: FamilyCardView(card: card, genealogy: g),
+      ),
+    ),
+  );
+  Overlay.of(context).insert(entry);
+  try {
+    await WidgetsBinding.instance.endOfFrame;
+    final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: FamilyCardView.pixelRatio);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      return data!.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    entry.remove();
+  }
+}
+
 void openFamilyCard(BuildContext context, int personId) {
   Navigator.push(
     context,
@@ -39,7 +69,6 @@ class FamilyCardScreen extends StatefulWidget {
 }
 
 class _FamilyCardScreenState extends State<FamilyCardScreen> {
-  final _card = GlobalKey();
   final _shareButton = GlobalKey();
   bool _busy = false;
 
@@ -50,22 +79,10 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
     precacheImage(const AssetImage(NasabLogo.asset), context);
   }
 
-  /// The card as PNG bytes, drawn from the same widget that is on screen.
-  Future<Uint8List> _png() async {
-    final boundary = _card.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: FamilyCardView.pixelRatio);
-    try {
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      return data!.buffer.asUint8List();
-    } finally {
-      image.dispose();
-    }
-  }
-
-  Future<void> _share() async {
+  Future<void> _share(FamilyCard card, Genealogy g) async {
     setState(() => _busy = true);
     try {
-      final bytes = await _png();
+      final bytes = await familyCardPng(context, card, g);
       final name = 'nasab-family-${widget.personId}.png';
       final box = _shareButton.currentContext?.findRenderObject() as RenderBox?;
       await SharePlus.instance.share(
@@ -117,17 +134,22 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            // The card takes the screen's proportions, so its frame reaches the
+            // edges of the phone and the tree uses the room (any phone width).
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.contain,
-                    child: RepaintBoundary(
-                      key: _card,
-                      child: FamilyCardView(card: card, genealogy: g),
-                    ),
-                  ),
+                padding: const EdgeInsets.fromLTRB(0, 4, 0, 6),
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final height = (FamilyCardView.size.width * box.maxHeight / box.maxWidth)
+                        .clamp(FamilyCardView.minHeight, FamilyCardView.maxHeight);
+                    return Center(
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: FamilyCardView(card: card, genealogy: g, height: height),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -141,7 +163,7 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                     backgroundColor: AppColors.gold500,
                     foregroundColor: AppColors.emerald950,
                   ),
-                  onPressed: _busy ? null : _share,
+                  onPressed: _busy ? null : () => _share(card, g),
                   icon: _busy
                       ? const SizedBox(
                           width: 18,

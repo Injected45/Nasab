@@ -12,12 +12,23 @@ import 'logo.dart';
 /// (440 × 956 points; 1320 × 2868 pixels at ×3). The size is fixed and the
 /// phone's font setting is ignored, so the image is the same on every device.
 class FamilyCardView extends StatelessWidget {
-  const FamilyCardView({super.key, required this.card, required this.genealogy});
+  const FamilyCardView({super.key, required this.card, required this.genealogy, this.height = 956});
 
   final FamilyCard card;
   final Genealogy genealogy;
 
+  /// The card's height for its fixed width of 440. The shared image is always
+  /// [size] (1320 × 2868); on screen the card takes the phone's proportions so
+  /// its frame reaches the edges of the screen and the tree fills the room
+  /// (owner, 2026-12-10: «نهاية إطار البطاقة على عرض الجهاز … على حسب عرض
+  /// الهاتف»).
+  final double height;
+
   static const size = Size(440, 956);
+
+  /// The heights a screen may ask for: shorter cards shrink a large tree,
+  /// taller ones leave it room.
+  static const minHeight = 640.0, maxHeight = 1150.0;
   static const pixelRatio = 3.0;
 
   @override
@@ -29,7 +40,11 @@ class FamilyCardView extends StatelessWidget {
         textDirection: TextDirection.rtl,
         child: DefaultTextStyle(
           style: const TextStyle(fontFamily: 'Amiri', color: Colors.white),
-          child: SizedBox.fromSize(size: size, child: _Card(card: card, g: genealogy)),
+          child: SizedBox(
+            width: size.width,
+            height: height,
+            child: _Card(card: card, g: genealogy, height: height),
+          ),
         ),
       ),
     );
@@ -69,9 +84,10 @@ const _bgBottom = Color(0xFF0B4733);
 // The card
 
 class _Card extends StatelessWidget {
-  const _Card({required this.card, required this.g});
+  const _Card({required this.card, required this.g, required this.height});
   final FamilyCard card;
   final Genealogy g;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +124,8 @@ class _Card extends StatelessWidget {
           Positioned(
             left: 70,
             right: 70,
-            top: 330,
+            // A little above the middle, whatever the card's height (330 of 956).
+            top: height * 0.476 - 125,
             child: Opacity(
               opacity: 0.06,
               // The emblem is a ring on a square photo: clip it round so no square shows.

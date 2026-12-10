@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:nasab_app/state/family_store.dart';
 import 'package:nasab_app/domain/family_card.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/marriage.dart';
@@ -273,5 +275,55 @@ void main() {
       expect(find.text('عبدالله محمد أبوفراج محمود الشوبكي'), findsOneWidget);
       expect(find.textContaining('الشوبكي عبدالمولى'), findsNothing);
     });
+  });
+
+  // Owner, 2026-12-10: the card's frame reaches the edges of the phone, on any
+  // phone; the shared image keeps its fixed size.
+  testWidgets('every family fits a short and a tall card (the phone shapes) without overflow', (tester) async {
+    tester.view.physicalSize = const Size(1320, 3450);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final people = g.persons.where((p) => g.kidsOf(p).isNotEmpty || g.marriagesOf(p.id).isNotEmpty || g.marriagesOfWife(p.id).isNotEmpty);
+    for (final h in [FamilyCardView.minHeight, FamilyCardView.maxHeight]) {
+      for (final p in people) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topCenter,
+              child: FamilyCardView(key: ValueKey('$h-${p.id}'), card: FamilyCard.of(g, p), genealogy: g, height: h),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: 'height $h, the card of ${p.id} ${p.firstName}');
+      }
+    }
+  });
+
+  for (final phone in const [Size(393, 852), Size(412, 915), Size(430, 932)]) {
+    testWidgets('on a ${phone.width.toInt()}×${phone.height.toInt()} phone the card spans the screen width', (tester) async {
+      await pumpApp(tester, size: phone);
+      openFamilyCard(tester.element(find.byType(Scaffold).first), 7);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(find.byType(FamilyCardView));
+      expect(card.width, closeTo(phone.width, 1.5));
+      expect(card.left, closeTo(0, 1));
+    });
+  }
+
+  testWidgets('the shared image keeps its fixed size (1320 × 2868) whatever the screen', (tester) async {
+    await pumpApp(tester, size: const Size(393, 852));
+    openFamilyCard(tester.element(find.byType(Scaffold).first), 7);
+    await tester.pumpAndSettle();
+    final ctx = tester.element(find.byType(FamilyCardScreen));
+    final gg = ctx.read<FamilyStore>().genealogy;
+    final bytesFuture = familyCardPng(ctx, FamilyCard.of(gg, gg.byId(7)!), gg);
+    await tester.pump();
+    final bytes = (await tester.runAsync(() => bytesFuture))!;
+    // PNG header: width and height, big-endian, at bytes 16 and 20.
+    int be(int at) => (bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3];
+    expect((be(16), be(20)), (1320, 2868));
+    await tester.pumpAndSettle();
+    expect(find.byType(FamilyCardView), findsOneWidget, reason: 'the off-screen copy is gone');
   });
 }
