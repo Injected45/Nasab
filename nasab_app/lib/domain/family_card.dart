@@ -140,12 +140,16 @@ abstract final class CardNasab {
   }
 }
 
-/// One generation of the upward card: the man on the line, and his brothers
-/// (for the person himself, his brothers and sisters).
+/// One generation of the upward card: the person on the line, and the
+/// brothers (for the person himself, and for a woman on the line, the brothers
+/// and sisters). [partnerName] stands beside: the other parent of the next
+/// person on the line (his mother beside his father; علي beside فاطمة).
 class AncestryLevel {
-  const AncestryLevel({required this.person, required this.siblings});
+  const AncestryLevel({required this.person, required this.siblings, this.partner, this.partnerName});
   final Person person;
   final List<Person> siblings;
+  final Person? partner;
+  final String? partnerName;
 }
 
 /// The upward card (owner, 2026-12-10: «بطاقة لأعلى … من والده وأمه وإخوته
@@ -153,27 +157,35 @@ class AncestryLevel {
 /// the person, one generation per row, each with his brothers (the uncles and
 /// great-uncles of the person); the person's own row shows his brothers and
 /// sisters, and his mother stands beside his father.
+///
+/// برعاص himself, and the men of his line above him, go up to رسول الله ﷺ
+/// instead (owner, 2026-12-10: «عرض نسب محمد برعاص لأعلى إلى رسول الله صلى
+/// الله عليه وسلم»), through فاطمة الزهراء with علي beside her.
 class AncestryCard {
   const AncestryCard({
     required this.main,
     required this.levels,
-    this.mother,
-    this.motherName,
     this.lineOnly = false,
+    this.toProphet = false,
   });
 
   /// The names of the line alone, one under the other ([bare]).
   final bool lineOnly;
 
+  /// The line ends at رسول الله ﷺ, not at برعاص.
+  final bool toProphet;
+
   final Person main;
 
-  /// From برعاص (first) down to [main] (last).
+  /// From the top of the line (first) down to [main] (last).
   final List<AncestryLevel> levels;
 
-  /// The mother: her record when the tree has one, else the name of the
-  /// marriage he was born of.
-  final Person? mother;
-  final String? motherName;
+  AncestryLevel? get _parentRow => levels.length >= 2 ? levels[levels.length - 2] : null;
+
+  /// The other parent, beside the one on the line: his mother (her record when
+  /// the tree has one, else the name of the marriage he was born of).
+  Person? get mother => _parentRow?.partner;
+  String? get motherName => _parentRow?.partnerName;
 
   int get generations => levels.length - 1;
 
@@ -183,34 +195,58 @@ class AncestryCard {
     main: main,
     levels: [for (final l in levels) AncestryLevel(person: l.person, siblings: const [])],
     lineOnly: true,
+    toProphet: toProphet,
   );
 
-  /// Null when [p] is not a descendant of محمد الملقب برعاص (or is he himself).
+  /// Null when [p] is neither a descendant of محمد الملقب برعاص nor برعاص or
+  /// one of the men of his line up to the Prophet ﷺ.
   static AncestryCard? of(Genealogy g, Person p) {
     final top = g.persons.where((x) => x.nickname == 'برعاص').firstOrNull;
     if (top == null) return null;
     final chain = g.ancestorsOf(p.id);
     final i = chain.indexWhere((a) => a.id == top.id);
-    if (i <= 0) return null;
-    final line = chain.sublist(0, i + 1).reversed.toList();
+    if (i > 0) return _build(g, p, chain.sublist(0, i + 1).reversed.toList(), toProphet: false);
+    // برعاص and the line above him: up to the Prophet ﷺ.
+    final path = g.pathToProphet(top);
+    if (path == null) return null;
+    final line = [for (final (x, _) in path.reversed) x, top];
+    final j = line.indexWhere((x) => x.id == p.id);
+    if (j <= 0) return null;
+    return _build(g, p, line.sublist(0, j + 1), toProphet: true);
+  }
+
+  /// [line] runs from the top down to [p].
+  static AncestryCard _build(Genealogy g, Person p, List<Person> line, {required bool toProphet}) {
     final levels = <AncestryLevel>[];
-    for (final x in line) {
-      final parent = x.id == top.id ? null : g.byId(x.fatherId ?? x.motherId);
+    for (var n = 0; n < line.length; n++) {
+      final x = line[n];
+      final parent = n == 0 ? null : line[n - 1];
       final siblings = parent == null
           ? const <Person>[]
           : [
               for (final k in g.kidsOf(parent))
-                if (k.id != x.id && (x.id == p.id || k.gender != Gender.female)) k,
+                if (k.id != x.id && (x.id == p.id || x.gender == Gender.female || k.gender != Gender.female)) k,
             ];
-      levels.add(AncestryLevel(person: x, siblings: siblings));
+      // Beside him: the other parent of the next one on the line.
+      Person? partner;
+      String? partnerName;
+      if (n + 1 < line.length) {
+        final next = line[n + 1];
+        final marriage = g.marriageById(next.marriageId);
+        if (x.gender == Gender.female) {
+          // A woman on the line (فاطمة): her husband, the father.
+          partner = g.byId(next.fatherId) ?? g.byId(marriage?.husbandId);
+          partnerName = partner == null ? null : g.nameOf(partner);
+        } else if (n + 1 == line.length - 1) {
+          // The person's father: his mother beside him. The marriage's wife
+          // name is the full one («كاملة يونس فضيل …»).
+          partner = g.motherOf(next);
+          partnerName = marriage?.wifeName ?? partner?.firstName;
+        }
+        if ((partnerName ?? '').isEmpty) partnerName = null;
+      }
+      levels.add(AncestryLevel(person: x, siblings: siblings, partner: partner, partnerName: partnerName));
     }
-    final mother = g.motherOf(p);
-    return AncestryCard(
-      main: p,
-      levels: levels,
-      mother: mother,
-      // The marriage's wife name is the full one («كاملة يونس فضيل …»).
-      motherName: g.marriageById(p.marriageId)?.wifeName ?? mother?.firstName,
-    );
+    return AncestryCard(main: p, levels: levels, toProphet: toProphet);
   }
 }

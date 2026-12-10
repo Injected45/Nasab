@@ -52,18 +52,24 @@ Future<Uint8List> familyCardPng(BuildContext context, FamilyCard card, Genealogy
   }
 }
 
-void openFamilyCard(BuildContext context, int personId) {
+/// [up] and [bare] open it on the upward card (with or without details), the
+/// way the card it was opened from was showing.
+void openFamilyCard(BuildContext context, int personId, {bool up = false, bool bare = false}) {
   Navigator.push(
     context,
-    MaterialPageRoute(builder: (_) => FamilyCardScreen(personId: personId)),
+    MaterialPageRoute(builder: (_) => FamilyCardScreen(personId: personId, up: up, bare: bare)),
   );
 }
 
 /// Shows the family card of one person (by id, so two people with the same
 /// name are never confused) and shares it as a 1320 × 2868 PNG.
 class FamilyCardScreen extends StatefulWidget {
-  const FamilyCardScreen({super.key, required this.personId});
+  const FamilyCardScreen({super.key, required this.personId, this.up = false, this.bare = false});
   final int personId;
+
+  /// Opened on the upward card (when the person has one), with or without details.
+  final bool up;
+  final bool bare;
 
   @override
   State<FamilyCardScreen> createState() => _FamilyCardScreenState();
@@ -74,10 +80,10 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
   bool _busy = false;
 
   /// The upward card (owner, 2026-12-10): the person's line up to برعاص.
-  bool _up = false;
+  late bool _up = widget.up;
 
   /// The upward card as the line alone, without brothers or mother.
-  bool _bare = false;
+  late bool _bare = widget.bare;
 
   @override
   void didChangeDependencies() {
@@ -104,6 +110,14 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// A name tapped on the card: his own card, as if opened from outside,
+  /// shown the same way (owner, 2026-12-10: «أتحرك بين البطاقات وبين الأسر من
+  /// داخل البطاقات بدون الخروج لواجهة التطبيق»). Back returns to this one.
+  void _open(Person p) {
+    if (_busy || p.id == widget.personId) return;
+    openFamilyCard(context, p.id, up: _up, bare: _bare);
   }
 
   Future<void> _chooseAlive(FamilyCard card, Genealogy g) async {
@@ -157,9 +171,13 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                     selectedBackgroundColor: AppColors.gold500,
                     side: const BorderSide(color: AppColors.gold500),
                   ),
-                  segments: const [
-                    ButtonSegment(value: false, icon: Icon(Icons.south_rounded), label: Text('الأسرة')),
-                    ButtonSegment(value: true, icon: Icon(Icons.north_rounded), label: Text('النسب إلى برعاص')),
+                  segments: [
+                    const ButtonSegment(value: false, icon: Icon(Icons.south_rounded), label: Text('الأسرة')),
+                    ButtonSegment(
+                      value: true,
+                      icon: const Icon(Icons.north_rounded),
+                      label: Text(ancestry.toProphet ? 'النسب إلى رسول الله $kSalla' : 'النسب إلى برعاص'),
+                    ),
                   ],
                   selected: {_up},
                   onSelectionChanged: _busy ? null : (s) => setState(() => _up = s.first),
@@ -200,13 +218,17 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                       child: FittedBox(
                         fit: BoxFit.contain,
                         child: up != null
-                            ? AncestryCardView(card: up, genealogy: g, height: height)
-                            : FamilyCardView(card: card, genealogy: g, height: height),
+                            ? AncestryCardView(card: up, genealogy: g, height: height, onOpen: _open)
+                            : FamilyCardView(card: card, genealogy: g, height: height, onOpen: _open),
                       ),
                     );
                   },
                 ),
               ),
+            ),
+            const Text(
+              'اضغط أي اسم في البطاقة لتفتح بطاقته',
+              style: TextStyle(fontSize: 12, color: AppColors.gold400),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),

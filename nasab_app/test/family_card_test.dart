@@ -336,9 +336,11 @@ void main() {
       for (final p in g.persons) {
         final a = AncestryCard.of(g, p);
         final under = p.id != top.id && g.isUnder(p.id, top.id);
-        expect(a != null, under, reason: '${p.id} ${p.firstName}');
+        if (!under) continue; // برعاص and his line: the Prophet's card, below
+        expect(a, isNotNull, reason: '${p.id} ${p.firstName}');
         if (a == null) continue;
         count++;
+        expect(a.toProphet, isFalse);
         expect(a.levels.first.person.id, top.id);
         expect(a.levels.last.person.id, p.id);
         for (var i = 1; i < a.levels.length; i++) {
@@ -346,13 +348,55 @@ void main() {
           expect(x.fatherId ?? x.motherId, a.levels[i - 1].person.id, reason: '${p.id}: the line is unbroken');
           final sibs = a.levels[i].siblings;
           expect(sibs.map((s) => s.id), isNot(contains(x.id)));
-          if (i < a.levels.length - 1) {
-            expect(sibs.where((s) => s.gender == Gender.female), isEmpty, reason: 'uncles are brothers');
+          if (i < a.levels.length - 1 && x.gender == Gender.male) {
+            expect(sibs.where((s) => s.gender == Gender.female), isEmpty, reason: 'uncles are brothers (a woman on the line has her sisters)');
           }
         }
         expect(a.levels.first.siblings, isEmpty);
       }
       expect(count, greaterThan(150));
+    });
+
+    test('برعاص and the men of his line go up to رسول الله ﷺ, through فاطمة with علي beside her', () {
+      final top = baras();
+      final a = AncestryCard.of(g, top)!;
+      expect(a.toProphet, isTrue);
+      final prophet = a.levels.first.person;
+      expect(g.isProphet(prophet), isTrue);
+      expect(a.levels.last.person.id, top.id);
+      final fatima = a.levels[1];
+      expect(fatima.person.gender, Gender.female);
+      expect(g.kidsOf(prophet).map((k) => k.id), contains(fatima.person.id));
+      expect(fatima.siblings.any((s) => s.gender == Gender.female), isTrue, reason: 'her sisters too');
+      final hasan = a.levels[2].person;
+      expect(fatima.partner?.id, hasan.fatherId, reason: 'علي beside فاطمة');
+      expect(fatima.partnerName, g.nameOf(g.byId(hasan.fatherId)!));
+      // the line is unbroken: each one is a child of the one above
+      for (var i = 1; i < a.levels.length; i++) {
+        expect(g.kidsOf(a.levels[i - 1].person).map((k) => k.id), contains(a.levels[i].person.id));
+      }
+      // every man of the line between has the same card, cut at him
+      for (final l in a.levels.skip(1)) {
+        final b = AncestryCard.of(g, l.person)!;
+        expect(b.toProphet, isTrue);
+        expect(b.levels.map((x) => x.person.id), a.levels.map((x) => x.person.id).take(b.levels.length));
+      }
+      expect(AncestryCard.of(g, prophet), isNull);
+      expect(AncestryCard.of(g, g.byId(33)!), isNull, reason: 'علي is beside the line, not on it');
+    });
+
+    testWidgets('the family card of برعاص is titled with his title', (tester) async {
+      tester.view.physicalSize = const Size(1320, 2868);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final top = baras();
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, top), genealogy: g)));
+      expect(find.text('نسب محمد الملقب برعاص'), findsOneWidget);
+      expect(find.textContaining('أسرة محمد'), findsNothing);
+      await tester.pumpWidget(MaterialApp(home: AncestryCardView(card: AncestryCard.of(g, top)!, genealogy: g)));
+      expect(find.text('نسب محمد الملقب برعاص'), findsOneWidget);
+      expect(find.text('الأجيال حتى رسول الله ﷺ'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     test('the mother is named from the marriage he was born of', () {
@@ -451,6 +495,64 @@ void main() {
       await tester.tap(find.text('بالتفاصيل'));
       await tester.pumpAndSettle();
       expect(find.text(gg.nameOf(sister)), findsWidgets);
+    });
+
+    testWidgets('برعاص himself: the switch goes up to رسول الله ﷺ, with and without details', (tester) async {
+      await openCard(tester, baras().id);
+      await tester.tap(find.text('النسب إلى رسول الله ﷺ'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AncestryCardView), findsOneWidget);
+      expect(find.text('فاطمة'), findsWidgets);
+      await tester.tap(find.text('بدون تفاصيل'));
+      await tester.pumpAndSettle();
+      expect(find.text('فاطمة'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a name on the card opens his own card; back returns (owner, 2026-12-10)', (tester) async {
+      final store = await openCard(tester, 132);
+      final gg = store.genealogy;
+      final kid = gg.kidsOf(gg.byId(132)!).firstWhere((k) => gg.kidsOf(k).isNotEmpty);
+      expect(find.byKey(const ValueKey('card-open-132')), findsNothing, reason: 'the person of the card is not a link');
+      await tester.tap(find.byKey(ValueKey('card-open-${kid.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(2));
+      expect(find.text('أسرة ${gg.nameOf(kid)}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // and on from there, down to his own son's family
+      final grandson = gg.kidsOf(kid).first;
+      await tester.tap(find.byKey(ValueKey('card-open-${grandson.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(3));
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsOneWidget);
+      expect(find.text('أسرة ${gg.nameOf(gg.byId(132)!)}'), findsOneWidget);
+    });
+
+    testWidgets('from the upward card a name opens his upward card, the same way shown', (tester) async {
+      final store = await openCard(tester, 216);
+      final gg = store.genealogy;
+      await tester.tap(find.text('النسب إلى برعاص'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('بدون تفاصيل'));
+      await tester.pumpAndSettle();
+      final father = gg.byId(gg.byId(216)!.fatherId)!;
+      await tester.tap(find.byKey(ValueKey('card-open-${father.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(2));
+      expect(find.text('نسب ${gg.nameOf(father)}'), findsOneWidget);
+      final shown = tester.widget<AncestryCardView>(find.byType(AncestryCardView));
+      expect(shown.card.main.id, father.id);
+      expect(shown.card.lineOnly, isTrue);
+    });
+
+    testWidgets('the shared image has no links', (tester) async {
+      final p = g.byId(132)!;
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, p), genealogy: g)));
+      expect(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('card-open-')), findsNothing);
     });
 
     testWidgets('no switch for someone outside the line of برعاص', (tester) async {
