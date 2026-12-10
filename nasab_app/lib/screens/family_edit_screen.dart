@@ -131,6 +131,7 @@ class _BranchSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!card.mainIsFemale && branch?.marriage != null) _WifeStatus(marriage: branch!.marriage!),
+          if (!card.mainIsFemale && branch?.marriage != null) _WifeNotes(marriage: branch!.marriage!),
           if (!card.mainIsFemale && (branch?.unclassified ?? false) && kids.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -502,6 +503,114 @@ class _AssignMotherDialogState extends State<_AssignMotherDialog> {
           onPressed: _kids.isEmpty ? null : () => Navigator.pop(context, (wife: _wife, kids: _kids.toList())),
           child: Text(_wife == null ? 'التالي' : 'حفظ'),
         ),
+      ],
+    );
+  }
+}
+
+/// Notes about a wife (owner, 2026-12-10: «أكتب معلومات عن الزوجة ولا تظهر في
+/// عرض البطاقات … تظهر أثناء الفحص»). Kept in her record's biography: shown here,
+/// in the family editor, and on her own page, never on the tree's boxes or the
+/// family card. A wife known by name only gets her record when her status is
+/// chosen, and her notes after that.
+class _WifeNotes extends StatelessWidget {
+  const _WifeNotes({required this.marriage});
+  final Marriage marriage;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<FamilyStore>();
+    final wife = store.genealogy.byId(marriage.wifeId);
+    const note = TextStyle(color: AppColors.ink500, fontSize: 13);
+    if (wife == null) {
+      return const Padding(
+        padding: EdgeInsets.only(bottom: 8),
+        child: Text('معلومات الزوجة: حدّد حالتها أولاً لتُفتح لها صفحة تُكتب فيها المعلومات.', style: note),
+      );
+    }
+    final bio = (wife.bio ?? '').trim();
+    return Container(
+      key: ValueKey('wife-notes-${marriage.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 10),
+      decoration: BoxDecoration(
+        color: AppColors.sand50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.gold100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('معلومات الزوجة', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              IconButton(
+                key: ValueKey('wife-notes-edit-${marriage.id}'),
+                tooltip: 'كتابة المعلومات',
+                icon: const Icon(Icons.edit_note_rounded),
+                onPressed: () => _edit(context, wife),
+              ),
+            ],
+          ),
+          Text(bio.isEmpty ? 'لا معلومات بعد.' : bio, style: bio.isEmpty ? note : const TextStyle(height: 1.6)),
+          const SizedBox(height: 4),
+          const Text('لا تظهر في البطاقات ولا في مربعات الشجرة.', style: note),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _edit(BuildContext context, Person wife) async {
+    final store = context.read<FamilyStore>();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) => _NotesDialog(title: 'معلومات «${marriage.wifeName}»', initial: wife.bio ?? ''),
+    );
+    if (text == null || !context.mounted) return;
+    final r = await store.setBio(wife.id, text);
+    if (context.mounted) showToast(context, r.message);
+  }
+}
+
+class _NotesDialog extends StatefulWidget {
+  const _NotesDialog({required this.title, required this.initial});
+  final String title;
+  final String initial;
+
+  @override
+  State<_NotesDialog> createState() => _NotesDialogState();
+}
+
+class _NotesDialogState extends State<_NotesDialog> {
+  late final _text = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const Key('wife-notes-field'),
+        controller: _text,
+        autofocus: true,
+        minLines: 4,
+        maxLines: 10,
+        inputFormatters: kWesternDigits,
+        decoration: const InputDecoration(
+          hintText: 'نسبها، قبيلتها، أخبارها…',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: const Text('حفظ')),
       ],
     );
   }

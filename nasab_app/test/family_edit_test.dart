@@ -29,7 +29,7 @@ void main() {
   });
 
   Future<void> open(WidgetTester tester, int id, {String role = 'super_admin', bool viaCard = false}) async {
-    tester.view.physicalSize = const Size(430, 1600);
+    tester.view.physicalSize = const Size(430, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final t = RealTree.load();
@@ -310,5 +310,29 @@ void main() {
     final s2 = tester.widget<SegmentedButton<bool>>(find.byKey(const ValueKey('wife-status-120')));
     expect(s2.onSelectionChanged, isNull);
     expect(find.text('حالتها غير مسجّلة بعد؛ تسجيلها للإدارة العليا.'), findsWidgets);
+  });
+
+  testWidgets('notes about a wife: saved in her record, shown in the editor, never on the card', (tester) async {
+    await open(tester, 268); // صالح, wife مرزوقة linked to her record 294
+    await tapKey(tester, const ValueKey('wife-notes-edit-132'));
+    await tester.enterText(find.byKey(const Key('wife-notes-field')), 'من بيت عبدالرسول، أم أولاده جميعاً');
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    expect(updates().single['update'], 294);
+    expect((updates().single['fields'] as Map)['bio'], 'من بيت عبدالرسول، أم أولاده جميعاً');
+    expect(find.text('من بيت عبدالرسول، أم أولاده جميعاً'), findsOneWidget);
+    // The family card (the boxes shown outside) never carries the notes.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FamilyCardView(card: FamilyCard.of(store.genealogy, store.genealogy.byId(268)!), genealogy: store.genealogy),
+      ),
+    );
+    expect(find.textContaining('من بيت عبدالرسول'), findsNothing);
+  });
+
+  testWidgets('a wife known by name only: her notes wait for her status', (tester) async {
+    await open(tester, 132);
+    expect(find.byKey(const ValueKey('wife-notes-edit-126')), findsNothing);
+    expect(find.textContaining('حدّد حالتها أولاً'), findsWidgets);
   });
 }

@@ -403,6 +403,18 @@ class FamilyStore extends ChangeNotifier {
     return m;
   }
 
+  /// Saves [bio] as [id]'s biography (a wife's notes: shown on her page and in
+  /// the family editor, never on the tree's boxes or the family card).
+  Future<StoreResult> setBio(int id, String bio) {
+    final p = genealogy.byId(id);
+    if (p == null) return Future.value(const StoreResult(false, 'هذا السجل لم يعد موجوداً.'));
+    final text = bio.trim();
+    if ((p.bio ?? '').trim() == text) {
+      return Future.value(const StoreResult(true, 'لا توجد تغييرات للحفظ.'));
+    }
+    return _write(() => repo.updatePerson(id, {'bio': text.isEmpty ? null : text}, p.version));
+  }
+
   /// Links the wife of [m] (recorded by name only) to her own record [wifeId]
   /// in the tree, so she carries her own alive/deceased status.
   Future<StoreResult> linkWife(Marriage m, int wifeId) async {
