@@ -154,7 +154,16 @@ class AncestryLevel {
 /// great-uncles of the person); the person's own row shows his brothers and
 /// sisters, and his mother stands beside his father.
 class AncestryCard {
-  const AncestryCard({required this.main, required this.levels, this.mother, this.motherName});
+  const AncestryCard({
+    required this.main,
+    required this.levels,
+    this.mother,
+    this.motherName,
+    this.lineOnly = false,
+  });
+
+  /// The names of the line alone, one under the other ([bare]).
+  final bool lineOnly;
 
   final Person main;
 
@@ -167,6 +176,14 @@ class AncestryCard {
   final String? motherName;
 
   int get generations => levels.length - 1;
+
+  /// The line alone (owner, 2026-12-10: «بدون تفاصيل … اسم الشخص واسم أبيه
+  /// وجده إلى برعاص بدون فروع»): no brothers, no mother.
+  AncestryCard get bare => AncestryCard(
+    main: main,
+    levels: [for (final l in levels) AncestryLevel(person: l.person, siblings: const [])],
+    lineOnly: true,
+  );
 
   /// Null when [p] is not a descendant of محمد الملقب برعاص (or is he himself).
   static AncestryCard? of(Genealogy g, Person p) {

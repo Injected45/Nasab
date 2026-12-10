@@ -132,7 +132,7 @@ class _Card extends StatelessWidget {
         if (card.daughterCount > 0) ('الإناث', card.daughterCount, _daughter),
       ],
       femaleMain: p.gender == Gender.female,
-      body: _FittedTree((k) => _TreeLayout.build(card, g, k: k)),
+      body: _FittedTree((k, _, sp) => _TreeLayout.build(card, g, k: k, sp: sp)),
     );
   }
 }
@@ -158,7 +158,10 @@ class _AncestryCard extends StatelessWidget {
         if (uncles > 0) (p.gender == Gender.female ? 'أعمامها' : 'أعمامه', uncles, _son),
       ],
       femaleMain: p.gender == Gender.female,
-      body: _FittedTree((k) => _TreeLayout.ancestry(card, g, k: k)),
+      body: _FittedTree(
+        (k, w, sp) => _TreeLayout.ancestry(card, g, k: k, w: w, sp: sp),
+        widths: const [392, 440, 490, 550, 620, 700, 790],
+      ),
     );
   }
 }
@@ -167,19 +170,55 @@ class _AncestryCard extends StatelessWidget {
 /// gives it (owner, 2026-12-10: «تزيد حجم الشجرة وتعيد التوزيع بحجم يتناسب مع
 /// عرض وحجم البطاقة»). A large tree is first drawn a little tighter (down to
 /// minK) so it keeps the card's whole width, and only then shrunk.
+///
+/// The upward card may also be laid out wider than the card ([widths]), with
+/// more names to a row, and then shrunk to the card's width: a long line is
+/// shrunk less that way, so its boxes and names come out larger (owner,
+/// 2026-12-10: «زيد حجم الحاويات وحجم الخط بداخلها … بحيث لا تخرج عن إطار
+/// البطاقة»). The width kept is the one whose names end up largest.
+///
+/// A small tree whose boxes are already at their largest is spread out
+/// instead (owner, 2026-12-10: «تكبر وتصغر حسب العدد وحسب مساحة البطاقة …
+/// توزيع ذكي»): the generations move apart until it fills most of the room,
+/// rather than sitting in the middle of an empty card.
 class _FittedTree extends StatelessWidget {
-  const _FittedTree(this.build_);
-  final _TreeLayout Function(double k) build_;
+  const _FittedTree(this.build_, {this.widths = const [_TreeLayout.width]});
+  final _TreeLayout Function(double k, double w, double spread) build_;
+  final List<double> widths;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      var layout = build_(_TreeLayout.minK);
-      for (var k = _TreeLayout.maxK; k > _TreeLayout.minK + 0.001; k -= 0.05) {
-        final fitted = build_(k);
-        if (fitted.height <= box.maxHeight) {
-          layout = fitted;
-          break;
+      _TreeLayout? chosen;
+      var best = -1.0;
+      for (final w in widths) {
+        final across = math.min(1.0, box.maxWidth / w);
+        var layout = build_(_TreeLayout.minK, w, 1);
+        for (var k = _TreeLayout.maxK; k > _TreeLayout.minK + 0.001; k -= 0.05) {
+          final fitted = build_(k, w, 1);
+          if (fitted.height * across <= box.maxHeight) {
+            layout = fitted;
+            break;
+          }
+        }
+        // How large its names come out on the card.
+        final size = layout.k * math.min(across, box.maxHeight / layout.height);
+        if (size > best * 1.03) {
+          best = size;
+          chosen = layout;
+        }
+      }
+      var layout = chosen!;
+      // How much of the room a tree should fill before it stops spreading.
+      const fill = 0.82;
+      final across = math.min(1.0, box.maxWidth / layout.w);
+      if (layout.k >= _TreeLayout.maxK - 0.001 && layout.height * across < fill * box.maxHeight) {
+        for (var sp = _TreeLayout.maxSpread; sp > 1.001; sp -= 0.1) {
+          final spread = build_(layout.k, layout.w, sp);
+          if (spread.height * across <= fill * box.maxHeight) {
+            layout = spread;
+            break;
+          }
         }
       }
       return FittedBox(
@@ -187,7 +226,7 @@ class _FittedTree extends StatelessWidget {
         // A small tree sits in the middle of the page, a large one is shrunk to fit.
         alignment: const Alignment(0, -0.25),
         child: SizedBox(
-          width: _TreeLayout.width,
+          width: layout.w,
           height: layout.height,
           child: Stack(
             clipBehavior: Clip.none,
@@ -744,7 +783,7 @@ class _ChildChip extends StatelessWidget {
           child: Row(
             children: [
               if (medal) ...[
-                _Medallion(name, tone, h - 8),
+                _Medallion(name, tone, math.min(h - 8, c.maxWidth * 0.27)),
                 const SizedBox(width: 5),
               ],
               Expanded(
@@ -755,7 +794,7 @@ class _ChildChip extends StatelessWidget {
                     name,
                     maxLines: 1,
                     style: TextStyle(
-                      fontSize: h * 0.42,
+                      fontSize: h * 0.46,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                       height: 1.2,
@@ -782,9 +821,12 @@ class _GroupPill extends StatelessWidget {
   final String? label;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) => _pill(c.maxHeight));
+
+  // The text grows with the pill (15 on a pill 30 high).
+  Widget _pill(double h) => Container(
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(15),
+      borderRadius: BorderRadius.circular(h / 2),
       gradient: const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
@@ -801,11 +843,11 @@ class _GroupPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Dot(tone, 11),
+          _Dot(tone, h * 0.37),
           const SizedBox(width: 5),
           Text(
             label ?? tone.label,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF2A1C04), height: 1.3),
+            style: TextStyle(fontSize: h * 0.5, fontWeight: FontWeight.w700, color: const Color(0xFF2A1C04), height: 1.3),
           ),
           const SizedBox(width: 6),
           Container(
@@ -816,7 +858,7 @@ class _GroupPill extends StatelessWidget {
             ),
             child: Text(
               '$count',
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _goldLight, height: 1.35),
+              style: TextStyle(fontSize: h * 0.42, fontWeight: FontWeight.w700, color: _goldLight, height: 1.35),
             ),
           ),
         ],
@@ -835,7 +877,17 @@ class _Placed {
 }
 
 class _TreeLayout {
-  _TreeLayout._(this.card, this.g, this.k);
+  _TreeLayout._(this.card, this.g, this.k, [this.w = width, this.sp = 1]);
+
+  /// How far apart the rows are drawn beyond the usual ([_FittedTree]).
+  final double sp;
+
+  /// The most a small tree's rows are moved apart.
+  static const maxSpread = 2.5;
+
+  /// The width the tree is laid out in. The upward card may take more than
+  /// [width] (more names to a row) when that lets it be shrunk less.
+  final double w;
 
   /// Vertical roominess: 1 normally, more for a small family so it fills the page.
   final double k;
@@ -856,13 +908,13 @@ class _TreeLayout {
 
   static const width = 392.0;
   double get _chipH => 34.0 * k;
-  double get _chipGap => 8.0 * k;
+  double get _chipGap => 8.0 * k * sp;
   double get _pillH => 30.0 * math.min(k, 1.3);
-  double get _drop => 22.0 * k;
+  double get _drop => 22.0 * k * sp;
   double get _parentH => 92.0 * math.min(k, 1.3);
 
-  static _TreeLayout build(FamilyCard card, Genealogy g, {double k = 1}) {
-    final l = _TreeLayout._(card, g, k);
+  static _TreeLayout build(FamilyCard card, Genealogy g, {double k = 1, double sp = 1}) {
+    final l = _TreeLayout._(card, g, k, width, sp);
     final n = card.branches.length;
     if (n <= 1) {
       l._couple();
@@ -878,18 +930,46 @@ class _TreeLayout {
   /// The man on the line stands in a column on the right, joined to the next
   /// by the gold trunk; his brothers hang to the left under a heading, and the
   /// mother stands beside the father, joined by the rings.
-  static _TreeLayout ancestry(AncestryCard a, Genealogy g, {double k = 1}) {
-    final l = _TreeLayout._(FamilyCard(main: a.main, branches: const []), g, k);
-    l._ancestry(a);
+  static _TreeLayout ancestry(AncestryCard a, Genealogy g, {double k = 1, double w = width, double sp = 1}) {
+    final l = _TreeLayout._(FamilyCard(main: a.main, branches: const []), g, k, w, sp);
+    if (a.lineOnly) {
+      l._line(a);
+    } else {
+      l._ancestry(a);
+    }
     return l;
   }
 
+  /// The line alone: from برعاص at the top down to the person, one name
+  /// under the other, joined by the gold trunk.
+  void _line(AncestryCard a) {
+    final last = a.levels.length - 1;
+    final h = 34.0 * k, gap = 16.0 * k * sp;
+    final cw = math.min(w, 190 + 50 * k);
+    final x0 = (w - cw) / 2;
+    var y = 0.0;
+    for (var i = 0; i <= last; i++) {
+      final x = a.levels[i].person;
+      final r = Rect.fromLTWH(x0, y, cw, h);
+      final name = i == 0 && (x.nickname ?? '').isNotEmpty ? '${g.nameOf(x)} ${x.nickname}' : g.nameOf(x);
+      final tone = i == last
+          ? (x.gender == Gender.female ? _daughter : _son)
+          : (x.gender == Gender.female ? _mother : _father);
+      _put(r, _ChildChip(name, tone, deceased: !x.isAlive));
+      if (i > 0) lines.add([Offset(w / 2, y - gap), Offset(w / 2, y)]);
+      y += h + gap;
+    }
+    height = y - gap;
+  }
+
   void _ancestry(AncestryCard a) {
-    const chainW = 146.0, gutter = 20.0, colGap = 6.0, runGap = 14.0;
-    const sideW = width - chainW - gutter;
-    const chainX = width - chainW;
-    const trunkX = width - chainW / 2;
-    final rowGap = 14.0 * k;
+    const gutter = 20.0, colGap = 6.0, runGap = 14.0;
+    final width = w;
+    final chainW = math.max(146.0, width * 0.34);
+    final sideW = width - chainW - gutter;
+    final chainX = width - chainW;
+    final trunkX = width - chainW / 2;
+    final rowGap = 14.0 * k * sp;
     final last = a.levels.length - 1;
     final hasMother = (a.motherName ?? '').isNotEmpty;
     // A man with no brothers (not the first, the father or the person) is
@@ -924,8 +1004,10 @@ class _TreeLayout {
         while (j + 1 <= last && plain(j + 1)) {
           j++;
         }
-        const per = 3;
-        const cw = (width - (per - 1) * runGap) / per;
+        final most = math.max(3, ((width + runGap) / (124 + runGap)).floor());
+        // Rows evened out, so no name is left alone on a row.
+        final per = ((j - i + 1) / ((j - i + 1) / most).ceil()).ceil();
+        final cw = (width - (per - 1) * runGap) / per;
         final h = 38.0 * math.min(k, 1.5);
         final rowStep = h + rowGap;
         Rect? before;
@@ -985,17 +1067,21 @@ class _TreeLayout {
             : i == last - 2
             ? (her ? 'أعمام أبيها' : 'أعمام أبيه')
             : 'إخوة ${x.firstName}';
-        const pw = 150.0;
-        final pill = Rect.fromLTWH(sideW - pw, sy, pw, _pillH);
+        final pw = math.min(sideW, 110 + 40 * k);
+        final pill = Rect.fromLTWH(sideW - pw, sy, pw, 30.0 * math.min(k, 1.6));
         _put(pill, _GroupPill(_son, sibs.length, label: label));
         if (joinY == null) {
           lines.add([Offset(pill.right, pill.center.dy), Offset(r.left, pill.center.dy)]);
         } else {
-          const elbowX = chainX - gutter / 2;
+          final elbowX = chainX - gutter / 2;
           lines.add([Offset(elbowX, joinY), Offset(elbowX, pill.center.dy), Offset(pill.right, pill.center.dy)]);
         }
         final n = sibs.length;
-        final cols = n <= 1 ? 1 : (n <= 4 ? 2 : 3);
+        // As many columns as keep a name readable (about 96 wide), then
+        // evened out so the last row is not nearly empty.
+        final fit = math.max(1, ((sideW + colGap) / (96 + colGap)).floor());
+        final rows = (n / math.min(n, fit)).ceil();
+        final cols = (n / rows).ceil();
         final cw = (sideW - (cols - 1) * colGap) / cols;
         final top = pill.bottom + 6;
         for (var m = 0; m < n; m++) {

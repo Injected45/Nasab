@@ -367,17 +367,19 @@ void main() {
       addTearDown(tester.view.reset);
       for (final h in [FamilyCardView.minHeight, FamilyCardView.maxHeight]) {
         for (final p in g.persons) {
-          final a = AncestryCard.of(g, p);
-          if (a == null) continue;
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Align(
-                alignment: Alignment.topCenter,
-                child: AncestryCardView(key: ValueKey('$h-${p.id}'), card: a, genealogy: g, height: h),
+          final full = AncestryCard.of(g, p);
+          if (full == null) continue;
+          for (final a in [full, full.bare]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                home: Align(
+                  alignment: Alignment.topCenter,
+                  child: AncestryCardView(key: ValueKey('$h-${p.id}-${a.lineOnly}'), card: a, genealogy: g, height: h),
+                ),
               ),
-            ),
-          );
-          expect(tester.takeException(), isNull, reason: 'height $h, ${p.id} ${p.firstName}');
+            );
+            expect(tester.takeException(), isNull, reason: 'height $h, ${p.id} ${p.firstName}, line only ${a.lineOnly}');
+          }
         }
       }
     });
@@ -413,6 +415,42 @@ void main() {
       int be(int at) => (bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3];
       expect((be(16), be(20)), (1320, 2868));
       await tester.pumpAndSettle();
+    });
+
+    test('without details: the names of the line alone, from برعاص down to the person', () {
+      final a = AncestryCard.of(g, g.byId(216)!)!;
+      final b = a.bare;
+      expect(b.lineOnly, isTrue);
+      expect(b.levels.map((l) => l.person.id), a.levels.map((l) => l.person.id));
+      expect(b.levels.expand((l) => l.siblings), isEmpty);
+      expect(b.motherName, isNull);
+      expect(b.mother, isNull);
+    });
+
+    testWidgets('the upward card has a choice: with details, or the line alone', (tester) async {
+      final store = await openCard(tester, 216);
+      expect(find.byKey(const Key('ancestry-detail')), findsNothing, reason: 'only on the upward card');
+      await tester.tap(find.text('النسب إلى برعاص'));
+      await tester.pumpAndSettle();
+      final gg = store.genealogy;
+      final a = AncestryCard.of(gg, gg.byId(216)!)!;
+      final line = {for (final l in a.levels) gg.nameOf(l.person)};
+      final sister = a.levels.last.siblings.firstWhere((s) => !line.contains(gg.nameOf(s)));
+      expect(find.text(gg.nameOf(sister)), findsWidgets);
+      expect(find.text(a.motherName!), findsOneWidget);
+
+      await tester.tap(find.text('بدون تفاصيل'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(gg.nameOf(sister)), findsNothing);
+      expect(find.text(a.motherName!), findsNothing);
+      for (final l in a.levels.skip(1)) {
+        expect(find.text(gg.nameOf(l.person)), findsWidgets, reason: 'every man on the line is named');
+      }
+
+      await tester.tap(find.text('بالتفاصيل'));
+      await tester.pumpAndSettle();
+      expect(find.text(gg.nameOf(sister)), findsWidgets);
     });
 
     testWidgets('no switch for someone outside the line of برعاص', (tester) async {

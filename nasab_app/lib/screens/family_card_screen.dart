@@ -76,6 +76,9 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
   /// The upward card (owner, 2026-12-10): the person's line up to برعاص.
   bool _up = false;
 
+  /// The upward card as the line alone, without brothers or mother.
+  bool _bare = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -129,7 +132,7 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
     final card = FamilyCard.of(g, p);
     // Only a descendant of برعاص has the upward card.
     final ancestry = AncestryCard.of(g, p);
-    final up = _up ? ancestry : null;
+    final up = !_up || ancestry == null ? null : (_bare ? ancestry.bare : ancestry);
     final editor = store.role.canDirectEdit;
     final choosable = editor && card.people.any((x) => LivingBranches.canChoose(g, x.id));
     return Scaffold(
@@ -160,6 +163,28 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                   ],
                   selected: {_up},
                   onSelectionChanged: _busy ? null : (s) => setState(() => _up = s.first),
+                ),
+              ),
+            // Up: with the brothers and the mother, or the names of the line alone.
+            if (up != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: SegmentedButton<bool>(
+                  key: const Key('ancestry-detail'),
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: AppColors.gold400,
+                    selectedForegroundColor: AppColors.emerald950,
+                    selectedBackgroundColor: AppColors.gold500,
+                    side: const BorderSide(color: AppColors.gold500),
+                  ),
+                  segments: const [
+                    ButtonSegment(value: false, icon: Icon(Icons.account_tree_rounded), label: Text('بالتفاصيل')),
+                    ButtonSegment(value: true, icon: Icon(Icons.linear_scale_rounded), label: Text('بدون تفاصيل')),
+                  ],
+                  selected: {_bare},
+                  onSelectionChanged: _busy ? null : (s) => setState(() => _bare = s.first),
                 ),
               ),
             // The card takes the screen's proportions, so its frame reaches the
