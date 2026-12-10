@@ -335,4 +335,38 @@ void main() {
     expect(find.byKey(const ValueKey('wife-notes-edit-126')), findsNothing);
     expect(find.textContaining('حدّد حالتها أولاً'), findsWidgets);
   });
+
+  Future<void> rename(WidgetTester tester, int marriageId, String name) async {
+    await tapKey(tester, ValueKey('wife-rename-$marriageId'));
+    await tester.enterText(find.byKey(const Key('wife-name-field')), name);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a wife is renamed from her section', (tester) async {
+    await open(tester, 172); // شريفة (marriage 120), name only
+    await rename(tester, 120, 'شريفة سالم');
+    expect(repo.marriages[120]!.wifeName, 'شريفة سالم');
+    expect(find.text('الزوجة: شريفة سالم'), findsOneWidget);
+    expect(updates(), isEmpty, reason: 'no record to rename');
+  });
+
+  testWidgets('a wife given a record from her name: the record is renamed with her', (tester) async {
+    await open(tester, 132);
+    await tester.ensureVisible(segment(126, 'متوفاة'));
+    await tester.tap(segment(126, 'متوفاة'));
+    await tester.pumpAndSettle();
+    final wifeId = repo.marriages[126]!.wifeId!;
+    await rename(tester, 126, 'الشاكة الأدرسية');
+    expect(repo.marriages[126]!.wifeName, 'الشاكة الأدرسية');
+    expect(repo.persons[wifeId]!.firstName, 'الشاكة الأدرسية');
+  });
+
+  testWidgets('a woman of the family linked to her record keeps her own name', (tester) async {
+    await open(tester, 268); // مرزوقة, linked to her record 294
+    final own = store.genealogy.byId(294)!.firstName;
+    await rename(tester, 132, 'مرزوقة عبدالرسول');
+    expect(repo.marriages[132]!.wifeName, 'مرزوقة عبدالرسول');
+    expect(repo.persons[294]!.firstName, own);
+  });
 }

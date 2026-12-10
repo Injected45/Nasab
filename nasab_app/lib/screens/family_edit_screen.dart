@@ -124,9 +124,18 @@ class _BranchSection extends StatelessWidget {
     final store = context.watch<FamilyStore>();
     final admin = store.role == AppRole.superAdmin;
     final kids = [...?branch?.sons, ...?branch?.daughters];
+    final m = branch?.marriage;
     return SectionCard(
       title: _title,
       icon: Icons.family_restroom_rounded,
+      trailing: (card.mainIsFemale || m == null)
+          ? null
+          : IconButton(
+              key: ValueKey('wife-rename-${m.id}'),
+              tooltip: 'تعديل اسم الزوجة',
+              icon: const Icon(Icons.edit_rounded),
+              onPressed: () => _renameWife(context, m),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -255,6 +264,17 @@ class _BranchSection extends StatelessWidget {
     }
     final chosen = [for (final k in kids) if (pick.kids.contains(k.id)) k];
     final r = await store.assignToMarriage(chosen, marriageId);
+    if (context.mounted) showToast(context, r.message);
+  }
+
+  Future<void> _renameWife(BuildContext context, Marriage m) async {
+    final store = context.read<FamilyStore>();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _NameDialog(title: 'تعديل اسم الزوجة', initial: m.wifeName),
+    );
+    if (name == null || !context.mounted) return;
+    final r = await store.renameWife(m, name);
     if (context.mounted) showToast(context, r.message);
   }
 
@@ -611,6 +631,48 @@ class _NotesDialogState extends State<_NotesDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
         FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: const Text('حفظ')),
+      ],
+    );
+  }
+}
+
+/// One line of text in a dialog that owns its controller (the wife's name).
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.title, required this.initial});
+  final String title;
+  final String initial;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _text = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const Key('wife-name-field'),
+        controller: _text,
+        autofocus: true,
+        inputFormatters: kWesternDigits,
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(labelText: 'اسم الزوجة'),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(
+          onPressed: _text.text.trim().isEmpty ? null : () => Navigator.pop(context, _text.text.trim()),
+          child: const Text('حفظ'),
+        ),
       ],
     );
   }

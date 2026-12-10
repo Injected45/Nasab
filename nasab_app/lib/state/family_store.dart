@@ -415,6 +415,27 @@ class FamilyStore extends ChangeNotifier {
     return _write(() => repo.updatePerson(id, {'bio': text.isEmpty ? null : text}, p.version));
   }
 
+  /// Renames the wife of [m]. A record made from her name (one with no
+  /// parents, still bearing the old name) is renamed with it; a woman of the
+  /// family linked to her own record keeps her record's name.
+  Future<StoreResult> renameWife(Marriage m, String name) async {
+    final text = name.trim();
+    if (text.isEmpty) return const StoreResult(false, 'يرجى إدخال اسم الزوجة.');
+    if (text == m.wifeName) return const StoreResult(true, 'لا توجد تغييرات للحفظ.');
+    try {
+      final w = genealogy.byId(m.wifeId);
+      _putMarriage(await repo.updateMarriage(m.id, {'wife_name': text}, m.version));
+      if (w != null && w.fatherId == null && w.motherId == null && w.firstName == m.wifeName) {
+        await repo.updatePerson(w.id, {'first_name': text}, w.version);
+      }
+      await refresh();
+      return StoreResult(true, 'تم تعديل اسم الزوجة إلى «$text».');
+    } on ApiException catch (e) {
+      await refresh();
+      return StoreResult(false, e.fieldErrors.values.firstOrNull?.firstOrNull ?? e.message);
+    }
+  }
+
   /// Links the wife of [m] (recorded by name only) to her own record [wifeId]
   /// in the tree, so she carries her own alive/deceased status.
   Future<StoreResult> linkWife(Marriage m, int wifeId) async {
