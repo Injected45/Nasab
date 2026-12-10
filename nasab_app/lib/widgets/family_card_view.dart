@@ -796,8 +796,12 @@ class _PersonCard extends StatelessWidget {
 
 /// A child: a small raised capsule with a medallion and the name.
 class _ChildChip extends StatelessWidget {
-  const _ChildChip(this.name, this.tone, {this.deceased = false});
+  const _ChildChip(this.name, this.tone, {this.deceased = false, this.medal});
   final String name;
+
+  /// The name whose first letter the medallion shows, when [name] begins
+  /// with something else («والده محمود»).
+  final String? medal;
   final _Tone tone;
   final bool deceased;
 
@@ -823,7 +827,7 @@ class _ChildChip extends StatelessWidget {
           child: Row(
             children: [
               if (medal) ...[
-                _Medallion(name, tone, math.min(h - 8, c.maxWidth * 0.27)),
+                _Medallion(this.medal ?? name, tone, math.min(h - 8, c.maxWidth * 0.27)),
                 const SizedBox(width: 5),
               ],
               Expanded(
@@ -966,7 +970,54 @@ class _TreeLayout {
     } else {
       l._spine();
     }
+    l._parentOnTop();
     return l;
+  }
+
+  /// His father (or, for a child recorded under his mother alone, his mother)
+  /// in a small box above him, so a tap goes up to the family he was born in
+  /// (owner, 2026-12-10: «اجعل بطاقة الأسرة تعرض الأب لأصعد إليه بالضغط»).
+  void _parentOnTop() {
+    final m = card.main;
+    final up = g.byId(m.fatherId) ?? g.byId(m.motherId);
+    if (up == null) return;
+    final mainRect = items.firstWhere((it) => it.who?.id == m.id).rect;
+    final h = 30.0 * math.min(k, 1.3);
+    final dy = h + _drop;
+    // Everything moves down to make room.
+    for (var i = 0; i < items.length; i++) {
+      final it = items[i];
+      items[i] = _Placed(it.rect.shift(Offset(0, dy)), it.child, it.who);
+    }
+    for (final l in lines) {
+      for (var i = 0; i < l.length; i++) {
+        l[i] = l[i] + Offset(0, dy);
+      }
+    }
+    for (final list in [dots, rings]) {
+      for (var i = 0; i < list.length; i++) {
+        list[i] = list[i] + Offset(0, dy);
+      }
+    }
+    height += dy;
+    final her = m.gender == Gender.female;
+    final label = up.gender == Gender.female
+        ? (her ? 'والدتها' : 'والدته')
+        : (her ? 'والدها' : 'والده');
+    final cw = math.min(width * 0.6, 150 + 30 * k);
+    final x = mainRect.center.dx;
+    final left = (x - cw / 2).clamp(0.0, width - cw);
+    _put(
+      Rect.fromLTWH(left, 0, cw, h),
+      _ChildChip(
+        '$label ${g.nameOf(up)}',
+        up.gender == Gender.female ? _mother : _father,
+        deceased: !up.isAlive,
+        medal: up.firstName,
+      ),
+      up,
+    );
+    lines.add([Offset(x, h), Offset(x, mainRect.top + dy)]);
   }
 
   /// The upward card: one row per generation from برعاص down to the person.

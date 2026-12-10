@@ -110,6 +110,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: card, genealogy: g)));
     final drawn = [
       p,
+      g.byId(p.fatherId)!, // his father, above him
       for (final b in card.branches) ...[if (b.spouse != null) b.spouse!, ...b.sons, ...b.daughters],
     ];
     final deceased = drawn.where((x) => !x.isAlive).length;
@@ -524,6 +525,14 @@ void main() {
       await tester.tap(find.byKey(ValueKey('card-open-${grandson.id}')));
       await tester.pumpAndSettle();
       expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(3));
+      // and up again: his father stands above him on his card (owner, 2026-12-10)
+      expect(find.text('والده ${gg.nameOf(kid)}'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('card-open-${kid.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(4));
+      expect(find.text('أسرة ${gg.nameOf(kid)}'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(BackButton));
@@ -547,6 +556,22 @@ void main() {
       final shown = tester.widget<AncestryCardView>(find.byType(AncestryCardView));
       expect(shown.card.main.id, father.id);
       expect(shown.card.lineOnly, isTrue);
+    });
+
+    testWidgets('the family card shows the father above, and nothing above the first ancestor', (tester) async {
+      tester.view.physicalSize = const Size(1320, 2868);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final p = g.byId(132)!;
+      final father = g.byId(p.fatherId)!;
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, p), genealogy: g, onOpen: (_) {})));
+      expect(find.text('والده ${g.nameOf(father)}'), findsOneWidget);
+      expect(find.byKey(ValueKey('card-open-${father.id}')), findsOneWidget);
+      final root = g.persons.firstWhere((x) => x.fatherId == null && x.motherId == null && g.kidsOf(x).isNotEmpty);
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, root), genealogy: g)));
+      expect(find.textContaining('والده'), findsNothing);
+      expect(find.textContaining('والدها'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the shared image has no links', (tester) async {
