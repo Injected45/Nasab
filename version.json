@@ -1,0 +1,19 @@
+{
+    "build":  35,
+    "versionName":  "1.0.35",
+    "notes":  "خط أكبر لأسماء الأبناء والإخوة في البطاقات دون الخروج من المربعات.",
+    "mandatory":  true,
+    "publishedAt":  "2026-12-10T15:27:53.5408070+02:00",
+    "assets":  {
+                   "arm64-v8a":  {
+                                     "url":  "https://raw.githubusercontent.com/Injected45/Nasab/84bbb04f48772c2073b0f2dccb52d6d549abedfd/Nasab-64-1.0.35.apk",
+                                     "sha256":  "11e6e564616a45d61fa0adcfe43869faf5a6db918e598fa732891cf8a558f01c",
+                                     "size":  10577842
+                                 },
+                   "armeabi-v7a":  {
+                                       "url":  "https://raw.githubusercontent.com/Injected45/Nasab/84bbb04f48772c2073b0f2dccb52d6d549abedfd/Nasab-32-1.0.35.apk",
+                                       "sha256":  "e585ea9cad185bed152defdaae93b812d9e2f2bc3342793ef00c41af1859ed34",
+                                       "size":  10140378
+                                   }
+               }
+}
