@@ -157,12 +157,18 @@ class _Card extends StatelessWidget {
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, box) {
-                      var layout = _TreeLayout.build(card, g);
-                      // A small family is drawn roomier, so it fills the page instead of floating in it.
-                      final room = box.maxHeight / layout.height;
-                      if (room > 1.25) {
-                        final roomy = _TreeLayout.build(card, g, k: math.min(1.45, room * 0.9));
-                        if (roomy.height <= box.maxHeight) layout = roomy;
+                      // The tree grows into the room the card gives it (owner,
+                      // 2026-12-10: «تزيد حجم الشجرة وتعيد التوزيع بحجم يتناسب مع
+                      // عرض وحجم البطاقة»): the largest roominess that still fits.
+                      // A large family is first drawn a little tighter (down to
+                      // minK) so it keeps the card's whole width, and only then shrunk.
+                      var layout = _TreeLayout.build(card, g, k: _TreeLayout.minK);
+                      for (var k = _TreeLayout.maxK; k > _TreeLayout.minK + 0.001; k -= 0.05) {
+                        final fitted = _TreeLayout.build(card, g, k: k);
+                        if (fitted.height <= box.maxHeight) {
+                          layout = fitted;
+                          break;
+                        }
                       }
                       return FittedBox(
                         fit: BoxFit.scaleDown,
@@ -743,6 +749,12 @@ class _TreeLayout {
   /// Vertical roominess: 1 normally, more for a small family so it fills the page.
   final double k;
 
+  /// The most a family is enlarged: its children's names nearly twice as tall.
+  static const maxK = 1.9;
+
+  /// The tightest a large family is drawn before the whole tree is shrunk.
+  static const minK = 0.8;
+
   final FamilyCard card;
   final Genealogy g;
   final items = <_Placed>[];
@@ -754,9 +766,9 @@ class _TreeLayout {
   static const width = 392.0;
   double get _chipH => 34.0 * k;
   double get _chipGap => 8.0 * k;
-  double get _pillH => 30.0 * math.min(k, 1.2);
+  double get _pillH => 30.0 * math.min(k, 1.3);
   double get _drop => 22.0 * k;
-  double get _parentH => 92.0 * math.min(k, 1.12);
+  double get _parentH => 92.0 * math.min(k, 1.3);
 
   static _TreeLayout build(FamilyCard card, Genealogy g, {double k = 1}) {
     final l = _TreeLayout._(card, g, k);
@@ -849,11 +861,21 @@ class _TreeLayout {
     final top = mainH + _drop * 1.8;
     final forkY = mainH + _drop * 0.9;
     var bottom = top;
+    // Only one of the two has children (a wife with none, or the children
+    // with no mother): they spread over the whole width, not half of it.
+    final withKids = [for (final b in card.branches) if (b.childCount > 0) b];
     for (var i = 0; i < 2; i++) {
       final x0 = width - (i + 1) * cw - i * gap;
       final cx = x0 + cw / 2;
       lines.add([Offset(width / 2, mainH), Offset(width / 2, forkY), Offset(cx, forkY), Offset(cx, top)]);
-      bottom = math.max(bottom, _block(x0, cw, top, card.branches[i]));
+      final b = card.branches[i];
+      if (withKids.length == 1 && b.childCount > 0) {
+        final r = _spouseRect(x0, cw, top);
+        _put(r, _spouseCard(b));
+        bottom = math.max(bottom, _kids(0, width, r.bottom + _drop * 1.5, Offset(r.center.dx, r.bottom), b, wide: true));
+      } else {
+        bottom = math.max(bottom, _block(x0, cw, top, b));
+      }
     }
     dots.add(Offset(width / 2, forkY));
     height = bottom;
@@ -890,7 +912,7 @@ class _TreeLayout {
     height = math.max(yRight, yLeft) - 16;
   }
 
-  double get _spouseH => 80.0 * math.min(k, 1.12);
+  double get _spouseH => 80.0 * math.min(k, 1.3);
 
   Rect _spouseRect(double x0, double w, double y) =>
       Rect.fromLTWH(x0 + 3, y, w - 6, _spouseH);
