@@ -9,6 +9,7 @@ import '../models/family_event.dart';
 import '../models/marriage.dart';
 import '../models/me.dart';
 import '../models/person.dart';
+import '../models/stage.dart';
 
 enum LoadState { loading, ready, error }
 
@@ -400,6 +401,82 @@ class FamilyStore extends ChangeNotifier {
     _genealogy = null;
     notifyListeners();
     return m;
+  }
+
+  /// Links the wife of [m] (recorded by name only) to her own record [wifeId]
+  /// in the tree, so she carries her own alive/deceased status.
+  Future<StoreResult> linkWife(Marriage m, int wifeId) async {
+    try {
+      _putMarriage(await repo.updateMarriage(m.id, {'wife_id': wifeId}, m.version));
+      await refresh();
+      return const StoreResult(true, 'تم ربط الزوجة بسجلها.');
+    } on ApiException catch (e) {
+      return StoreResult(false, e.fieldErrors.values.firstOrNull?.firstOrNull ?? e.message);
+    }
+  }
+
+  /// Gives the wife of [m] (recorded by name only) a record of her own: a woman
+  /// with no parents in the tree, as the server allows for an outside wife
+  /// (super admin only, like any person with no parent), then links it.
+  Future<StoreResult> createWifeRecord(Marriage m, {required bool alive}) async {
+    try {
+      final husband = genealogy.byId(m.husbandId);
+      final draft = Person(
+        id: 0,
+        firstName: m.wifeName.trim(),
+        gender: Gender.female,
+        isAlive: alive,
+        verification: Verification.documented,
+        verificationSource: 'إضافة عبر التطبيق',
+        stage: husband?.stage ?? kFirstStage,
+      );
+      final r = await repo.createPerson({
+        for (final e in draft.toApiFields().entries)
+          if (e.value != null) e.key: e.value,
+      });
+      if (r is! Applied) {
+        if (r is Queued) _pendingCount++;
+        await refresh();
+        return StoreResult(true, r.message, queued: r is Queued);
+      }
+      _putMarriage(await repo.updateMarriage(m.id, {'wife_id': r.person.id}, m.version));
+      await refresh();
+      return StoreResult(true, 'تم تسجيل «${m.wifeName}» ${alive ? 'على قيد الحياة' : 'متوفاة'}.');
+    } on ApiException catch (e) {
+      return StoreResult(false, e.fieldErrors.values.firstOrNull?.firstOrNull ?? e.message);
+    }
+  }
+
+  /// Records [kids] (children of the husband of marriage [marriageId]) as born
+  /// of that marriage: one write per child, then one sync.
+  Future<StoreResult> assignToMarriage(Iterable<Person> kids, int marriageId) async {
+    var applied = 0, queued = 0;
+    String? error;
+    for (final k in kids) {
+      final p = genealogy.byId(k.id);
+      if (p == null || p.marriageId == marriageId) continue;
+      try {
+        final r = await repo.updatePerson(p.id, {'marriage_id': marriageId}, p.version);
+        if (r is Queued) {
+          queued++;
+          _pendingCount++;
+        } else {
+          applied++;
+        }
+      } on ApiException catch (x) {
+        error ??= '${p.firstName}: ${x.fieldErrors.values.firstOrNull?.firstOrNull ?? x.message}';
+      }
+    }
+    if (applied + queued > 0) await refresh();
+    if (error != null) return StoreResult(false, error);
+    if (queued > 0) return StoreResult(true, 'أُرسلت التعديلات للمراجعة ($queued).', queued: true);
+    return StoreResult(true, applied == 0 ? 'لا توجد تغييرات للحفظ.' : 'تم ربط الأبناء بأمهم ($applied).');
+  }
+
+  void _putMarriage(Marriage m) {
+    _marriages[m.id] = m;
+    _genealogy = null;
+    notifyListeners();
   }
 
   Future<StoreResult> postEvent({

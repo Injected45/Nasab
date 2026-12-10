@@ -156,6 +156,25 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
+  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version) async {
+    _check();
+    writes.add({'marriage': id, 'fields': fields, 'version': version});
+    final m = marriages[id]!;
+    final updated = Marriage(
+      id: m.id,
+      husbandId: m.husbandId,
+      wifeName: fields['wife_name'] as String? ?? m.wifeName,
+      wifeId: fields.containsKey('wife_id') ? fields['wife_id'] as int? : m.wifeId,
+      originType: m.originType,
+      order: m.order,
+      version: m.version + 1,
+    );
+    marriages[id] = updated;
+    this.version++;
+    return updated;
+  }
+
+  @override
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname}) async {
     _check();
     final id = persons.keys.fold(0, (m, k) => k > m ? k : m) + 1;

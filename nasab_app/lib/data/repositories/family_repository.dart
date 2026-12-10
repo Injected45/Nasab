@@ -193,6 +193,10 @@ abstract class FamilyRepository {
   /// recorded once under the husband and show on her page through the link.
   Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId});
 
+  /// Changes a marriage: [fields] holds `wife_name` and/or `wife_id` (the
+  /// link to the wife's own record). [version] guards against a stale copy.
+  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version);
+
   /// Creates a father above [childId] (who has none) and links them.
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname});
 

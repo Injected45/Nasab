@@ -66,6 +66,10 @@ class ApiFamilyRepository implements FamilyRepository {
       );
 
   @override
+  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version) async =>
+      Marriage.fromApi((await api.put('/marriages/$id', data: {...fields, 'version': version})).json);
+
+  @override
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname}) async {
     final j = (await api.post('/persons/$childId/father', data: {
       'first_name': name,

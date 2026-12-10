@@ -158,7 +158,7 @@ void main() {
   testWidgets('add a wife with the same dialog as the person form', (tester) async {
     await open(tester, 205);
     final before = store.genealogy.marriagesOf(205).length;
-    await tester.ensureVisible(find.byKey(const Key('add-wife')));
+    await tester.scrollUntilVisible(find.byKey(const Key('add-wife')), 300, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.byKey(const Key('add-wife')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'زوجة ثالثة');
@@ -212,5 +212,103 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, g.byId(205)!), genealogy: g)));
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byType(FamilyCardView)), FamilyCardView.size);
+  });
+
+  // Owner, 2026-12-10: every family with no wife can be given one, and a wife's
+  // alive/deceased status is set from her section.
+  List<Map<String, dynamic>> updates() =>
+      [for (final w in repo.writes) if (w.containsKey('update')) w];
+
+  Future<void> tapKey(WidgetTester tester, Key key) async {
+    await tester.ensureVisible(find.byKey(key));
+    await tester.tap(find.byKey(key));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('children with no mother get a NEW wife: one marriage, every child moved under it', (tester) async {
+    await open(tester, 136); // عبدالله: four sons, no wife recorded
+    expect(repo.marriages.values.where((m) => m.husbandId == 136), isEmpty);
+    await tapKey(tester, const Key('assign-mother'));
+    await tapKey(tester, const Key('mother-new'));
+    await tester.tap(find.widgetWithText(FilledButton, 'التالي'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'زوجة تجريبية');
+    await tester.tap(find.text('من خارجها'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'إضافة'));
+    await tester.pumpAndSettle();
+    final m = repo.marriages.values.singleWhere((m) => m.husbandId == 136);
+    expect(m.wifeName, 'زوجة تجريبية');
+    expect({for (final u in updates()) u['update']}, {137, 138, 139, 140});
+    expect({for (final u in updates()) (u['fields'] as Map)['marriage_id']}, {m.id});
+    expect(find.text('الزوجة: زوجة تجريبية'), findsOneWidget);
+    expect(find.byKey(const Key('assign-mother')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('children with no mother go to an EXISTING wife, only the ones ticked', (tester) async {
+    await open(tester, 2); // عبدالمطلب: one wife (101) and many children with no mother
+    await tapKey(tester, const Key('assign-mother'));
+    expect(find.byKey(const ValueKey('mother-101')), findsOneWidget);
+    await tapKey(tester, const ValueKey('mother-kid-6')); // untick العباس
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    final moved = {for (final u in updates()) u['update']};
+    expect(moved, contains(5));
+    expect(moved, isNot(contains(6)));
+    expect({for (final u in updates()) (u['fields'] as Map)['marriage_id']}, {101});
+    expect(repo.marriages.values.where((m) => m.husbandId == 2), hasLength(1), reason: 'no new wife');
+  });
+
+  Finder segment(int marriageId, String label) => find.descendant(
+    of: find.byKey(ValueKey('wife-status-$marriageId')),
+    matching: find.text(label),
+  );
+
+  testWidgets('a linked wife inside the lines: «حيّة / متوفاة» saves her status', (tester) async {
+    await open(tester, 268); // صالح, wife مرزوقة linked to her record 294
+    final before = store.genealogy.byId(294)!.isAlive;
+    await tester.ensureVisible(segment(132, before ? 'متوفاة' : 'حيّة'));
+    await tester.tap(segment(132, before ? 'متوفاة' : 'حيّة'));
+    await tester.pumpAndSettle();
+    expect(updates().single['update'], 294);
+    expect((updates().single['fields'] as Map)['is_alive'], !before);
+  });
+
+  testWidgets('محمود الشوبكي: each of his three wives (name only) can be set deceased', (tester) async {
+    await open(tester, 132);
+    for (final m in [126, 127, 128]) {
+      expect(find.byKey(ValueKey('wife-status-$m')), findsOneWidget, reason: 'marriage $m');
+    }
+    await tester.ensureVisible(segment(126, 'متوفاة'));
+    await tester.tap(segment(126, 'متوفاة'));
+    await tester.pumpAndSettle();
+    final c = creates().single;
+    expect(c['first_name'], 'الشاكة (أدرسية)');
+    expect(c['gender'], 'female');
+    expect(c['is_alive'], false);
+    expect(c.containsKey('father_id'), isFalse);
+    final m = repo.marriages[126]!;
+    expect(m.wifeId, isNotNull);
+    expect(store.genealogy.byId(m.wifeId)!.isAlive, isFalse);
+    // Then she changes like any wife with a record.
+    await tester.ensureVisible(segment(126, 'حيّة'));
+    await tester.tap(segment(126, 'حيّة'));
+    await tester.pumpAndSettle();
+    expect(store.genealogy.byId(m.wifeId)!.isAlive, isTrue);
+    expect(creates(), hasLength(1), reason: 'one record only');
+  });
+
+  testWidgets('a wife above the lines is deceased, fixed; a supervisor cannot create a record', (tester) async {
+    await open(tester, 33); // علي: فاطمة الزهراء (marriage 115)
+    final seg = tester.widget<SegmentedButton<bool>>(find.byKey(const ValueKey('wife-status-115')));
+    expect(seg.selected, {false});
+    expect(seg.segments.first.enabled, isFalse, reason: '«حيّة» is disabled above the lines');
+    expect(find.textContaining('متوفون ثابتاً'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, 172, role: 'branch_supervisor');
+    final s2 = tester.widget<SegmentedButton<bool>>(find.byKey(const ValueKey('wife-status-120')));
+    expect(s2.onSelectionChanged, isNull);
+    expect(find.text('حالتها غير مسجّلة بعد؛ تسجيلها للإدارة العليا.'), findsWidgets);
   });
 }

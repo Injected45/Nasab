@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/delete_person_dialog.dart';
 import '../widgets/digits.dart';
+import '../widgets/person_picker.dart';
 import 'person_detail_screen.dart';
 import 'person_form_screen.dart';
 
@@ -129,6 +130,17 @@ class _BranchSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!card.mainIsFemale && branch?.marriage != null) _WifeStatus(marriage: branch!.marriage!),
+          if (!card.mainIsFemale && (branch?.unclassified ?? false) && kids.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: FilledButton.tonalIcon(
+                key: const Key('assign-mother'),
+                onPressed: () => _assignMother(context, kids),
+                icon: const Icon(Icons.woman_rounded),
+                label: const Text('تحديد أمّ هؤلاء الأبناء'),
+              ),
+            ),
           if (kids.isEmpty)
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
@@ -211,6 +223,40 @@ class _BranchSection extends StatelessWidget {
     if (context.mounted) showToast(context, result.message);
   }
 
+  /// Gives the children recorded with no mother their mother: an existing
+  /// wife, or a new one added first, then the chosen children moved under her.
+  Future<void> _assignMother(BuildContext context, List<Person> kids) async {
+    final store = context.read<FamilyStore>();
+    final pick = await showDialog<({int? wife, List<int> kids})>(
+      context: context,
+      builder: (_) => _AssignMotherDialog(wives: store.genealogy.marriagesOf(card.main.id), kids: kids),
+    );
+    if (pick == null || !context.mounted) return;
+    var marriageId = pick.wife;
+    if (marriageId == null) {
+      final batn = await showDialog<({String name, bool inside, int? wifeId})>(
+        context: context,
+        builder: (_) => const BatnDialog(),
+      );
+      if (batn == null || batn.name.isEmpty || !context.mounted) return;
+      try {
+        final m = await store.addMarriage(
+          husbandId: card.main.id,
+          wifeName: batn.name,
+          originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
+          wifeId: batn.wifeId,
+        );
+        marriageId = m.id;
+      } on ApiException catch (e) {
+        if (context.mounted) showToast(context, e.message);
+        return;
+      }
+    }
+    final chosen = [for (final k in kids) if (pick.kids.contains(k.id)) k];
+    final r = await store.assignToMarriage(chosen, marriageId);
+    if (context.mounted) showToast(context, r.message);
+  }
+
   Future<void> _delete(BuildContext context, Person k) async {
     final store = context.read<FamilyStore>();
     if (!await confirmDeletePerson(context, store, k) || !context.mounted) return;
@@ -285,6 +331,176 @@ class _AddChildDialogState extends State<AddChildDialog> {
         FilledButton(
           onPressed: _name.text.trim().isEmpty ? null : () => Navigator.pop(context, (name: _name.text.trim(), alive: _alive)),
           child: const Text('إضافة'),
+        ),
+      ],
+    );
+  }
+}
+
+/// The wife's alive/deceased status inside her section (owner, 2026-12-10:
+/// «أي زوجة تظهر في تعديل الأسرة مع إمكانية التعديل متوفية أو حية»): every wife
+/// has «حيّة / متوفاة». A wife with her own record changes it directly; a wife
+/// known by name only is given a record of her own with the status chosen
+/// (super admin), or linked to her record in the tree. Above the lines of
+/// الشوبكي and عبدالمولى everyone is deceased, fixed: «حيّة» is disabled there.
+class _WifeStatus extends StatelessWidget {
+  const _WifeStatus({required this.marriage});
+  final Marriage marriage;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<FamilyStore>();
+    final g = store.genealogy;
+    final wife = g.byId(marriage.wifeId);
+    final admin = store.role == AppRole.superAdmin;
+    const note = TextStyle(color: AppColors.ink500, fontSize: 13);
+    // Her status follows the lines: inside الشوبكي and عبدالمولى it is chosen,
+    // above them everyone is deceased, fixed.
+    final choosable = wife != null
+        ? LivingBranches.canChoose(g, wife.id)
+        : LivingBranches.canChoose(g, marriage.husbandId);
+    // A wife known by name only has no status yet: choosing one gives her a
+    // record of her own (super admin: a record with no parent), linked here.
+    final canSet = wife != null || admin;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Text('حالة الزوجة:', style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SegmentedButton<bool>(
+                  key: ValueKey('wife-status-${marriage.id}'),
+                  showSelectedIcon: false,
+                  emptySelectionAllowed: true,
+                  segments: [
+                    ButtonSegment(value: true, label: const Text('حيّة'), enabled: choosable),
+                    const ButtonSegment(value: false, label: Text('متوفاة')),
+                  ],
+                  selected: wife == null ? const {} : {wife.isAlive},
+                  onSelectionChanged: !canSet
+                      ? null
+                      : (s) async {
+                          if (s.isEmpty) return;
+                          final r = wife != null
+                              ? await store.setAlive({wife.id: s.first})
+                              : await store.createWifeRecord(marriage, alive: s.first);
+                          if (context.mounted) showToast(context, r.message);
+                        },
+                ),
+              ),
+            ],
+          ),
+          if (wife == null && !admin)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text('حالتها غير مسجّلة بعد؛ تسجيلها للإدارة العليا.', style: note),
+            ),
+          if (!choosable)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text('مَن قبل الشوبكي وعبدالمولى عبدالمولى متوفون ثابتاً.', style: note),
+            ),
+          if (wife == null && marriage.inside)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: ValueKey('wife-link-${marriage.id}'),
+                onPressed: () => _link(context),
+                icon: const Icon(Icons.link_rounded),
+                label: const Text('لها سجل في الشجرة؟ اربطها به'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _link(BuildContext context) async {
+    final store = context.read<FamilyStore>();
+    final id = await pickPerson(
+      context,
+      persons: [for (final p in store.persons) if (p.gender == Gender.female) p],
+      title: 'اختر «${marriage.wifeName}» من الشجرة',
+    );
+    if (id == null || !context.mounted) return;
+    final r = await store.linkWife(marriage, id);
+    if (context.mounted) showToast(context, r.message);
+  }
+}
+
+/// Children recorded with no mother (owner, 2026-12-10: «أي فرع لا يوجد فيه
+/// زوجة … إظهار الزوجة»): choose their mother among the wives, or add a new
+/// wife, and which of the children are hers (all of them by default).
+class _AssignMotherDialog extends StatefulWidget {
+  const _AssignMotherDialog({required this.wives, required this.kids});
+  final List<Marriage> wives;
+  final List<Person> kids;
+
+  @override
+  State<_AssignMotherDialog> createState() => _AssignMotherDialogState();
+}
+
+class _AssignMotherDialogState extends State<_AssignMotherDialog> {
+  /// The chosen marriage id; null = a new wife.
+  late int? _wife = widget.wives.firstOrNull?.id;
+  late final Set<int> _kids = {for (final k in widget.kids) k.id};
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('تحديد أمّ الأبناء'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Text('الأم', style: TextStyle(fontWeight: FontWeight.w700)),
+            RadioGroup<int?>(
+              groupValue: _wife,
+              onChanged: (v) => setState(() => _wife = v),
+              child: Column(
+                children: [
+                  for (final m in widget.wives)
+                    RadioListTile<int?>(
+                      key: ValueKey('mother-${m.id}'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: m.id,
+                      title: Text(m.wifeName),
+                    ),
+                  const RadioListTile<int?>(
+                    key: Key('mother-new'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: null,
+                    title: Text('زوجة جديدة…'),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(),
+            const Text('أبناؤها', style: TextStyle(fontWeight: FontWeight.w700)),
+            for (final k in widget.kids)
+              CheckboxListTile(
+                key: ValueKey('mother-kid-${k.id}'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _kids.contains(k.id),
+                onChanged: (v) => setState(() => v == true ? _kids.add(k.id) : _kids.remove(k.id)),
+                title: Text('${k.firstName} (${k.gender == Gender.female ? 'بنت' : 'ابن'})'),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(
+          onPressed: _kids.isEmpty ? null : () => Navigator.pop(context, (wife: _wife, kids: _kids.toList())),
+          child: Text(_wife == null ? 'التالي' : 'حفظ'),
         ),
       ],
     );

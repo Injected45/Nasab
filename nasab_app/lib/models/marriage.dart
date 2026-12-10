@@ -66,6 +66,7 @@ class Marriage {
     'originType': originType,
     'order': order,
     'wifeId': wifeId,
+    'version': version,
   };
 
   factory Marriage.fromJson(Map<String, dynamic> j) => Marriage(
@@ -75,5 +76,6 @@ class Marriage {
     originType: j['originType'] as String,
     order: (j['order'] as int?) ?? 1,
     wifeId: j['wifeId'] as int?,
+    version: (j['version'] as int?) ?? 1,
   );
 }
