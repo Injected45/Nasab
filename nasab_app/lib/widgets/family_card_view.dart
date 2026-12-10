@@ -864,7 +864,7 @@ class _ChildChip extends StatelessWidget {
                     name,
                     maxLines: 1,
                     style: TextStyle(
-                      fontSize: h * 0.46,
+                      fontSize: h * 0.56,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                       height: 1.2,
