@@ -148,7 +148,11 @@ class _Card extends StatelessWidget {
         if (card.daughterCount > 0) ('الإناث', card.daughterCount, _daughter),
       ],
       femaleMain: p.gender == Gender.female,
-      body: _FittedTree((k, _, sp) => _TreeLayout.build(card, g, k: k, sp: sp)),
+      body: _FittedTree(
+        (k, w, sp, v) => _TreeLayout.build(card, g, k: k, w: w, sp: sp, v: v),
+        widths: const [392, 460, 540],
+        variants: 8,
+      ),
     );
   }
 }
@@ -187,7 +191,7 @@ class _AncestryCard extends StatelessWidget {
       ],
       femaleMain: p.gender == Gender.female,
       body: _FittedTree(
-        (k, w, sp) => _TreeLayout.ancestry(card, g, k: k, w: w, sp: sp),
+        (k, w, sp, _) => _TreeLayout.ancestry(card, g, k: k, w: w, sp: sp),
         widths: const [392, 440, 490, 550, 620, 700, 790],
       ),
     );
@@ -209,31 +213,51 @@ class _AncestryCard extends StatelessWidget {
 /// instead (owner, 2026-12-10: «تكبر وتصغر حسب العدد وحسب مساحة البطاقة …
 /// توزيع ذكي»): the generations move apart until it fills most of the room,
 /// rather than sitting in the middle of an empty card.
+///
+/// The family card also tries other arrangements ([variants], see
+/// [_TreeLayout.v]): two columns of names under a heading, and the wife with
+/// the most children across the whole width (owner, 2026-12-10: «إعادة انتشار
+/// وتوزيع الحاويات … تستغل كامل المساحة … دون الخروج عن حدود البطاقة»). The
+/// usual arrangement is kept unless another makes the names clearly larger.
 class _FittedTree extends StatelessWidget {
-  const _FittedTree(this.build_, {this.widths = const [_TreeLayout.width]});
-  final _TreeLayout Function(double k, double w, double spread) build_;
+  const _FittedTree(this.build_, {this.widths = const [_TreeLayout.width], this.variants = 1});
+  final _TreeLayout Function(double k, double w, double spread, int variant) build_;
   final List<double> widths;
+  final int variants;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       _TreeLayout? chosen;
       var best = -1.0;
-      for (final w in widths) {
-        final across = math.min(1.0, box.maxWidth / w);
-        var layout = build_(_TreeLayout.minK, w, 1);
-        for (var k = _TreeLayout.maxK; k > _TreeLayout.minK + 0.001; k -= 0.05) {
-          final fitted = build_(k, w, 1);
-          if (fitted.height * across <= box.maxHeight) {
-            layout = fitted;
-            break;
+      for (var v = 0; v < variants; v++) {
+        for (final w in widths) {
+          final across = math.min(1.0, box.maxWidth / w);
+          bool fits(_TreeLayout l) => l.height * across <= box.maxHeight;
+          // The largest roominess that fits (the height grows with it).
+          var layout = build_(_TreeLayout.maxK, w, 1, v);
+          if (!fits(layout)) {
+            var lo = _TreeLayout.minK, hi = _TreeLayout.maxK;
+            layout = build_(lo, w, 1, v);
+            if (fits(layout)) {
+              for (var step = 0; step < 7; step++) {
+                final mid = (lo + hi) / 2;
+                final l = build_(mid, w, 1, v);
+                if (fits(l)) {
+                  lo = mid;
+                  layout = l;
+                } else {
+                  hi = mid;
+                }
+              }
+            }
           }
-        }
-        // How large its names come out on the card.
-        final size = layout.k * math.min(across, box.maxHeight / layout.height);
-        if (size > best * 1.03) {
-          best = size;
-          chosen = layout;
+          // How large its names come out on the card.
+          final size = layout.k * math.min(across, box.maxHeight / layout.height);
+          if (size > best * 1.03) {
+            best = size;
+            chosen = layout;
+          }
         }
       }
       var layout = chosen!;
@@ -243,7 +267,7 @@ class _FittedTree extends StatelessWidget {
       final across = math.min(1.0, box.maxWidth / layout.w);
       if (layout.k >= _TreeLayout.maxK - 0.001 && layout.height * across < fill * box.maxHeight) {
         for (var sp = _TreeLayout.maxSpread; sp > 1.001; sp -= 0.1) {
-          final spread = build_(layout.k, layout.w, sp);
+          final spread = build_(layout.k, layout.w, sp, layout.v);
           if (spread.height * across <= fill * box.maxHeight) {
             layout = spread;
             break;
@@ -738,10 +762,12 @@ class _PersonCard extends StatelessWidget {
       mourning: ribbon,
       child: Padding(
         padding: EdgeInsetsDirectional.only(start: side, end: side, top: 5, bottom: 5),
-        child: Row(
+        // A short card (a large family, see _TreeLayout._compact) shrinks its
+        // medallion and its role line to its height.
+        child: LayoutBuilder(builder: (context, box) => Row(
           children: [
             if (showMedal) ...[
-              _Medallion(name, tone, medal),
+              _Medallion(name, tone, math.min(medal, box.maxHeight)),
               SizedBox(width: big ? 10 : 7),
             ],
             Expanded(
@@ -754,7 +780,7 @@ class _PersonCard extends StatelessWidget {
                       role,
                       maxLines: 1,
                       style: TextStyle(
-                        fontSize: big ? 13.5 : 11.5,
+                        fontSize: math.min(big ? 13.5 : 11.5, box.maxHeight * 0.3),
                         fontWeight: FontWeight.w700,
                         color: _gold,
                         height: 1.25,
@@ -788,7 +814,7 @@ class _PersonCard extends StatelessWidget {
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -924,7 +950,19 @@ class _Placed {
 }
 
 class _TreeLayout {
-  _TreeLayout._(this.card, this.g, this.k, [this.w = width, this.sp = 1]);
+  _TreeLayout._(this.card, this.g, this.k, [this.w = width, this.sp = 1, this.v = 0]);
+
+  /// The arrangement of a family card: bit 1 puts the names under a heading
+  /// in two columns sooner; bit 2 lays the wife with the most children (of
+  /// three or more wives) across the whole width, below the others.
+  final int v;
+  bool get _dense => v & 1 != 0;
+  bool get _wideBranch => v & 2 != 0;
+
+  /// Bit 4: the father's and the wives' cards made shorter, so a large
+  /// family's children get the room (owner, 2026-12-10: «تصغير مربعات الأب
+  /// والزوجات في الأسر الكبيرة لتأخذ مربعات الأبناء مساحتها»).
+  bool get _compact => v & 4 != 0;
 
   /// How far apart the rows are drawn beyond the usual ([_FittedTree]).
   final double sp;
@@ -943,7 +981,7 @@ class _TreeLayout {
   static const maxK = 1.9;
 
   /// The tightest a large family is drawn before the whole tree is shrunk.
-  static const minK = 0.8;
+  static const minK = 0.6;
 
   final FamilyCard card;
   final Genealogy g;
@@ -958,10 +996,10 @@ class _TreeLayout {
   double get _chipGap => 8.0 * k * sp;
   double get _pillH => 30.0 * math.min(k, 1.3);
   double get _drop => 22.0 * k * sp;
-  double get _parentH => 92.0 * math.min(k, 1.3);
+  double get _parentH => 92.0 * math.min(k, 1.3) * (_compact ? 0.62 : 1);
 
-  static _TreeLayout build(FamilyCard card, Genealogy g, {double k = 1, double sp = 1}) {
-    final l = _TreeLayout._(card, g, k, width, sp);
+  static _TreeLayout build(FamilyCard card, Genealogy g, {double k = 1, double w = width, double sp = 1, int v = 0}) {
+    final l = _TreeLayout._(card, g, k, w, sp, v);
     final n = card.branches.length;
     if (n <= 1) {
       l._couple();
@@ -981,6 +1019,7 @@ class _TreeLayout {
     final m = card.main;
     final up = g.byId(m.fatherId) ?? g.byId(m.motherId);
     if (up == null) return;
+    final width = w;
     final mainRect = items.firstWhere((it) => it.who?.id == m.id).rect;
     final h = 30.0 * math.min(k, 1.3);
     final dy = h + _drop;
@@ -1250,9 +1289,10 @@ class _TreeLayout {
   /// One person on top (with the wife beside him when there is one), and the
   /// children below split into sons and daughters.
   void _couple() {
+    final width = w;
     final b = card.branches.isEmpty ? null : card.branches.first;
     final h = _parentH;
-    const cx = width / 2;
+    final cx = width / 2;
     Offset from;
     if (b != null && !b.unclassified) {
       const w = 170.0;
@@ -1277,6 +1317,7 @@ class _TreeLayout {
 
   /// Two wives side by side under the father, each with her children.
   void _twoColumns() {
+    final width = w;
     const mainW = 230.0, gap = 10.0;
     final mainH = _parentH;
     _put(Rect.fromLTWH((width - mainW) / 2, 0, mainW, mainH), _mainCard(), card.main);
@@ -1307,6 +1348,7 @@ class _TreeLayout {
   /// Three wives or more: a gold spine down the middle, each wife with her
   /// children hanging off it, alternating sides so the page stays balanced.
   void _spine() {
+    final width = w;
     const mainW = 236.0, gap = 22.0;
     final mainH = _parentH;
     _put(Rect.fromLTWH((width - mainW) / 2, 0, mainW, mainH), _mainCard(), card.main);
@@ -1315,7 +1357,14 @@ class _TreeLayout {
     final start = mainH + 26;
     var yRight = start, yLeft = start;
     var lastTick = start;
+    // The wife with the most children, across the whole width at the bottom.
+    final big = !_wideBranch
+        ? null
+        : (card.branches.where((b) => b.childCount >= 5).toList()
+                ..sort((a, b) => b.childCount.compareTo(a.childCount)))
+              .firstOrNull;
     for (final b in card.branches) {
+      if (identical(b, big)) continue;
       final right = yRight <= yLeft;
       final x0 = right ? width - cw : 0.0;
       final y = right ? yRight : yLeft;
@@ -1331,11 +1380,18 @@ class _TreeLayout {
         yLeft = bottom;
       }
     }
+    if (big != null) {
+      final r = _spouseRect((width - cw) / 2, cw, math.max(yRight, yLeft));
+      _put(r, _spouseCard(big), big.spouse);
+      lines.add([Offset(spineX, mainH), Offset(spineX, r.top)]);
+      height = _kids(0, width, r.bottom + _drop * 1.5, Offset(r.center.dx, r.bottom), big, wide: true);
+      return;
+    }
     lines.add([Offset(spineX, mainH), Offset(spineX, lastTick)]);
     height = math.max(yRight, yLeft) - 16;
   }
 
-  double get _spouseH => 80.0 * math.min(k, 1.3);
+  double get _spouseH => 80.0 * math.min(k, 1.3) * (_compact ? 0.68 : 1);
 
   Rect _spouseRect(double x0, double w, double y) =>
       Rect.fromLTWH(x0 + 3, y, w - 6, _spouseH);
@@ -1383,7 +1439,7 @@ class _TreeLayout {
     final pill = Rect.fromLTWH(x0 + (w - pw) / 2, y, pw, _pillH);
     _put(pill, _GroupPill(tone, kids.length));
     final n = kids.length;
-    final cols = (w >= 300 && n >= 4) || (w >= 186 && n >= 7) ? 2 : 1;
+    final cols = (w >= 300 && n >= 4) || (w >= 186 && n >= (_dense ? 4 : 7)) || (_dense && w >= 172 && n >= 6) ? 2 : 1;
     final top = pill.bottom + 14;
     final rows = (n / cols).ceil();
     double mid(int row) => top + row * (_chipH + _chipGap) + _chipH / 2;
