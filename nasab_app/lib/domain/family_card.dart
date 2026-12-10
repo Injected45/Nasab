@@ -139,3 +139,61 @@ abstract final class CardNasab {
     return g.nasabOf(p.id, limit: otherLimit);
   }
 }
+
+/// One generation of the upward card: the man on the line, and his brothers
+/// (for the person himself, his brothers and sisters).
+class AncestryLevel {
+  const AncestryLevel({required this.person, required this.siblings});
+  final Person person;
+  final List<Person> siblings;
+}
+
+/// The upward card (owner, 2026-12-10: «بطاقة لأعلى … من والده وأمه وإخوته
+/// وجده وأعمامه إلى أن يصل إلى محمد برعاص»): from محمد الملقب برعاص down to
+/// the person, one generation per row, each with his brothers (the uncles and
+/// great-uncles of the person); the person's own row shows his brothers and
+/// sisters, and his mother stands beside his father.
+class AncestryCard {
+  const AncestryCard({required this.main, required this.levels, this.mother, this.motherName});
+
+  final Person main;
+
+  /// From برعاص (first) down to [main] (last).
+  final List<AncestryLevel> levels;
+
+  /// The mother: her record when the tree has one, else the name of the
+  /// marriage he was born of.
+  final Person? mother;
+  final String? motherName;
+
+  int get generations => levels.length - 1;
+
+  /// Null when [p] is not a descendant of محمد الملقب برعاص (or is he himself).
+  static AncestryCard? of(Genealogy g, Person p) {
+    final top = g.persons.where((x) => x.nickname == 'برعاص').firstOrNull;
+    if (top == null) return null;
+    final chain = g.ancestorsOf(p.id);
+    final i = chain.indexWhere((a) => a.id == top.id);
+    if (i <= 0) return null;
+    final line = chain.sublist(0, i + 1).reversed.toList();
+    final levels = <AncestryLevel>[];
+    for (final x in line) {
+      final parent = x.id == top.id ? null : g.byId(x.fatherId ?? x.motherId);
+      final siblings = parent == null
+          ? const <Person>[]
+          : [
+              for (final k in g.kidsOf(parent))
+                if (k.id != x.id && (x.id == p.id || k.gender != Gender.female)) k,
+            ];
+      levels.add(AncestryLevel(person: x, siblings: siblings));
+    }
+    final mother = g.motherOf(p);
+    return AncestryCard(
+      main: p,
+      levels: levels,
+      mother: mother,
+      // The marriage's wife name is the full one («كاملة يونس فضيل …»).
+      motherName: g.marriageById(p.marriageId)?.wifeName ?? mother?.firstName,
+    );
+  }
+}

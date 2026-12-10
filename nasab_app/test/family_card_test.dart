@@ -326,4 +326,98 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FamilyCardView), findsOneWidget, reason: 'the off-screen copy is gone');
   });
+
+  group('the upward card (owner, 2026-12-10)', () {
+    Person baras() => g.persons.singleWhere((p) => p.nickname == 'برعاص');
+
+    test('from برعاص down to the person, one generation a row, brothers beside each', () {
+      final top = baras();
+      var count = 0;
+      for (final p in g.persons) {
+        final a = AncestryCard.of(g, p);
+        final under = p.id != top.id && g.isUnder(p.id, top.id);
+        expect(a != null, under, reason: '${p.id} ${p.firstName}');
+        if (a == null) continue;
+        count++;
+        expect(a.levels.first.person.id, top.id);
+        expect(a.levels.last.person.id, p.id);
+        for (var i = 1; i < a.levels.length; i++) {
+          final x = a.levels[i].person;
+          expect(x.fatherId ?? x.motherId, a.levels[i - 1].person.id, reason: '${p.id}: the line is unbroken');
+          final sibs = a.levels[i].siblings;
+          expect(sibs.map((s) => s.id), isNot(contains(x.id)));
+          if (i < a.levels.length - 1) {
+            expect(sibs.where((s) => s.gender == Gender.female), isEmpty, reason: 'uncles are brothers');
+          }
+        }
+        expect(a.levels.first.siblings, isEmpty);
+      }
+      expect(count, greaterThan(150));
+    });
+
+    test('the mother is named from the marriage he was born of', () {
+      final a = AncestryCard.of(g, g.byId(216)!)!; // a child of عبدالله (205) and كاملة (marriage 136)
+      expect(a.motherName, g.marriageById(136)!.wifeName);
+      expect(a.levels.last.siblings.any((s) => s.gender == Gender.female), isTrue, reason: 'her sisters too');
+    });
+
+    testWidgets('every upward card of the tree fits a short and a tall card', (tester) async {
+      tester.view.physicalSize = const Size(1320, 3450);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      for (final h in [FamilyCardView.minHeight, FamilyCardView.maxHeight]) {
+        for (final p in g.persons) {
+          final a = AncestryCard.of(g, p);
+          if (a == null) continue;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Align(
+                alignment: Alignment.topCenter,
+                child: AncestryCardView(key: ValueKey('$h-${p.id}'), card: a, genealogy: g, height: h),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull, reason: 'height $h, ${p.id} ${p.firstName}');
+        }
+      }
+    });
+
+    Future<FamilyStore> openCard(WidgetTester tester, int id) async {
+      final t = RealTree.load();
+      final store = memoryStore(persons: t.persons, marriages: t.marriages, selectedId: id);
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(await testApp(store));
+      await tester.pumpAndSettle();
+      openFamilyCard(tester.element(find.byType(Scaffold).first), id);
+      await tester.pumpAndSettle();
+      return store;
+    }
+
+    testWidgets('the card screen switches between the family and the line to برعاص; sharing follows', (tester) async {
+      final store = await openCard(tester, 216);
+      expect(find.byType(FamilyCardView), findsOneWidget);
+      await tester.tap(find.text('النسب إلى برعاص'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AncestryCardView), findsOneWidget);
+      expect(find.byType(FamilyCardView), findsNothing);
+      expect(find.text('بطاقة النسب'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      final ctx = tester.element(find.byType(FamilyCardScreen));
+      final gg = store.genealogy;
+      final p = gg.byId(216)!;
+      final bytesFuture = familyCardPng(ctx, FamilyCard.of(gg, p), gg, up: AncestryCard.of(gg, p));
+      await tester.pump();
+      final bytes = (await tester.runAsync(() => bytesFuture))!;
+      int be(int at) => (bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3];
+      expect((be(16), be(20)), (1320, 2868));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('no switch for someone outside the line of برعاص', (tester) async {
+      await openCard(tester, 33); // علي بن أبي طالب
+      expect(find.byKey(const Key('card-direction')), findsNothing);
+    });
+  });
 }

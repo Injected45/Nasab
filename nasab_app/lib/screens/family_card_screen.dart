@@ -21,9 +21,10 @@ final _goldOutline = OutlinedButton.styleFrom(
   side: const BorderSide(color: AppColors.gold500),
 );
 
-/// The card as PNG bytes at its fixed size (1320 × 2868), whatever shape
-/// the screen gave it: drawn once, off screen, from the same widget.
-Future<Uint8List> familyCardPng(BuildContext context, FamilyCard card, Genealogy g) async {
+/// A card (the family card, or the upward card when [up] is given) as PNG
+/// bytes at its fixed size (1320 × 2868), whatever shape the screen gave it:
+/// drawn once, off screen, from the same widget.
+Future<Uint8List> familyCardPng(BuildContext context, FamilyCard card, Genealogy g, {AncestryCard? up}) async {
   final key = GlobalKey();
   final entry = OverlayEntry(
     builder: (_) => Positioned(
@@ -31,7 +32,7 @@ Future<Uint8List> familyCardPng(BuildContext context, FamilyCard card, Genealogy
       top: 0,
       child: RepaintBoundary(
         key: key,
-        child: FamilyCardView(card: card, genealogy: g),
+        child: up != null ? AncestryCardView(card: up, genealogy: g) : FamilyCardView(card: card, genealogy: g),
       ),
     ),
   );
@@ -72,6 +73,9 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
   final _shareButton = GlobalKey();
   bool _busy = false;
 
+  /// The upward card (owner, 2026-12-10): the person's line up to برعاص.
+  bool _up = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -79,10 +83,10 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
     precacheImage(const AssetImage(NasabLogo.asset), context);
   }
 
-  Future<void> _share(FamilyCard card, Genealogy g) async {
+  Future<void> _share(FamilyCard card, Genealogy g, AncestryCard? up) async {
     setState(() => _busy = true);
     try {
-      final bytes = await familyCardPng(context, card, g);
+      final bytes = await familyCardPng(context, card, g, up: up);
       final name = 'nasab-family-${widget.personId}.png';
       final box = _shareButton.currentContext?.findRenderObject() as RenderBox?;
       await SharePlus.instance.share(
@@ -123,17 +127,41 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
       );
     }
     final card = FamilyCard.of(g, p);
+    // Only a descendant of برعاص has the upward card.
+    final ancestry = AncestryCard.of(g, p);
+    final up = _up ? ancestry : null;
     final editor = store.role.canDirectEdit;
     final choosable = editor && card.people.any((x) => LivingBranches.canChoose(g, x.id));
     return Scaffold(
       backgroundColor: AppColors.emerald950,
       appBar: AppBar(
         backgroundColor: AppColors.emerald950,
-        title: const Text('بطاقة الأسرة'),
+        title: Text(up != null ? 'بطاقة النسب' : 'بطاقة الأسرة'),
       ),
       body: SafeArea(
         child: Column(
           children: [
+            // Down: his wives and children. Up: his line to برعاص.
+            if (ancestry != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: SegmentedButton<bool>(
+                  key: const Key('card-direction'),
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    foregroundColor: AppColors.gold400,
+                    selectedForegroundColor: AppColors.emerald950,
+                    selectedBackgroundColor: AppColors.gold500,
+                    side: const BorderSide(color: AppColors.gold500),
+                  ),
+                  segments: const [
+                    ButtonSegment(value: false, icon: Icon(Icons.south_rounded), label: Text('الأسرة')),
+                    ButtonSegment(value: true, icon: Icon(Icons.north_rounded), label: Text('النسب إلى برعاص')),
+                  ],
+                  selected: {_up},
+                  onSelectionChanged: _busy ? null : (s) => setState(() => _up = s.first),
+                ),
+              ),
             // The card takes the screen's proportions, so its frame reaches the
             // edges of the phone and the tree uses the room (any phone width).
             Expanded(
@@ -146,7 +174,9 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                     return Center(
                       child: FittedBox(
                         fit: BoxFit.contain,
-                        child: FamilyCardView(card: card, genealogy: g, height: height),
+                        child: up != null
+                            ? AncestryCardView(card: up, genealogy: g, height: height)
+                            : FamilyCardView(card: card, genealogy: g, height: height),
                       ),
                     );
                   },
@@ -163,7 +193,7 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                     backgroundColor: AppColors.gold500,
                     foregroundColor: AppColors.emerald950,
                   ),
-                  onPressed: _busy ? null : () => _share(card, g),
+                  onPressed: _busy ? null : () => _share(card, g, up),
                   icon: _busy
                       ? const SizedBox(
                           width: 18,

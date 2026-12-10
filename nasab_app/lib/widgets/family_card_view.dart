@@ -51,6 +51,36 @@ class FamilyCardView extends StatelessWidget {
   }
 }
 
+/// The upward card (owner, 2026-12-10): the person's line from محمد الملقب
+/// برعاص down to him, each generation with its brothers, his mother beside
+/// his father. Same frame, size and sharing as [FamilyCardView].
+class AncestryCardView extends StatelessWidget {
+  const AncestryCardView({super.key, required this.card, required this.genealogy, this.height = 956});
+
+  final AncestryCard card;
+  final Genealogy genealogy;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.maybeOf(context) ?? const MediaQueryData();
+    return MediaQuery(
+      data: mq.copyWith(textScaler: TextScaler.noScaling),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: DefaultTextStyle(
+          style: const TextStyle(fontFamily: 'Amiri', color: Colors.white),
+          child: SizedBox(
+            width: FamilyCardView.size.width,
+            height: height,
+            child: _AncestryCard(card: card, g: genealogy, height: height),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Colours
 
@@ -92,12 +122,103 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = card.main;
-    final stats = <(String, int, _Tone)>[
-      if (card.spouseCount > 0)
-        (card.mainIsFemale ? 'الأزواج' : 'الزوجات', card.spouseCount, card.mainIsFemale ? _father : _mother),
-      if (card.sonCount > 0) ('الذكور', card.sonCount, _son),
-      if (card.daughterCount > 0) ('الإناث', card.daughterCount, _daughter),
-    ];
+    return _Shell(
+      height: height,
+      header: _Header(person: p, g: g, title: 'أسرة ${g.nameOf(p)}', badge: 'بطاقة الأسرة'),
+      stats: [
+        if (card.spouseCount > 0)
+          (card.mainIsFemale ? 'الأزواج' : 'الزوجات', card.spouseCount, card.mainIsFemale ? _father : _mother),
+        if (card.sonCount > 0) ('الذكور', card.sonCount, _son),
+        if (card.daughterCount > 0) ('الإناث', card.daughterCount, _daughter),
+      ],
+      femaleMain: p.gender == Gender.female,
+      body: _FittedTree((k) => _TreeLayout.build(card, g, k: k)),
+    );
+  }
+}
+
+/// The upward card's content: from برعاص down to the person.
+class _AncestryCard extends StatelessWidget {
+  const _AncestryCard({required this.card, required this.g, required this.height});
+  final AncestryCard card;
+  final Genealogy g;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = card.main;
+    final own = card.levels.last.siblings.length;
+    final uncles = card.levels.length >= 2 ? card.levels[card.levels.length - 2].siblings.length : 0;
+    return _Shell(
+      height: height,
+      header: _Header(person: p, g: g, title: 'نسب ${g.nameOf(p)}', badge: 'بطاقة النسب'),
+      stats: [
+        ('الأجيال حتى برعاص', card.generations, _father),
+        if (own > 0) (p.gender == Gender.female ? 'إخوتها' : 'إخوته', own, _son),
+        if (uncles > 0) (p.gender == Gender.female ? 'أعمامها' : 'أعمامه', uncles, _son),
+      ],
+      femaleMain: p.gender == Gender.female,
+      body: _FittedTree((k) => _TreeLayout.ancestry(card, g, k: k)),
+    );
+  }
+}
+
+/// A tree laid out at the largest roominess that still fits the room the card
+/// gives it (owner, 2026-12-10: «تزيد حجم الشجرة وتعيد التوزيع بحجم يتناسب مع
+/// عرض وحجم البطاقة»). A large tree is first drawn a little tighter (down to
+/// minK) so it keeps the card's whole width, and only then shrunk.
+class _FittedTree extends StatelessWidget {
+  const _FittedTree(this.build_);
+  final _TreeLayout Function(double k) build_;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      var layout = build_(_TreeLayout.minK);
+      for (var k = _TreeLayout.maxK; k > _TreeLayout.minK + 0.001; k -= 0.05) {
+        final fitted = build_(k);
+        if (fitted.height <= box.maxHeight) {
+          layout = fitted;
+          break;
+        }
+      }
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        // A small tree sits in the middle of the page, a large one is shrunk to fit.
+        alignment: const Alignment(0, -0.25),
+        child: SizedBox(
+          width: _TreeLayout.width,
+          height: layout.height,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(child: CustomPaint(painter: _LinkPainter(layout))),
+              for (final it in layout.items) Positioned.fromRect(rect: it.rect, child: it.child),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// The frame, background, header, figures and legend every card shares.
+class _Shell extends StatelessWidget {
+  const _Shell({
+    required this.height,
+    required this.header,
+    required this.stats,
+    required this.body,
+    required this.femaleMain,
+  });
+  final double height;
+  final Widget header;
+  final List<(String, int, _Tone)> stats;
+  final Widget body;
+  final bool femaleMain;
+
+  @override
+  Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -145,7 +266,7 @@ class _Card extends StatelessWidget {
             bottom: 24,
             child: Column(
               children: [
-                _Header(card: card, g: g),
+                header,
                 const SizedBox(height: 10),
                 Wrap(
                   alignment: WrapAlignment.center,
@@ -154,44 +275,9 @@ class _Card extends StatelessWidget {
                   children: [for (final s in stats) _StatPill(s.$1, s.$2, s.$3)],
                 ),
                 const SizedBox(height: 18),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      // The tree grows into the room the card gives it (owner,
-                      // 2026-12-10: «تزيد حجم الشجرة وتعيد التوزيع بحجم يتناسب مع
-                      // عرض وحجم البطاقة»): the largest roominess that still fits.
-                      // A large family is first drawn a little tighter (down to
-                      // minK) so it keeps the card's whole width, and only then shrunk.
-                      var layout = _TreeLayout.build(card, g, k: _TreeLayout.minK);
-                      for (var k = _TreeLayout.maxK; k > _TreeLayout.minK + 0.001; k -= 0.05) {
-                        final fitted = _TreeLayout.build(card, g, k: k);
-                        if (fitted.height <= box.maxHeight) {
-                          layout = fitted;
-                          break;
-                        }
-                      }
-                      return FittedBox(
-                        fit: BoxFit.scaleDown,
-                        // A small family sits in the middle of the page, a large one is shrunk to fit.
-                        alignment: const Alignment(0, -0.25),
-                        child: SizedBox(
-                          width: _TreeLayout.width,
-                          height: layout.height,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned.fill(child: CustomPaint(painter: _LinkPainter(layout))),
-                              for (final it in layout.items)
-                                Positioned.fromRect(rect: it.rect, child: it.child),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+                Expanded(child: body),
                 const SizedBox(height: 10),
-                _Footer(femaleMain: p.gender == Gender.female),
+                _Footer(femaleMain: femaleMain),
               ],
             ),
           ),
@@ -202,13 +288,15 @@ class _Card extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.card, required this.g});
-  final FamilyCard card;
+  const _Header({required this.person, required this.g, required this.title, required this.badge});
+  final Person person;
   final Genealogy g;
+  final String title;
+  final String badge;
 
   @override
   Widget build(BuildContext context) {
-    final p = card.main;
+    final p = person;
     final nasab = CardNasab.of(g, p);
     return Column(
       children: [
@@ -236,9 +324,9 @@ class _Header extends StatelessWidget {
                 border: Border.all(color: _gold.withValues(alpha: 0.8), width: 1.2),
                 color: const Color(0x22000000),
               ),
-              child: const Text(
-                'بطاقة الأسرة',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _goldLight, height: 1.4),
+              child: Text(
+                badge,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _goldLight, height: 1.4),
               ),
             ),
           ],
@@ -247,7 +335,7 @@ class _Header extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            'أسرة ${g.nameOf(p)}',
+            title,
             style: const TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.w700,
@@ -686,9 +774,12 @@ class _ChildChip extends StatelessWidget {
 
 /// The heading of a group of children: gold pill, colour dot, title, count.
 class _GroupPill extends StatelessWidget {
-  const _GroupPill(this.tone, this.count);
+  const _GroupPill(this.tone, this.count, {this.label});
   final _Tone tone;
   final int count;
+
+  /// A title other than the tone's («أعمامه», «إخوته»).
+  final String? label;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -713,7 +804,7 @@ class _GroupPill extends StatelessWidget {
           _Dot(tone, 11),
           const SizedBox(width: 5),
           Text(
-            tone.label,
+            label ?? tone.label,
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF2A1C04), height: 1.3),
           ),
           const SizedBox(width: 6),
@@ -781,6 +872,146 @@ class _TreeLayout {
       l._spine();
     }
     return l;
+  }
+
+  /// The upward card: one row per generation from برعاص down to the person.
+  /// The man on the line stands in a column on the right, joined to the next
+  /// by the gold trunk; his brothers hang to the left under a heading, and the
+  /// mother stands beside the father, joined by the rings.
+  static _TreeLayout ancestry(AncestryCard a, Genealogy g, {double k = 1}) {
+    final l = _TreeLayout._(FamilyCard(main: a.main, branches: const []), g, k);
+    l._ancestry(a);
+    return l;
+  }
+
+  void _ancestry(AncestryCard a) {
+    const chainW = 146.0, gutter = 20.0, colGap = 6.0, runGap = 14.0;
+    const sideW = width - chainW - gutter;
+    const chainX = width - chainW;
+    const trunkX = width - chainW / 2;
+    final rowGap = 14.0 * k;
+    final last = a.levels.length - 1;
+    final hasMother = (a.motherName ?? '').isNotEmpty;
+    // A man with no brothers (not the first, the father or the person) is
+    // "plain": several plain men in a row share rows across the whole width,
+    // three to a row, so a long line keeps its names large.
+    bool plain(int i) =>
+        i > 0 && i < last && a.levels[i].siblings.isEmpty && !(i == last - 1 && hasMother);
+    var y = 0.0;
+    Offset? prev; // bottom centre of the last man on the line
+    void join(double targetX, double top) {
+      final p = prev;
+      if (p == null) return;
+      if ((p.dx - targetX).abs() < 0.5) {
+        lines.add([p, Offset(targetX, top)]);
+      } else {
+        final mid = (p.dy + top) / 2;
+        lines.add([p, Offset(p.dx, mid), Offset(targetX, mid), Offset(targetX, top)]);
+      }
+    }
+
+    String nameOf(Person x, int i) =>
+        i == 0 && (x.nickname ?? '').isNotEmpty ? '${g.nameOf(x)} ${x.nickname}' : g.nameOf(x);
+    _Tone toneOf(Person x, int i) => i == last
+        ? (x.gender == Gender.female ? _daughter : _son)
+        : (x.gender == Gender.female ? _mother : _father);
+
+    var i = 0;
+    while (i <= last) {
+      if (plain(i) && i + 1 <= last && plain(i + 1)) {
+        // A run of plain men.
+        var j = i;
+        while (j + 1 <= last && plain(j + 1)) {
+          j++;
+        }
+        const per = 3;
+        const cw = (width - (per - 1) * runGap) / per;
+        final h = 38.0 * math.min(k, 1.5);
+        final rowStep = h + rowGap;
+        Rect? before;
+        for (var n = 0; n <= j - i; n++) {
+          final row = n ~/ per, col = n % per;
+          final r = Rect.fromLTWH(width - (col + 1) * cw - col * runGap, y + row * rowStep, cw, h);
+          final x = a.levels[i + n].person;
+          _put(r, _ChildChip(nameOf(x, i + n), toneOf(x, i + n), deceased: !x.isAlive));
+          if (before == null) {
+            join(r.center.dx, r.top);
+          } else if (col == 0) {
+            // down to the next row, back to its right end
+            final mid = before.bottom + rowGap / 2;
+            lines.add([
+              Offset(before.center.dx, before.bottom),
+              Offset(before.center.dx, mid),
+              Offset(r.center.dx, mid),
+              Offset(r.center.dx, r.top),
+            ]);
+          } else {
+            lines.add([Offset(before.left, before.center.dy), Offset(r.right, r.center.dy)]);
+          }
+          before = r;
+        }
+        prev = Offset(before!.center.dx, before.bottom);
+        y = before.bottom + rowGap;
+        i = j + 1;
+        continue;
+      }
+
+      final lv = a.levels[i];
+      final x = lv.person;
+      final isMain = i == last, isTop = i == 0, isFather = i == last - 1;
+      final boxH = (isMain || isTop ? 46.0 : 38.0) * math.min(k, 1.5);
+      final r = Rect.fromLTWH(chainX, y, chainW, boxH);
+      _put(r, _ChildChip(nameOf(x, i), toneOf(x, i), deceased: !x.isAlive));
+      join(trunkX, r.top);
+      prev = Offset(trunkX, r.bottom);
+
+      var sy = y;
+      double? joinY; // where the side group meets the line
+      if (isFather && hasMother) {
+        final mr = Rect.fromLTWH(0, y + (boxH - _chipH) / 2, sideW, _chipH);
+        _put(mr, _ChildChip(a.motherName!, _mother, deceased: a.mother != null && !a.mother!.isAlive));
+        lines.add([Offset(mr.right, mr.center.dy), Offset(r.left, mr.center.dy)]);
+        rings.add(Offset((mr.right + r.left) / 2, mr.center.dy));
+        sy = math.max(mr.bottom, r.bottom) + _chipGap;
+        joinY = mr.center.dy;
+      }
+      final sibs = lv.siblings;
+      if (sibs.isNotEmpty) {
+        final her = a.main.gender == Gender.female;
+        final label = isMain
+            ? (her ? 'إخوتها' : 'إخوته')
+            : isFather
+            ? (her ? 'أعمامها' : 'أعمامه')
+            : i == last - 2
+            ? (her ? 'أعمام أبيها' : 'أعمام أبيه')
+            : 'إخوة ${x.firstName}';
+        const pw = 150.0;
+        final pill = Rect.fromLTWH(sideW - pw, sy, pw, _pillH);
+        _put(pill, _GroupPill(_son, sibs.length, label: label));
+        if (joinY == null) {
+          lines.add([Offset(pill.right, pill.center.dy), Offset(r.left, pill.center.dy)]);
+        } else {
+          const elbowX = chainX - gutter / 2;
+          lines.add([Offset(elbowX, joinY), Offset(elbowX, pill.center.dy), Offset(pill.right, pill.center.dy)]);
+        }
+        final n = sibs.length;
+        final cols = n <= 1 ? 1 : (n <= 4 ? 2 : 3);
+        final cw = (sideW - (cols - 1) * colGap) / cols;
+        final top = pill.bottom + 6;
+        for (var m = 0; m < n; m++) {
+          final row = m ~/ cols, col = m % cols;
+          final s = sibs[m];
+          _put(
+            Rect.fromLTWH(sideW - (col + 1) * cw - col * colGap, top + row * (_chipH + _chipGap), cw, _chipH),
+            _ChildChip(g.nameOf(s), s.gender == Gender.female ? _daughter : _son, deceased: !s.isAlive),
+          );
+        }
+        sy = top + ((n + cols - 1) ~/ cols) * (_chipH + _chipGap) - _chipGap;
+      }
+      y = math.max(r.bottom, sy) + rowGap;
+      i++;
+    }
+    height = y - rowGap;
   }
 
   _Tone get _mainTone => card.mainIsFemale ? _mother : _father;
