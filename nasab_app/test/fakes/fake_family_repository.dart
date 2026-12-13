@@ -327,6 +327,12 @@ class FakeFamilyRepository implements FamilyRepository {
   @override
   Future<List<UserAccount>> users() async => accounts;
 
+  /// What each account did, for the activity screen.
+  Map<int, UserActivity> activity = {};
+
+  @override
+  Future<UserActivity> userActivity(int userId) async => activity[userId] ?? const UserActivity();
+
   @override
   Future<UserAccount> createUser(Map<String, dynamic> fields) async {
     final u = UserAccount(

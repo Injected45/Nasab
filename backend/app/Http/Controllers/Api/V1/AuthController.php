@@ -42,7 +42,7 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($key);
-        $user->forceFill(['last_login_at' => now()])->save();
+        $user->forceFill(['last_login_at' => now(), 'last_seen_at' => now()])->save();
 
         return response()->json([
             'token' => $user->createToken($data['device_name'])->plainTextToken,

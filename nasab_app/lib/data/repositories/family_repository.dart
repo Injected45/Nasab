@@ -122,6 +122,7 @@ class UserAccount {
     this.branchRootPersonId,
     this.linkedPersonId,
     this.lastLoginAt,
+    this.lastSeenAt,
   });
 
   final int id;
@@ -135,6 +136,9 @@ class UserAccount {
   final int? linkedPersonId;
   final DateTime? lastLoginAt;
 
+  /// When the account last used the app (the password may be weeks older).
+  final DateTime? lastSeenAt;
+
   factory UserAccount.fromApi(Map<String, dynamic> j) => UserAccount(
         id: j['id'] as int,
         name: j['name'] as String,
@@ -146,6 +150,98 @@ class UserAccount {
         branchRootPersonId: j['branch_root_person_id'] as int?,
         linkedPersonId: j['linked_person_id'] as int?,
         lastLoginAt: j['last_login_at'] == null ? null : DateTime.parse(j['last_login_at'] as String).toLocal(),
+        lastSeenAt: j['last_seen_at'] == null ? null : DateTime.parse(j['last_seen_at'] as String).toLocal(),
+      );
+}
+
+/// An account's recent activity and its whole-history totals.
+class UserActivity {
+  const UserActivity({this.items = const [], this.added = 0, this.edited = 0, this.pending = 0, this.truncated = false});
+  final List<ActivityItem> items;
+
+  /// Persons added and edits that reached the tree, directly or by approval.
+  final int added;
+  final int edited;
+
+  /// Proposals still waiting for approval.
+  final int pending;
+
+  /// Whether [items] is only the newest part.
+  final bool truncated;
+
+  factory UserActivity.fromApi(Map<String, dynamic> j) {
+    final meta = (j['meta'] as Map?) ?? const {};
+    return UserActivity(
+      items: [for (final e in (j['data'] as List? ?? const [])) ActivityItem.fromApi((e as Map).cast<String, dynamic>())],
+      added: meta['added'] as int? ?? 0,
+      edited: meta['edited'] as int? ?? 0,
+      pending: meta['pending'] as int? ?? 0,
+      truncated: meta['truncated'] as bool? ?? false,
+    );
+  }
+}
+
+/// One thing an account did: a direct change, a proposed one, or an event.
+class ActivityItem {
+  const ActivityItem({
+    required this.action,
+    this.personId,
+    this.personName,
+    this.fields = const [],
+    this.status,
+    this.note,
+    this.detail,
+    this.createdAt,
+  });
+  final String action;
+  final int? personId;
+  final String? personName;
+
+  /// API names of the fields an edit changed (never their values).
+  final List<String> fields;
+
+  /// For a proposed change: what became of it.
+  final RequestStatus? status;
+  final String? note;
+  final String? detail;
+  final DateTime? createdAt;
+
+  static const _fieldLabels = {
+    'first_name': 'الاسم',
+    'nickname': 'الكنية',
+    'father_id': 'الأب',
+    'mother_id': 'الأم',
+    'gender': 'الجنس',
+    'stage': 'المرحلة',
+    'verification_source': 'مصدر التوثيق',
+    'marriage_id': 'البطن',
+    'wife_name': 'اسم الزوجة',
+    'wife_id': 'سجل الزوجة',
+    'birth_year': 'الميلاد',
+    'death_year': 'الوفاة',
+    'birth_place': 'مكان الميلاد',
+    'current_place': 'الإقامة',
+    'burial_place': 'المدفن',
+    'bio': 'النبذة',
+    'phone': 'الهاتف',
+    'national_id': 'الرقم الوطني',
+    'verification': 'التوثيق',
+    'is_alive': 'الحالة',
+  };
+
+  String get actionLabel => AuditEntry.labels[action] ?? action;
+
+  List<String> get changedLabels => [for (final f in fields) ?_fieldLabels[f]];
+
+  factory ActivityItem.fromApi(Map<String, dynamic> j) => ActivityItem(
+        action: j['action'] as String,
+        personId: j['person_id'] as int?,
+        personName: j['person_name'] as String?,
+        fields: [for (final f in (j['fields'] as List? ?? const [])) f as String],
+        status: j['status'] == null ? null : RequestStatus.values.byName(j['status'] as String),
+        note: j['note'] as String?,
+        detail: j['detail'] as String?,
+        createdAt: j['created_at'] == null ? null : DateTime.parse(j['created_at'] as String).toLocal(),
       );
 }
 
@@ -157,19 +253,29 @@ class AuditEntry {
   final Map<String, dynamic>? after;
   final DateTime? createdAt;
 
-  static const _labels = {
+  static const labels = {
     'person.created': 'إضافة',
     'person.updated': 'تعديل',
     'person.merged': 'دمج',
+    'person.deleted': 'حذف فرع',
+    'marriage.created': 'إضافة زوجة',
+    'marriage.updated': 'تعديل زوجة',
     'narration.uploaded': 'رفع مروية',
     'narration.deleted': 'حذف مروية',
     'image.uploaded': 'رفع صورة مصدر',
     'image.deleted': 'حذف صورة مصدر',
+    'request.add': 'طلب إضافة',
+    'request.edit': 'طلب تعديل',
     'request.approved': 'اعتماد طلب',
     'request.rejected': 'رفض طلب',
+    'event.posted': 'نشر مناسبة',
+    'user.created': 'إنشاء حساب',
+    'user.updated': 'تعديل حساب',
+    'settings.updated': 'تغيير الإعدادات',
+    'tree.imported': 'استيراد الشجرة',
   };
 
-  String get actionLabel => _labels[action] ?? action;
+  String get actionLabel => labels[action] ?? action;
 
   factory AuditEntry.fromApi(Map<String, dynamic> j) => AuditEntry(
         action: j['action'] as String,
@@ -233,4 +339,7 @@ abstract class FamilyRepository {
   Future<List<UserAccount>> users();
   Future<UserAccount> createUser(Map<String, dynamic> fields);
   Future<UserAccount> updateUser(int id, Map<String, dynamic> fields);
+
+  /// What one account added and changed, newest first (super admin).
+  Future<UserActivity> userActivity(int userId);
 }

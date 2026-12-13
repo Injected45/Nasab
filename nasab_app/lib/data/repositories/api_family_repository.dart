@@ -206,4 +206,8 @@ class ApiFamilyRepository implements FamilyRepository {
   @override
   Future<UserAccount> updateUser(int id, Map<String, dynamic> fields) async =>
       UserAccount.fromApi((await api.put('/users/$id', data: fields)).json);
+
+  @override
+  Future<UserActivity> userActivity(int userId) async =>
+      UserActivity.fromApi((await api.get('/users/$userId/activity')).json);
 }

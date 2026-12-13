@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\UserActivity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -24,6 +25,13 @@ class UserController extends Controller
         $this->authorizeAdmin($request);
 
         return UserResource::collection(User::query()->with('branchRoot')->orderBy('name')->paginate(100));
+    }
+
+    public function activity(Request $request, User $user, UserActivity $activity): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        return response()->json($activity->for($user));
     }
 
     public function store(Request $request): JsonResponse

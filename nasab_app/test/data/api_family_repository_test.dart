@@ -187,4 +187,30 @@ void main() {
     final u = await repo.createUser({'name': 'QA'});
     expect(u.isActive, isTrue);
   });
+
+  test('a user\'s activity parses direct changes and proposed ones', () async {
+    server.onGet('/users/4/activity', (s) => s.reply(200, {
+          'data': [
+            {
+              'action': 'request.edit',
+              'person_id': 7,
+              'person_name': 'محمد بن علي',
+              'fields': ['nickname', 'unknown_column'],
+              'status': 'rejected',
+              'note': 'مكرر',
+              'detail': null,
+              'created_at': '2026-12-03T09:05:00+00:00',
+            },
+            {'action': 'event.posted', 'person_id': null, 'person_name': null, 'fields': [], 'status': null, 'note': null, 'detail': 'ملتقى', 'created_at': null},
+          ],
+          'meta': {'added': 3, 'edited': 1, 'pending': 0, 'truncated': true},
+        }));
+    final activity = await repo.userActivity(4);
+    expect((activity.added, activity.edited, activity.pending, activity.truncated), (3, 1, 0, true));
+    final items = activity.items;
+    expect(items.first.actionLabel, 'طلب تعديل');
+    expect(items.first.changedLabels, ['الكنية']);
+    expect(items.first.status, RequestStatus.rejected);
+    expect(items.last.detail, 'ملتقى');
+  });
 }

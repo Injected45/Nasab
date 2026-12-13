@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\SettingController;
 use App\Http\Controllers\Api\V1\StatsController;
 use App\Http\Controllers\Api\V1\TreeController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Middleware\RecordLastSeen;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -27,7 +28,7 @@ Route::prefix('v1')->group(function () {
     Route::get('exports/{export}/download', [ExportController::class, 'download'])
         ->whereNumber('export')->middleware('signed')->name('exports.download');
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', RecordLastSeen::class])->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
         Route::get('me', [MeController::class, 'show']);
         Route::put('me/password', [MeController::class, 'updatePassword']);
@@ -71,5 +72,6 @@ Route::prefix('v1')->group(function () {
         Route::get('users', [UserController::class, 'index']);
         Route::post('users', [UserController::class, 'store']);
         Route::put('users/{user}', [UserController::class, 'update'])->whereNumber('user');
+        Route::get('users/{user}/activity', [UserController::class, 'activity'])->whereNumber('user');
     });
 });

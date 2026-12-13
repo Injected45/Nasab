@@ -20,9 +20,20 @@ class SessionScope extends StatefulWidget {
 class _SessionScopeState extends State<SessionScope> {
   late final FamilyStore _store;
 
+  /// Coming back to an app left in the background syncs again, so the tree is
+  /// current and the server knows the app was opened.
+  late final _lifecycle = AppLifecycleListener(onResume: _onResume);
+
+  void _onResume() {
+    final last = _store.syncedAt;
+    final stale = last == null || DateTime.now().difference(last) > const Duration(minutes: 5);
+    if (_store.state == LoadState.ready && !_store.syncing && stale) _store.refresh();
+  }
+
   @override
   void initState() {
     super.initState();
+    _lifecycle; // start listening
     _store = context.read<FamilyStore>();
     final me = context.read<AuthStore>().me;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -35,6 +46,7 @@ class _SessionScopeState extends State<SessionScope> {
   /// not leave this account's tree in memory or on disk.
   @override
   void dispose() {
+    _lifecycle.dispose();
     final store = _store;
     WidgetsBinding.instance.addPostFrameCallback((_) => store.clear());
     super.dispose();

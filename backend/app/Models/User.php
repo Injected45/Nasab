@@ -31,6 +31,7 @@ class User extends Authenticatable
         'linked_person_id',
         'is_active',
         'last_login_at',
+        'last_seen_at',
     ];
 
     protected $hidden = [
@@ -43,6 +44,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'last_seen_at' => 'datetime',
             'password' => 'hashed',
             'role' => Role::class,
             'is_active' => 'boolean',

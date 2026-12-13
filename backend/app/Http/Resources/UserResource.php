@@ -24,6 +24,7 @@ class UserResource extends JsonResource
             'branch_root_person_id' => $this->branch_root_person_id,
             'linked_person_id' => $this->linked_person_id,
             'last_login_at' => $this->last_login_at?->toIso8601String(),
+            'last_seen_at' => $this->last_seen_at?->toIso8601String(),
         ];
     }
 }
