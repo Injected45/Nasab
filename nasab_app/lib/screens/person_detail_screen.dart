@@ -14,6 +14,7 @@ import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/delete_person_dialog.dart';
+import '../widgets/source_images_card.dart';
 import 'family_card_screen.dart';
 import 'person_form_screen.dart';
 import 'tree_screen.dart';
@@ -355,6 +356,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 if (_full != null && (p.narrationUrl != null || (can?.direct ?? false))) ...[
                   const SizedBox(height: 12),
                   _NarrationCard(person: _full!, canManage: can?.direct ?? false, onChanged: _load),
+                ],
+                if (_full != null && (_full!.images.isNotEmpty || (can?.direct ?? false))) ...[
+                  const SizedBox(height: 12),
+                  SourceImagesCard(person: _full!, canManage: can?.direct ?? false, onChanged: _load),
                 ],
                 const SizedBox(height: 12),
                 SectionCard(

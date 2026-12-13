@@ -7,6 +7,7 @@ use App\Enums\ChangeRequestType;
 use App\Models\ChangeRequest;
 use App\Models\Marriage;
 use App\Models\Person;
+use App\Models\PersonImage;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -57,6 +58,7 @@ class MergeService
                 ]);
                 $dup->narration_path = null;
             }
+            PersonImage::query()->where('person_id', $dup->id)->update(['person_id' => $keep->id]);
             $keep->version++;
             $this->versions->touch($keep);
             $keep->save();

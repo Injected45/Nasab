@@ -54,7 +54,7 @@ Everyone on the team gets the same data from one committed file: `backend/databa
   3. Teammates pull and run `migrate:fresh --seed`.
   - The round trip is lossless: export → reseed → export gives a byte-identical file (`tests/Feature/ExportJsonTest.php`).
 - **Privacy:** by default the export **omits phones and living persons' `current_place`**, because the file goes into git. `--include-private` keeps them; use it only with a path outside the repo, e.g. `php artisan nasab:export-json ~/nasab-full.json --include-private`.
-- **Not in the seed:** users, change requests, audit logs, exports and narration audio. Merged (soft-deleted) persons are not exported either.
+- **Not in the seed:** users, change requests, audit logs, exports, narration audio and source pictures. Merged (soft-deleted) persons are not exported either.
 - **Load another family file:** `php artisan nasab:import-json <file>`. It validates everything first, keeps ids on an empty tree and remaps them otherwise.
 - **Full local snapshot** (everything, including users, for your own machine; don't commit it):
 
@@ -113,13 +113,15 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
 - **Privacy:** `app/Support/SensitiveFields.php` decides who sees `phone`, `national_id` (الرقم الوطني; both appear only on the full person card) and the `current_place` of *living* persons. The rule is: role `view_sensitive`, or the setting `hide_sensitive_for_members = false`. Resources null out masked fields and list them in `masked`. The setting is memoized per request: call `SensitiveFields::flush()` after changing it; `tests/TestCase.php` does this between tests. `tests/Feature/SensitiveDataLeakTest.php` checks every read path. Extend it whenever you add an endpoint that returns persons.
 
 ### Every tree write goes through one path
-`PersonWriter` (create/update), `MergeService`, `BranchService`, `ChangeRequestReviewer`, `NarrationController` and `MarriageController` each do the same four things:
+`PersonWriter` (create/update), `MergeService`, `BranchService`, `ChangeRequestReviewer`, `NarrationController`, `PersonImageController` and `MarriageController` each do the same four things:
 1. Run in a DB transaction.
 2. Bump the person/marriage `version` (optimistic lock: a stale `version` gets 409).
 3. Call `TreeVersion::touch()`.
 4. Write an `AuditLogger` row.
 
 `TreeVersion::bump()` row-locks the `settings.tree_version` counter until commit, so versions become visible in order. That ordering is what makes delta sync safe. Merges soft-delete the duplicate and set `merged_into_id`; nothing is hard-deleted.
+
+**Source pictures** (`person_images`: pages of a book or magazine about a person, several per person) sit on the `narrations` disk under `persons/{id}/images`, so backups and storage settings cover them. Direct writers upload and delete; everyone who can open the card reads them through signed URLs that expire after 30 minutes.
 
 ### Sync protocol (app ⇄ API)
 The app holds the whole tree on the device:
@@ -129,7 +131,7 @@ The app holds the whole tree on the device:
 
 Changing a user's role or branch revokes their tokens, so devices reload under the new privacy class.
 
-**A snapshot/delta row carries every field of the person card except the private ones** (`phone`, `national_id`), the narration and `can`. The app keeps the row as the person's record, and screens read from it: the Prophet's chart reads his foster brothers from `bio`, and the info panel reads `birth_place` and `burial_place`. A row without them once emptied those screens while the card still looked right.
+**A snapshot/delta row carries every field of the person card except the private ones** (`phone`, `national_id`), the narration, the source pictures (`images`) and `can`. The app keeps the row as the person's record, and screens read from it: the Prophet's chart reads his foster brothers from `bio`, and the info panel reads `birth_place` and `burial_place`. A row without them once emptied those screens while the card still looked right.
 - `PersonLiteResource` (backend) and `Person.toApiLite()` (app) must list the same fields. `TreeSyncTest` pins the backend side: a new card field has to be added to the row or listed there as card-only.
 - A delta only re-sends rows that changed, so a device holding older rows never fills a new field. Whenever the fields of a row change, raise `FamilyStore.cacheFormat`: the next start shows the old cache at once, then reloads the whole tree.
 

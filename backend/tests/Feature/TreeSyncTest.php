@@ -88,7 +88,7 @@ it('requires auth', function () {
  * private or only make sense on the card itself. A new card field has to be
  * added to PersonLiteResource or deliberately listed here.
  */
-const CARD_ONLY_FIELDS = ['phone', 'national_id', 'narration', 'masked', 'created_at', 'updated_at', 'can'];
+const CARD_ONLY_FIELDS = ['phone', 'national_id', 'narration', 'images', 'masked', 'created_at', 'updated_at', 'can'];
 
 it('carries every non-private field of the card in the snapshot row', function () {
     $this->actingAs($this->admin, 'sanctum');

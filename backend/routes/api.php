@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\MarriageController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MergeController;
 use App\Http\Controllers\Api\V1\NarrationController;
+use App\Http\Controllers\Api\V1\PersonImageController;
 use App\Http\Controllers\Api\V1\PersonController;
 use App\Http\Controllers\Api\V1\SettingController;
 use App\Http\Controllers\Api\V1\StatsController;
@@ -21,6 +22,8 @@ Route::prefix('v1')->group(function () {
     Route::post('auth/login', [AuthController::class, 'login']);
     Route::get('narrations/{person}', [NarrationController::class, 'stream'])
         ->whereNumber('person')->middleware('signed')->name('narrations.stream');
+    Route::get('person-images/{image}', [PersonImageController::class, 'stream'])
+        ->whereNumber('image')->middleware('signed')->name('person-images.stream');
     Route::get('exports/{export}/download', [ExportController::class, 'download'])
         ->whereNumber('export')->middleware('signed')->name('exports.download');
 
@@ -43,6 +46,8 @@ Route::prefix('v1')->group(function () {
         Route::post('persons/{person}/merge', MergeController::class)->whereNumber('person');
         Route::post('persons/{person}/narration', [NarrationController::class, 'store'])->whereNumber('person');
         Route::delete('persons/{person}/narration', [NarrationController::class, 'destroy'])->whereNumber('person');
+        Route::post('persons/{person}/images', [PersonImageController::class, 'store'])->whereNumber('person');
+        Route::delete('persons/{person}/images/{image}', [PersonImageController::class, 'destroy'])->whereNumber(['person', 'image']);
 
         Route::get('change-requests', [ChangeRequestController::class, 'index']);
         Route::get('change-requests/count', [ChangeRequestController::class, 'count']);

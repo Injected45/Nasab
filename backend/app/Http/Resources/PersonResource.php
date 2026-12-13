@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Person;
+use App\Models\PersonImage;
 use App\Models\User;
 use App\Services\PersonPermissions;
 use App\Support\SensitiveFields;
@@ -50,6 +51,7 @@ class PersonResource extends JsonResource
             'stage' => $this->stage,
             'narration' => $this->narration(),
             'has_narration' => $this->narration_path !== null,
+            'images' => $this->images(),
             'version' => $this->version,
             'masked' => $masked,
             'created_at' => $this->created_at?->toIso8601String(),
@@ -71,6 +73,16 @@ class PersonResource extends JsonResource
                 ? URL::temporarySignedRoute('narrations.stream', now()->addMinutes(30), ['person' => $this->id])
                 : null,
         ];
+    }
+
+    /** Source pictures, each with a signed URL that expires like the narration's. */
+    private function images(): array
+    {
+        return $this->resource->images()->get()->map(fn (PersonImage $i) => [
+            'id' => $i->id,
+            'title' => $i->title,
+            'url' => URL::temporarySignedRoute('person-images.stream', now()->addMinutes(30), ['image' => $i->id]),
+        ])->all();
     }
 
     private function can(User $user): array

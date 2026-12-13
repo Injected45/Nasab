@@ -65,6 +65,7 @@ class Person {
     this.version = 1,
     this.hasNarration = false,
     this.narrationUrl,
+    this.images = const [],
     this.masked = const [],
     this.can,
   });
@@ -105,6 +106,9 @@ class Person {
 
   /// Signed, expiring audio URL (person card only).
   final String? narrationUrl;
+
+  /// Source pictures with signed, expiring URLs (person card only).
+  final List<SourceImage> images;
 
   /// Fields the server withheld from this viewer (e.g. `phone`).
   final List<String> masked;
@@ -165,6 +169,7 @@ class Person {
     int? stage,
     int? version,
     bool? hasNarration,
+    List<SourceImage>? images,
     List<String>? masked,
   }) {
     T pick<T>(Object? v, T current) => identical(v, _unset) ? current : v as T;
@@ -194,6 +199,7 @@ class Person {
       version: version ?? this.version,
       hasNarration: hasNarration ?? this.hasNarration,
       narrationUrl: narrationUrl,
+      images: images ?? this.images,
       masked: masked ?? this.masked,
       can: can,
     );
@@ -232,6 +238,9 @@ class Person {
       audioTitle: narration?['title'] as String?,
       audioDuration: narration == null ? null : _duration(narration['duration_sec'] as int?),
       narrationUrl: narration?['url'] as String?,
+      images: [
+        for (final i in (j['images'] as List? ?? const [])) SourceImage.fromApi((i as Map).cast<String, dynamic>()),
+      ],
       stage: j['stage'] as int? ?? 5,
       version: j['version'] as int? ?? 1,
       hasNarration: j['has_narration'] as bool? ?? narration != null,
@@ -355,4 +364,15 @@ class Person {
     audioDuration: j['audioDuration'] as String?,
     stage: (j['stage'] as int?) ?? 5,
   );
+}
+
+/// A picture kept as a source for a person (a page of a book or magazine).
+class SourceImage {
+  const SourceImage({required this.id, required this.title, required this.url});
+  final int id;
+  final String title;
+  final String url;
+
+  factory SourceImage.fromApi(Map<String, dynamic> j) =>
+      SourceImage(id: j['id'] as int, title: j['title'] as String, url: j['url'] as String);
 }

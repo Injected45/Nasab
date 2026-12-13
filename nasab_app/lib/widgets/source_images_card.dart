@@ -1,0 +1,314 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../core/api_exception.dart';
+import '../data/repositories/family_repository.dart';
+import '../models/person.dart';
+import '../state/family_store.dart';
+import '../theme/app_theme.dart';
+import 'common.dart';
+
+/// The largest picture the server accepts (15 MB).
+const kMaxSourceImageBytes = 15 * 1024 * 1024;
+
+/// Pictures kept as sources for a person: a page of a book or magazine that
+/// tells of him (owner, 2026-12-13: «رفع صورة لتكون بمثابة مصدر كمثل
+/// المرويات»). A tap opens one full screen to read it.
+class SourceImagesCard extends StatefulWidget {
+  const SourceImagesCard({super.key, required this.person, required this.canManage, required this.onChanged});
+  final Person person;
+  final bool canManage;
+
+  /// Reloads the person card (new pictures, fresh links).
+  final Future<void> Function() onChanged;
+
+  /// The device's picture picker: a file name and its bytes, or null when
+  /// cancelled. Tests replace it (the system picker cannot run there).
+  static Future<(String, Uint8List)?> Function() pick = _pickFromDevice;
+
+  static Future<(String, Uint8List)?> _pickFromDevice() async {
+    final file = (await FilePicker.pickFiles(type: FileType.image)).firstOrNull;
+    return file == null ? null : (file.name, await file.readAsBytes());
+  }
+
+  @override
+  State<SourceImagesCard> createState() => _SourceImagesCardState();
+}
+
+class _SourceImagesCardState extends State<SourceImagesCard> {
+  double? _uploadProgress;
+
+  /// The links expire after 30 minutes: one reload for fresh ones, not a loop.
+  bool _reloaded = false;
+
+  void _linkFailed() {
+    if (_reloaded) return;
+    _reloaded = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onChanged();
+    });
+  }
+
+  Future<void> _upload() async {
+    final picked = await SourceImagesCard.pick();
+    if (picked == null || !mounted) return;
+    final (name, bytes) = picked;
+    if (bytes.length > kMaxSourceImageBytes) {
+      showToast(context, 'الصورة أكبر من ١٥ ميغابايت. اختر صورة أصغر.');
+      return;
+    }
+    final title = await showDialog<String>(context: context, builder: (_) => const _SourceTitleDialog());
+    if (title == null || title.isEmpty || !mounted) return;
+
+    setState(() => _uploadProgress = 0);
+    try {
+      await context.read<FamilyRepository>().uploadImage(
+        widget.person.id,
+        bytes,
+        name,
+        title,
+        onProgress: (v) => mounted ? setState(() => _uploadProgress = v) : null,
+      );
+      if (mounted) showToast(context, 'تم رفع الصورة.');
+      await widget.onChanged();
+      if (mounted) await context.read<FamilyStore>().refresh();
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.fieldError('file') ?? e.fieldError('title') ?? e.message);
+    } finally {
+      if (mounted) setState(() => _uploadProgress = null);
+    }
+  }
+
+  Future<void> _open(SourceImage image) async {
+    final delete = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SourceImageScreen(image: image, canDelete: widget.canManage, onError: _linkFailed),
+      ),
+    );
+    if (delete != true || !mounted) return;
+    try {
+      await context.read<FamilyRepository>().deleteImage(widget.person.id, image.id);
+      if (mounted) showToast(context, 'تم حذف الصورة.');
+      await widget.onChanged();
+      if (mounted) await context.read<FamilyStore>().refresh();
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final images = widget.person.images;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: AppColors.heroGradient,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.gold500.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.photo_library_outlined, color: AppColors.gold400, size: 34),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'صور المصادر',
+                      style: TextStyle(color: AppColors.gold400, fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      images.isEmpty ? 'لا توجد صور مصادر بعد' : 'من الكتب والمجلات — اضغط الصورة لقراءتها',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (images.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final image in images)
+                  _Thumbnail(
+                    key: ValueKey('source-image-${image.id}'),
+                    image: image,
+                    onTap: () => _open(image),
+                    onError: _linkFailed,
+                  ),
+              ],
+            ),
+          ],
+          if (_uploadProgress != null) ...[
+            const SizedBox(height: 10),
+            LinearProgressIndicator(value: _uploadProgress, color: AppColors.gold400, backgroundColor: Colors.white24),
+          ],
+          if (widget.canManage && _uploadProgress == null) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _upload,
+                icon: const Icon(Icons.add_photo_alternate_outlined, color: AppColors.gold400),
+                label: const Text('رفع صورة', style: TextStyle(color: AppColors.gold400)),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Thumbnail extends StatelessWidget {
+  const _Thumbnail({super.key, required this.image, required this.onTap, required this.onError});
+  final SourceImage image;
+  final VoidCallback onTap;
+  final VoidCallback onError;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 96,
+    child: InkWell(
+      onTap: onTap,
+      child: Column(
+        children: [
+          Container(
+            height: 120,
+            width: 96,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: Colors.white10,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.gold500),
+            ),
+            child: Image.network(
+              image.url,
+              fit: BoxFit.cover,
+              cacheWidth: 300,
+              errorBuilder: (_, _, _) {
+                onError();
+                return const Icon(Icons.broken_image_outlined, color: AppColors.gold400);
+              },
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            image.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFFD6EBE2), fontSize: 11, height: 1.4),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// One source picture, full screen; pinch to zoom in and read the page. Pops
+/// true when the viewer asked to delete it.
+class SourceImageScreen extends StatelessWidget {
+  const SourceImageScreen({super.key, required this.image, required this.canDelete, required this.onError});
+  final SourceImage image;
+  final bool canDelete;
+  final VoidCallback onError;
+
+  Future<void> _delete(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف الصورة؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(
+      backgroundColor: Colors.black,
+      foregroundColor: Colors.white,
+      title: Text(image.title, style: const TextStyle(color: Colors.white, fontSize: 16)),
+      actions: [
+        if (canDelete)
+          IconButton(
+            tooltip: 'حذف',
+            onPressed: () => _delete(context),
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+      ],
+    ),
+    body: InteractiveViewer(
+      maxScale: 8,
+      child: SizedBox.expand(
+        child: Image.network(
+          image.url,
+          fit: BoxFit.contain,
+          loadingBuilder: (_, child, progress) =>
+              progress == null ? child : const Center(child: CircularProgressIndicator()),
+          errorBuilder: (_, _, _) {
+            onError();
+            return const Center(
+              child: Text('تعذّر تحميل الصورة. ارجع وافتحها من جديد.', style: TextStyle(color: Colors.white)),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+/// The source's name, asked before the upload. Pops the trimmed text.
+class _SourceTitleDialog extends StatefulWidget {
+  const _SourceTitleDialog();
+
+  @override
+  State<_SourceTitleDialog> createState() => _SourceTitleDialogState();
+}
+
+class _SourceTitleDialogState extends State<_SourceTitleDialog> {
+  final _title = TextEditingController();
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('اسم المصدر'),
+    content: TextField(
+      key: const Key('source-title'),
+      controller: _title,
+      autofocus: true,
+      maxLength: 150,
+      decoration: const InputDecoration(hintText: 'مثال: اسم الكتاب أو المجلة والصفحة'),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+      FilledButton(onPressed: () => Navigator.pop(context, _title.text.trim()), child: const Text('رفع')),
+    ],
+  );
+}

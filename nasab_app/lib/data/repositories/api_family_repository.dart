@@ -104,6 +104,25 @@ class ApiFamilyRepository implements FamilyRepository {
       Person.fromApi((await api.delete('/persons/$personId/narration')).json);
 
   @override
+  Future<Person> uploadImage(int personId, List<int> bytes, String filename, String title,
+      {void Function(double progress)? onProgress}) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
+      'title': title,
+    });
+    final res = await api.upload(
+      '/persons/$personId/images',
+      form,
+      onProgress: onProgress == null ? null : (sent, total) => onProgress(total <= 0 ? 0 : sent / total),
+    );
+    return Person.fromApi(res.json);
+  }
+
+  @override
+  Future<Person> deleteImage(int personId, int imageId) async =>
+      Person.fromApi((await api.delete('/persons/$personId/images/$imageId')).json);
+
+  @override
   Future<List<AuditEntry>> auditLogs({int? personId}) async => _list(
         (await api.get('/audit-logs', query: {'person_id': ?personId})).json['data'],
       ).map(AuditEntry.fromApi).toList();

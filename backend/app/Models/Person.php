@@ -86,6 +86,12 @@ class Person extends Model
         return $this->belongsTo(Marriage::class, 'marriage_id');
     }
 
+    /** Pictures kept as sources, oldest first. */
+    public function images(): HasMany
+    {
+        return $this->hasMany(PersonImage::class)->orderBy('id');
+    }
+
     /** Marriages where this person is the husband, ordered. */
     public function marriages(): HasMany
     {

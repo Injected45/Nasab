@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
  *
  * Private data (phones, living persons' residence) is left out unless
  * --include-private is given: the default output is meant to be committed.
- * Narration audio files are not included.
+ * Narration audio and source pictures are not included.
  */
 class ExportJson extends Command
 {

@@ -163,6 +163,8 @@ class AuditEntry {
     'person.merged': 'دمج',
     'narration.uploaded': 'رفع مروية',
     'narration.deleted': 'حذف مروية',
+    'image.uploaded': 'رفع صورة مصدر',
+    'image.deleted': 'حذف صورة مصدر',
     'request.approved': 'اعتماد طلب',
     'request.rejected': 'رفض طلب',
   };
@@ -205,6 +207,11 @@ abstract class FamilyRepository {
   Future<Person> uploadNarration(int personId, List<int> bytes, String filename, String title,
       {int? durationSec, void Function(double progress)? onProgress});
   Future<Person> deleteNarration(int personId);
+
+  /// Adds a source picture (a page of a book or magazine) to a person.
+  Future<Person> uploadImage(int personId, List<int> bytes, String filename, String title,
+      {void Function(double progress)? onProgress});
+  Future<Person> deleteImage(int personId, int imageId);
   Future<List<AuditEntry>> auditLogs({int? personId});
 
   // Dashboard.

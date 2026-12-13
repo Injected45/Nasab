@@ -121,6 +121,21 @@ void main() {
     expect(p.narrationUrl, contains('signature='));
   });
 
+  test('source pictures are uploaded, deleted and read from the card', () async {
+    final card = {
+      ...lite,
+      'images': [
+        {'id': 3, 'title': 'مجلة', 'url': 'https://api.test/person-images/3?signature=a'},
+      ],
+    };
+    server.onPost('/persons/6/images', (s) => s.reply(200, card), data: Matchers.any);
+    server.onDelete('/persons/6/images/3', (s) => s.reply(200, {...lite, 'images': <Object>[]}));
+    final saved = await repo.uploadImage(6, [1, 2, 3], 'page.jpg', 'مجلة');
+    expect(saved.images.single.title, 'مجلة');
+    expect(saved.images.single.url, contains('signature='));
+    expect((await repo.deleteImage(6, 3)).images, isEmpty);
+  });
+
   test('locations and pending count', () async {
     server.onGet('/stats/locations', (s) => s.reply(200, {
           'data': [

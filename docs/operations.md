@@ -7,7 +7,7 @@ How to deploy, run, back up and restore the production system. Each step has a c
 - **API:** Laravel 12 (`backend/`) behind Nginx and PHP-FPM, over HTTPS. Base URL `https://api.<domain>/api/v1`.
 - **Database:** MySQL 8.0, charset `utf8mb4`, collation `utf8mb4_unicode_ci`.
 - **Queue:** the database driver, one Supervisor worker. It builds exports.
-- **Files:** narration audio on the private `narrations` disk, local or S3-compatible. It is only ever served through 30-minute signed URLs.
+- **Files:** narration audio and source pictures (`persons/{id}/images`) on the private `narrations` disk, local or S3-compatible. It is only ever served through 30-minute signed URLs.
 - **App:** Flutter (`nasab_app/`), built with `--dart-define=API_BASE_URL=...`.
 
 ## 1. Server setup (Ubuntu LTS)
@@ -82,7 +82,7 @@ Deactivating an account signs it out on every device at once.
 
 ## 5. Backups (nightly) and restore drill
 
-`deploy/backup.sh` dumps MySQL with `--single-transaction`, archives the narration audio, copies both off-site with rclone, and keeps 30 days.
+`deploy/backup.sh` dumps MySQL with `--single-transaction`, archives the narration audio and source pictures, copies both off-site with rclone, and keeps 30 days.
 
 ```bash
 # ~/.my.cnf (chmod 600) for the backup user:

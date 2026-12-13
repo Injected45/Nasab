@@ -103,7 +103,7 @@ class FakeFamilyRepository implements FamilyRepository {
       'masked': maskedOnCard,
       'can': {'update': can.update, 'direct': can.direct, 'add_child': can.addChild, 'reason': can.reason},
     });
-    return full.copyWith(audioTitle: p.audioTitle, audioDuration: p.audioDuration);
+    return full.copyWith(audioTitle: p.audioTitle, audioDuration: p.audioDuration, images: p.images);
   }
 
   Future<WriteResult> _maybeFail() async {
@@ -216,6 +216,29 @@ class FakeFamilyRepository implements FamilyRepository {
     final p = persons[personId]!.copyWith(audioTitle: null, audioDuration: null, hasNarration: false);
     serverEdit(p);
     return p;
+  }
+
+  @override
+  Future<Person> uploadImage(int personId, List<int> bytes, String filename, String title,
+      {void Function(double progress)? onProgress}) async {
+    _check();
+    onProgress?.call(1);
+    final p = persons[personId]!;
+    final next = p.images.fold(0, (m, i) => i.id > m ? i.id : m) + 1;
+    final saved = p.copyWith(
+      images: [...p.images, SourceImage(id: next, title: title, url: 'https://api.test/person-images/$next')],
+    );
+    serverEdit(saved);
+    return saved;
+  }
+
+  @override
+  Future<Person> deleteImage(int personId, int imageId) async {
+    _check();
+    final p = persons[personId]!;
+    final saved = p.copyWith(images: [for (final i in p.images) if (i.id != imageId) i]);
+    serverEdit(saved);
+    return saved;
   }
 
   @override
