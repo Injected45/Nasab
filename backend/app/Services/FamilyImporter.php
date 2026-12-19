@@ -87,6 +87,7 @@ class FamilyImporter
                     'husband_id' => $personIds[$m['husband_id']],
                     'wife_id' => $m['wife_id'] === null ? null : $personIds[$m['wife_id']],
                     'wife_name' => $m['wife_name'],
+                    'wife_info' => $m['wife_info'],
                     'origin_type' => $m['origin_type'],
                     'order' => $m['order'],
                 ]);
@@ -195,6 +196,7 @@ class FamilyImporter
                 'husband_id' => $m['husbandId'],
                 'wife_id' => $wifeId,
                 'wife_name' => trim((string) ($m['wifeName'] ?? '')) ?: '—',
+                'wife_info' => self::text($m['wifeInfo'] ?? null),
                 'origin_type' => $origin,
                 'order' => (int) ($m['order'] ?? 1),
             ];

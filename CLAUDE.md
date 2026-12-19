@@ -181,6 +181,7 @@ Measured on the real tree (2026-12-19); `test/smooth_test.dart` pins it.
   - A child entered under a woman is recorded under his mother alone (`father_id` null, `mother_id` set). The app converts this before sending.
   - Lineage (`LineageService`, `Genealogy`) follows the father, or else the mother, so supervisor branches include such children.
 - **Wife links:** `marriages.wife_id` links a wife who has her own person record. Imported, exported, returned by the API and re-pointed on merge.
+- **A wife from outside the family:** `marriages.wife_info` keeps what is known of her (four-part name, tribe, anything else) as one text while she has no person record. When she gets one (`FamilyStore.createWifeRecord`), the text moves into its `bio` and the column is emptied, so it has one home at a time. It shows in the family editor, never on cards or in tree boxes.
 - **`persons.stage`:** documentation stage 1–5, used by the app's stage views. The source data uses 1 (Prophet's lineage), 2 (Ashraf line to برعاص) and 5 (local families).
 - **Seed data:**
   - Real data: `backend/database/data/prophet_family.json`, about 250 persons and 80 generations deep. UI that recurses per generation breaks on it; the full-tree view is a flat list for that reason.

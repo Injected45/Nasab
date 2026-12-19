@@ -129,4 +129,24 @@ void main() {
     expect(repo.marriages.values.where((m) => m.wifeName == 'أسرة جديدة'), hasLength(1));
     expect(find.text('أسرة جديدة'), findsOneWidget, reason: 'new batn is selected in the dropdown');
   });
+
+  testWidgets('a mother from outside the family: her four-part name and tribe go with her batn', (tester) async {
+    final repo = FakeFamilyRepository();
+    await pumpApp(tester, repo: repo, size: const Size(430, 1900));
+    await openForm(tester, fatherId: 7);
+    await tester.tap(find.byTooltip('بطن جديد'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'اسم الزوجة أو الأسرة'), 'سعاد');
+    await tester.tap(find.text('من خارجها'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('wife-full-name')), 'سعاد علي حسن سالم');
+    await tester.enterText(find.byKey(const Key('wife-tribe')), 'العواقير');
+    await tester.tap(find.text('إضافة'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      repo.marriages.values.singleWhere((m) => m.wifeName == 'سعاد').wifeInfo,
+      'الاسم الرباعي: سعاد علي حسن سالم\nالقبيلة: العواقير',
+    );
+  });
 }

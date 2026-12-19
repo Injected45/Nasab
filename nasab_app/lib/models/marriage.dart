@@ -11,6 +11,7 @@ class Marriage {
     required this.originType,
     this.order = 1,
     this.wifeId,
+    this.wifeInfo,
     this.version = 1,
   });
 
@@ -22,6 +23,7 @@ class Marriage {
     husbandId: j['husband_id'] as int,
     wifeId: j['wife_id'] as int?,
     wifeName: j['wife_name'] as String,
+    wifeInfo: j['wife_info'] as String?,
     originType: j['origin_type'] == 'outside' ? outsideLabel : insideLabel,
     order: j['order'] as int? ?? 1,
     version: j['version'] as int? ?? 1,
@@ -36,6 +38,7 @@ class Marriage {
     'husband_id': husbandId,
     'wife_id': wifeId,
     'wife_name': wifeName,
+    'wife_info': wifeInfo,
     'origin_type': inside ? 'inside' : 'outside',
     'order': order,
     'version': version,
@@ -48,6 +51,21 @@ class Marriage {
   final int order;
   final int? wifeId;
 
+  /// What is written about a wife from outside the family who has no record of
+  /// her own: her four-part name, her tribe. With a record it is the record's
+  /// biography. Never shown on the tree's boxes or the cards.
+  final String? wifeInfo;
+
+  /// [wifeInfo] from what the new-wife dialog asks for; null when all is empty.
+  static String? composeInfo({String fullName = '', String tribe = '', String other = ''}) {
+    final lines = [
+      if (fullName.trim().isNotEmpty) 'الاسم الرباعي: ${fullName.trim()}',
+      if (tribe.trim().isNotEmpty) 'القبيلة: ${tribe.trim()}',
+      if (other.trim().isNotEmpty) other.trim(),
+    ];
+    return lines.isEmpty ? null : lines.join('\n');
+  }
+
   String get title => '$wifeName ($originType)';
 
   /// Same marriage with the link to the wife's own record removed.
@@ -55,6 +73,7 @@ class Marriage {
     id: id,
     husbandId: husbandId,
     wifeName: wifeName,
+    wifeInfo: wifeInfo,
     originType: originType,
     order: order,
   );
@@ -63,6 +82,7 @@ class Marriage {
     'id': id,
     'husbandId': husbandId,
     'wifeName': wifeName,
+    'wifeInfo': wifeInfo,
     'originType': originType,
     'order': order,
     'wifeId': wifeId,
@@ -73,6 +93,7 @@ class Marriage {
     id: j['id'] as int,
     husbandId: j['husbandId'] as int,
     wifeName: j['wifeName'] as String,
+    wifeInfo: j['wifeInfo'] as String?,
     originType: j['originType'] as String,
     order: (j['order'] as int?) ?? 1,
     wifeId: j['wifeId'] as int?,

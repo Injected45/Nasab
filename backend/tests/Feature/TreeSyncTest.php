@@ -18,7 +18,7 @@ it('returns the whole tree with a version', function () {
     expect($res->json('persons'))->toHaveCount(10)
         ->and($res->json('marriages'))->toHaveCount(4)
         ->and($res->json('version'))->toBeInt()
-        ->and($res->json('marriages.0'))->toHaveKeys(['id', 'husband_id', 'wife_name', 'origin_type', 'order', 'version']);
+        ->and($res->json('marriages.0'))->toHaveKeys(['id', 'husband_id', 'wife_id', 'wife_name', 'wife_info', 'origin_type', 'order', 'version']);
 });
 
 it('answers 304 when the client already has this version', function () {

@@ -236,6 +236,7 @@ class ActivityItem {
     'verification_source': 'مصدر التوثيق',
     'marriage_id': 'البطن',
     'wife_name': 'اسم الزوجة',
+    'wife_info': 'معلومات الزوجة',
     'wife_id': 'سجل الزوجة',
     'birth_year': 'الميلاد',
     'death_year': 'الوفاة',
@@ -334,7 +335,7 @@ abstract class FamilyRepository {
 
   /// [wifeId]: the wife's own record (a woman of the family), so her children are
   /// recorded once under the husband and show on her page through the link.
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? key});
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key});
 
   /// Changes a marriage: [fields] holds `wife_name` and/or `wife_id` (the
   /// link to the wife's own record). [version] guards against a stale copy.

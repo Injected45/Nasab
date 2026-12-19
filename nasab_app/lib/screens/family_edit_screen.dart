@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_exception.dart';
@@ -80,7 +81,7 @@ class FamilyEditScreen extends StatelessWidget {
 
   Future<void> _addWife(BuildContext context, Person husband) async {
     final store = context.read<FamilyStore>();
-    final batn = await showDialog<({String name, bool inside, int? wifeId})>(
+    final batn = await showDialog<NewWife>(
       context: context,
       builder: (_) => const BatnDialog(),
     );
@@ -91,6 +92,7 @@ class FamilyEditScreen extends StatelessWidget {
         wifeName: batn.name,
         originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
         wifeId: batn.wifeId,
+        wifeInfo: batn.info,
       );
       if (context.mounted) showToast(context, 'تمت إضافة الزوجة «${batn.name}».');
     } on ApiException catch (e) {
@@ -244,7 +246,7 @@ class _BranchSection extends StatelessWidget {
     if (pick == null || !context.mounted) return;
     var marriageId = pick.wife;
     if (marriageId == null) {
-      final batn = await showDialog<({String name, bool inside, int? wifeId})>(
+      final batn = await showDialog<NewWife>(
         context: context,
         builder: (_) => const BatnDialog(),
       );
@@ -255,6 +257,7 @@ class _BranchSection extends StatelessWidget {
           wifeName: batn.name,
           originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
           wifeId: batn.wifeId,
+          wifeInfo: batn.info,
         );
         marriageId = m.id;
       } on ApiException catch (e) {
@@ -531,8 +534,9 @@ class _AssignMotherDialogState extends State<_AssignMotherDialog> {
 /// Notes about a wife (owner, 2026-12-10: «أكتب معلومات عن الزوجة ولا تظهر في
 /// عرض البطاقات … تظهر أثناء الفحص»). Kept in her record's biography: shown here,
 /// in the family editor, and on her own page, never on the tree's boxes or the
-/// family card. A wife known by name only gets her record when her status is
-/// chosen, and her notes after that.
+/// family card. A wife from outside known by name only has them beside her name
+/// ([Marriage.wifeInfo], owner, 2026-12-19) until she gets a record; one from
+/// inside the family gets her record first (her status, or a link to it).
 class _WifeNotes extends StatelessWidget {
   const _WifeNotes({required this.marriage});
   final Marriage marriage;
@@ -542,13 +546,14 @@ class _WifeNotes extends StatelessWidget {
     final store = context.watch<FamilyStore>();
     final wife = store.genealogy.byId(marriage.wifeId);
     const note = TextStyle(color: AppColors.ink500, fontSize: 13);
-    if (wife == null) {
+    if (wife == null && marriage.inside) {
       return const Padding(
         padding: EdgeInsets.only(bottom: 8),
         child: Text('معلومات الزوجة: حدّد حالتها أولاً لتُفتح لها صفحة تُكتب فيها المعلومات.', style: note),
       );
     }
-    final bio = (wife.bio ?? '').trim();
+    // Both hold something only when an app older than [Marriage.wifeInfo] made her record.
+    final info = [wife?.bio, marriage.wifeInfo].map((t) => (t ?? '').trim()).where((t) => t.isNotEmpty).join('\n');
     return Container(
       key: ValueKey('wife-notes-${marriage.id}'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -570,11 +575,11 @@ class _WifeNotes extends StatelessWidget {
                 key: ValueKey('wife-notes-edit-${marriage.id}'),
                 tooltip: 'كتابة المعلومات',
                 icon: const Icon(Icons.edit_note_rounded),
-                onPressed: () => _edit(context, wife),
+                onPressed: () => _edit(context, info),
               ),
             ],
           ),
-          Text(bio.isEmpty ? 'لا معلومات بعد.' : bio, style: bio.isEmpty ? note : const TextStyle(height: 1.6)),
+          Text(info.isEmpty ? 'لا معلومات بعد.' : info, style: info.isEmpty ? note : const TextStyle(height: 1.6)),
           const SizedBox(height: 4),
           const Text('لا تظهر في البطاقات ولا في مربعات الشجرة.', style: note),
         ],
@@ -582,14 +587,14 @@ class _WifeNotes extends StatelessWidget {
     );
   }
 
-  Future<void> _edit(BuildContext context, Person wife) async {
+  Future<void> _edit(BuildContext context, String info) async {
     final store = context.read<FamilyStore>();
     final text = await showDialog<String>(
       context: context,
-      builder: (_) => _NotesDialog(title: 'معلومات «${marriage.wifeName}»', initial: wife.bio ?? ''),
+      builder: (_) => _NotesDialog(title: 'معلومات «${marriage.wifeName}»', initial: info),
     );
     if (text == null || !context.mounted) return;
-    final r = await store.setBio(wife.id, text);
+    final r = await store.setWifeInfo(marriage, text);
     if (context.mounted) showToast(context, r.message);
   }
 }
@@ -622,9 +627,9 @@ class _NotesDialogState extends State<_NotesDialog> {
         autofocus: true,
         minLines: 4,
         maxLines: 10,
-        inputFormatters: kWesternDigits,
+        inputFormatters: [...kWesternDigits, LengthLimitingTextInputFormatter(2000)],
         decoration: const InputDecoration(
-          hintText: 'نسبها، قبيلتها، أخبارها…',
+          hintText: 'اسمها الرباعي، قبيلتها، أخبارها…',
           border: OutlineInputBorder(),
         ),
       ),

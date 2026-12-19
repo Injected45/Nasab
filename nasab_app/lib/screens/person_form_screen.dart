@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_exception.dart';
@@ -297,7 +298,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   }
 
   Future<void> _newBatn(FamilyStore store) async {
-    final batn = await showDialog<({String name, bool inside, int? wifeId})>(
+    final batn = await showDialog<NewWife>(
       context: context,
       builder: (_) => const BatnDialog(),
     );
@@ -308,6 +309,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         wifeName: batn.name,
         originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
         wifeId: batn.wifeId,
+        wifeInfo: batn.info,
       );
       if (mounted) setState(() => _marriageId = m.id);
     } on ApiException catch (e) {
@@ -656,10 +658,14 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   }
 }
 
-/// Adds a batn (a wife): her name, inside or outside the family, and for an
-/// inside wife her own record picked from the tree. Shared by the person form
-/// and the family editor. Owns its controller so it outlives the dialog's
-/// closing animation.
+/// What [BatnDialog] answers. [info]: see [Marriage.wifeInfo].
+typedef NewWife = ({String name, bool inside, int? wifeId, String? info});
+
+/// Adds a batn (a wife): her name, inside or outside the family; for an inside
+/// wife her own record picked from the tree, and for one from outside what is
+/// known of her (owner, 2026-12-19: «مجال لكتابة معلومات عن الأم مثل اسمها رباعي
+/// وقبيلتها»). Shared by the person form and the family editor. Owns its
+/// controllers so they outlive the dialog's closing animation.
 class BatnDialog extends StatefulWidget {
   const BatnDialog({super.key});
 
@@ -669,12 +675,18 @@ class BatnDialog extends StatefulWidget {
 
 class _BatnDialogState extends State<BatnDialog> {
   final _wife = TextEditingController();
+  final _fullName = TextEditingController();
+  final _tribe = TextEditingController();
+  final _other = TextEditingController();
   bool _inside = true;
   int? _wifeId;
+  bool _nameless = false;
 
   @override
   void dispose() {
-    _wife.dispose();
+    for (final c in [_wife, _fullName, _tribe, _other]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -698,46 +710,99 @@ class _BatnDialogState extends State<BatnDialog> {
     });
   }
 
+  void _done() {
+    final fullName = _fullName.text.trim();
+    var name = _wife.text.trim();
+    if (name.isEmpty && !_inside) name = fullName; // her four-part name is enough
+    if (name.isEmpty) return setState(() => _nameless = true);
+    Navigator.pop<NewWife>(context, (
+      name: name,
+      inside: _inside,
+      wifeId: _inside ? _wifeId : null,
+      info: _inside ? null : Marriage.composeInfo(fullName: fullName, tribe: _tribe.text, other: _other.text),
+    ));
+  }
+
+  Widget _infoField(String key, TextEditingController c, String label, int limit, {int lines = 1}) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: TextField(
+      key: Key(key),
+      controller: c,
+      minLines: lines,
+      maxLines: lines == 1 ? 1 : 6,
+      inputFormatters: [...kWesternDigits, LengthLimitingTextInputFormatter(limit)],
+      decoration: InputDecoration(labelText: label),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // With the keyboard open a small phone has no room for all the fields.
+      scrollable: true,
       title: const Text('إضافة بطن / زواج'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            inputFormatters: kWesternDigits,
-            controller: _wife,
-            decoration: const InputDecoration(labelText: 'اسم الزوجة أو الأسرة'),
-          ),
-          const SizedBox(height: 10),
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: true, label: Text('داخل العائلة')),
-              ButtonSegment(value: false, label: Text('من خارجها')),
-            ],
-            selected: {_inside},
-            onSelectionChanged: (s) => setState(() {
-              _inside = s.first;
-              if (!_inside) _wifeId = null;
-            }),
-          ),
-          if (_inside) ...[
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              key: const Key('pick-wife'),
-              icon: const Icon(Icons.link_rounded),
-              label: Text(_wifeId == null ? 'اختيار الزوجة من الشجرة (يمنع التكرار)' : 'تم ربطها بسجلها: غيّر الاختيار'),
-              onPressed: _pickWife,
+      // One width for both choices, or the dialog would jump between them.
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              inputFormatters: kWesternDigits,
+              controller: _wife,
+              decoration: InputDecoration(
+                labelText: 'اسم الزوجة أو الأسرة',
+                helperText: _inside ? null : 'هذا الاسم هو الذي يظهر في الشجرة والبطاقات.',
+                helperMaxLines: 2,
+                errorText: _nameless ? 'يرجى إدخال اسم الزوجة.' : null,
+              ),
+              onChanged: (_) {
+                if (_nameless) setState(() => _nameless = false);
+              },
             ),
+            const SizedBox(height: 10),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: true, label: Text('داخل العائلة')),
+                ButtonSegment(value: false, label: Text('من خارجها')),
+              ],
+              selected: {_inside},
+              onSelectionChanged: (s) => setState(() {
+                _inside = s.first;
+                if (!_inside) _wifeId = null;
+              }),
+            ),
+            if (_inside) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: const Key('pick-wife'),
+                icon: const Icon(Icons.link_rounded),
+                label: Text(_wifeId == null ? 'اختيار الزوجة من الشجرة (يمنع التكرار)' : 'تم ربطها بسجلها: غيّر الاختيار'),
+                onPressed: _pickWife,
+              ),
+            ] else ...[
+              const SizedBox(height: 14),
+              const Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text('معلومات الزوجة', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              _infoField('wife-full-name', _fullName, 'الاسم الرباعي', 150),
+              _infoField('wife-tribe', _tribe, 'القبيلة', 100),
+              _infoField('wife-other', _other, 'معلومات أخرى', 1700, lines: 2),
+              const SizedBox(height: 6),
+              const Text(
+                'لا تظهر في البطاقات ولا في مربعات الشجرة.',
+                style: TextStyle(color: AppColors.ink500, fontSize: 13),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
         FilledButton(
-          onPressed: () => Navigator.pop(context, (name: _wife.text.trim(), inside: _inside, wifeId: _inside ? _wifeId : null)),
+          onPressed: _done,
           child: const Text('إضافة'),
         ),
       ],

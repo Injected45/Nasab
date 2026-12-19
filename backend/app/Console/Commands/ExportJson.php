@@ -68,6 +68,7 @@ class ExportJson extends Command
             'husbandId' => $m->husband_id,
             'wifeId' => $m->wife_id,
             'wifeName' => $m->wife_name,
+            'wifeInfo' => $m->wife_info,
             'originType' => self::ORIGIN[$m->origin_type->value],
             'order' => $m->order,
         ])->values();

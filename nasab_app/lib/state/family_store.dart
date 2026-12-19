@@ -109,12 +109,13 @@ class FamilyStore extends ChangeNotifier {
   String? _owner;
 
   /// Layout of the cache file. A device that holds an older layout has rows
-  /// without some fields (2 added the biography, the places and the source),
+  /// without some fields (2 added the biography, the places and the source; 3
+  /// what is written about a wife from outside),
   /// and a delta only re-sends rows that changed, so those rows would stay
   /// incomplete for good. Raise this whenever the fields of a snapshot row
   /// change: the next start shows the old rows at once, then reloads the
   /// whole tree.
-  static const cacheFormat = 2;
+  static const cacheFormat = 3;
   bool _needsFullReload = false;
 
   LoadState get state => _state;
@@ -957,6 +958,7 @@ class FamilyStore extends ChangeNotifier {
             f['wife_name'] as String,
             inside: f['origin_type'] != 'outside',
             wifeId: f['wife_id'] as int?,
+            wifeInfo: f['wife_info'] as String?,
             key: key,
           ),
         );
@@ -1599,6 +1601,7 @@ class FamilyStore extends ChangeNotifier {
     required String wifeName,
     required String originType,
     int? wifeId,
+    String? wifeInfo,
   }) async {
     final answer = await _submit(
       OpKind.addMarriage,
@@ -1607,6 +1610,7 @@ class FamilyStore extends ChangeNotifier {
         'wife_name': wifeName,
         'origin_type': originType == Marriage.insideLabel ? 'inside' : 'outside',
         'wife_id': ?wifeId,
+        'wife_info': ?wifeInfo,
       },
     );
     notifyListeners();
@@ -1623,6 +1627,27 @@ class FamilyStore extends ChangeNotifier {
       return Future.value(const StoreResult(true, 'لا توجد تغييرات للحفظ.'));
     }
     return _write(() => _updatePerson(p, {'bio': text.isEmpty ? null : text}));
+  }
+
+  /// What is written about the wife of [m]: in her record when she has one.
+  Future<StoreResult> setWifeInfo(Marriage m, String info) async {
+    var text = info.trim();
+    if (m.wifeId case final int id) {
+      final saved = await setBio(id, text);
+      if (!saved.ok || saved.queued || m.wifeInfo == null) return saved;
+      // An app older than this text made her record and left it here: it is in
+      // the record now, so this copy goes.
+      text = '';
+    }
+    if ((m.wifeInfo ?? '').trim() == text) return const StoreResult(true, 'لا توجد تغييرات للحفظ.');
+    try {
+      if ((await _updateMarriage(m, {'wife_info': text.isEmpty ? null : text})).local) return const StoreResult(true, kSavedOnDevice);
+      await refresh();
+      return const StoreResult(true, 'تم حفظ التعديلات.');
+    } on ApiException catch (e) {
+      await refresh();
+      return StoreResult(false, _firstError(e));
+    }
   }
 
   /// Renames the wife of [m]. A record made from her name (one with no
@@ -1661,7 +1686,8 @@ class FamilyStore extends ChangeNotifier {
 
   /// Gives the wife of [m] (recorded by name only) a record of her own: a woman
   /// with no parents in the tree, as the server allows for an outside wife
-  /// (super admin only, like any person with no parent), then links it.
+  /// (super admin only, like any person with no parent), then links it. What
+  /// was written about her moves into it.
   Future<StoreResult> createWifeRecord(Marriage m, {required bool alive}) async {
     try {
       final husband = genealogy.byId(m.husbandId);
@@ -1670,6 +1696,7 @@ class FamilyStore extends ChangeNotifier {
         firstName: m.wifeName.trim(),
         gender: Gender.female,
         isAlive: alive,
+        bio: m.wifeInfo,
         verification: Verification.documented,
         verificationSource: 'إضافة عبر التطبيق',
         stage: husband?.stage ?? kFirstStage,
@@ -1682,7 +1709,8 @@ class FamilyStore extends ChangeNotifier {
         await _afterWrite(r);
         return StoreResult(true, r.message, queued: r is Queued);
       }
-      if ((await _updateMarriage(m, {'wife_id': r.person.id})).local) return const StoreResult(true, kSavedOnDevice);
+      final link = {'wife_id': r.person.id, if (m.wifeInfo != null) 'wife_info': null};
+      if ((await _updateMarriage(m, link)).local) return const StoreResult(true, kSavedOnDevice);
       await refresh();
       return StoreResult(true, 'تم تسجيل «${m.wifeName}» ${alive ? 'على قيد الحياة' : 'متوفاة'}.');
     } on ApiException catch (e) {

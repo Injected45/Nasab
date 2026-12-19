@@ -104,6 +104,17 @@ void main() {
     expect(queued.message, 'تم إرسال التعديل إلى قائمة الاعتماد المركزي.');
   });
 
+  test('a wife from outside is sent with what is written about her; one without, without the key', () async {
+    const row = {'id': 9, 'husband_id': 66, 'wife_id': null, 'wife_name': 'سعاد', 'origin_type': 'outside', 'order': 1, 'version': 1};
+    const info = 'القبيلة: العواقير';
+    server.onPost('/persons/66/marriages', (s) => s.reply(201, {...row, 'wife_info': info}),
+        data: {'wife_name': 'سعاد', 'origin_type': 'outside', 'wife_info': info});
+    expect((await repo.addMarriage(66, 'سعاد', inside: false, wifeInfo: info)).wifeInfo, info);
+    server.onPost('/persons/66/marriages', (s) => s.reply(201, {...row, 'wife_info': null}),
+        data: {'wife_name': 'سعاد', 'origin_type': 'outside'});
+    expect((await repo.addMarriage(66, 'سعاد', inside: false)).wifeInfo, isNull);
+  });
+
   test('person card parses masked fields, can flags and narration', () async {
     server.onGet('/persons/6', (s) => s.reply(200, {
           ...lite,

@@ -334,16 +334,17 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? key}) =>
-      _once(key, () => _addMarriage(fatherId, wifeName, inside, wifeId));
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key}) =>
+      _once(key, () => _addMarriage(fatherId, wifeName, inside, wifeId, wifeInfo));
 
-  Future<Marriage> _addMarriage(int fatherId, String wifeName, bool inside, int? wifeId) async {
+  Future<Marriage> _addMarriage(int fatherId, String wifeName, bool inside, int? wifeId, String? wifeInfo) async {
     final id = marriages.keys.fold(100, (m, k) => k > m ? k : m) + 1;
     final m = Marriage(
       id: id,
       husbandId: fatherId,
       wifeName: wifeName,
       wifeId: wifeId,
+      wifeInfo: wifeInfo,
       originType: inside ? Marriage.insideLabel : Marriage.outsideLabel,
       order: marriages.values.where((e) => e.husbandId == fatherId).length + 1,
     );
@@ -366,6 +367,7 @@ class FakeFamilyRepository implements FamilyRepository {
       husbandId: m.husbandId,
       wifeName: fields['wife_name'] as String? ?? m.wifeName,
       wifeId: fields.containsKey('wife_id') ? fields['wife_id'] as int? : m.wifeId,
+      wifeInfo: fields.containsKey('wife_info') ? fields['wife_info'] as String? : m.wifeInfo,
       originType: m.originType,
       order: m.order,
       version: m.version + 1,

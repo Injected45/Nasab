@@ -115,6 +115,22 @@ void main() {
     expect(s.genealogy.marriageById(yusuf.marriageId)!.wifeName, 'سعاد');
   });
 
+  test('what is written offline about a wife from outside goes up with her, and moves into her record', () async {
+    final s = await openThenLoseConnection();
+    final wife = await s.addMarriage(husbandId: 9, wifeName: 'سعاد', originType: Marriage.outsideLabel, wifeInfo: 'القبيلة: العواقير');
+    expect(wife.wifeInfo, 'القبيلة: العواقير');
+    await s.addMarriage(husbandId: 9, wifeName: 'هند', originType: Marriage.outsideLabel, wifeInfo: 'القبيلة: المغاربة');
+    await s.setWifeInfo(s.genealogy.marriageById(wife.id)!, 'القبيلة: العبيدات');
+    await s.createWifeRecord(s.genealogy.marriagesOf(9).singleWhere((m) => m.wifeName == 'هند'), alive: true);
+
+    await reconnect(s);
+    expect((s.unsentCount, s.refusedCount), (0, 0));
+    Marriage server(String name) => repo.marriages.values.singleWhere((m) => m.wifeName == name);
+    expect(server('سعاد').wifeInfo, 'القبيلة: العبيدات');
+    expect(server('هند').wifeInfo, isNull);
+    expect(repo.persons[server('هند').wifeId]!.bio, 'القبيلة: المغاربة');
+  });
+
   test('a write whose answer was lost is not applied twice', () async {
     final s = await open();
     repo.loseNextAnswer = true;

@@ -24,6 +24,7 @@ class MarriageController extends Controller
     {
         $data = $request->validate([
             'wife_name' => ['required', 'string', 'max:150'],
+            'wife_info' => ['nullable', 'string', 'max:2000'],
             'origin_type' => ['required', Rule::enum(OriginType::class)],
             'wife_id' => ['nullable', 'integer', Rule::exists('persons', 'id')->whereNull('deleted_at')],
         ]);
@@ -45,12 +46,13 @@ class MarriageController extends Controller
         return (new MarriageResource($marriage))->response()->setStatusCode(201);
     }
 
-    /** Links (or unlinks) the wife's own record, and/or renames the wife. */
+    /** Links (or unlinks) the wife's own record, renames her, or edits what is written about her. */
     public function update(Request $request, Marriage $marriage, PersonPermissions $perms, MarriageLinkGuard $guard, TreeVersion $versions, AuditLogger $audit): JsonResponse
     {
         $data = $request->validate([
             'version' => ['required', 'integer', 'min:1'],
             'wife_name' => ['sometimes', 'required', 'string', 'max:150'],
+            'wife_info' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'wife_id' => ['sometimes', 'nullable', 'integer', Rule::exists('persons', 'id')->whereNull('deleted_at')],
         ]);
         $husband = Person::query()->findOrFail($marriage->husband_id);

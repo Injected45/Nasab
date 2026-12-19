@@ -56,6 +56,7 @@ return [
         'verification_source' => 'مصدر التوثيق',
         'bio' => 'النبذة',
         'wife_name' => 'اسم الزوجة أو الأسرة',
+        'wife_info' => 'معلومات الزوجة',
         'origin_type' => 'نوع المصاهرة',
         'title' => 'العنوان',
         'details' => 'التفاصيل',

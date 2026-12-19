@@ -18,6 +18,7 @@ class MarriageResource extends JsonResource
             'husband_id' => $this->husband_id,
             'wife_id' => $this->wife_id,
             'wife_name' => $this->wife_name,
+            'wife_info' => $this->wife_info,
             'origin_type' => $this->origin_type->value,
             'order' => $this->order,
             'version' => $this->version,

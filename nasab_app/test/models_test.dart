@@ -83,6 +83,17 @@ void main() {
     },
   );
 
+  test('what is written about a wife from outside survives every copy of the marriage', () {
+    const m = Marriage(id: 1, husbandId: 3, wifeName: 'سعاد', originType: Marriage.outsideLabel, wifeInfo: 'القبيلة: العواقير');
+    for (final copy in [Marriage.fromApi(m.toApi()), Marriage.fromJson(m.toJson()), m.withoutWifeLink()]) {
+      expect(copy.wifeInfo, 'القبيلة: العواقير');
+    }
+    expect(Marriage.composeInfo(fullName: ' سعاد علي حسن سالم ', tribe: 'العواقير', other: 'أخبارها'),
+        'الاسم الرباعي: سعاد علي حسن سالم\nالقبيلة: العواقير\nأخبارها');
+    expect(Marriage.composeInfo(tribe: 'العواقير'), 'القبيلة: العواقير');
+    expect(Marriage.composeInfo(fullName: ' ', tribe: '', other: '\n'), isNull);
+  });
+
   test(
     'connection to the Prophet runs through the mother when the line goes through a daughter',
     () {

@@ -26,6 +26,7 @@ it('exports the database and re-imports it identically', function () {
     // person 6's batn belongs to another father, which import refuses).
     $real = json_decode(file_get_contents(database_path('data/prophet_family.json')), true);
     app(FamilyImporter::class)->import($real);
+    Marriage::find(101)->update(['wife_info' => "الاسم الرباعي: فاطمة عمرو عائذ عمران\nالقبيلة: بنو مخزوم"]);
     Event::query()->create(['type' => 'gathering', 'title' => 'لقاء', 'event_date' => '2026-12-01']);
     Person::find(248)->delete(); // a leaf; deleted (merged) records are not exported
     $before = snapshotRows();
@@ -44,6 +45,7 @@ it('exports the database and re-imports it identically', function () {
     expect(snapshotRows())->toEqual($before)
         ->and(Person::count())->toBe(count($real['persons']) - 1)
         ->and(Marriage::find(115)->wife_id)->toBe(29)
+        ->and(Marriage::find(101)->wife_info)->toContain('بنو مخزوم')
         ->and(Person::find(238)->mother_id)->toBe(133)
         ->and(Event::query()->first()->event_date->toDateString())->toBe('2026-12-01');
 });
@@ -56,7 +58,7 @@ it('writes the same format as the seed file', function () {
     $data = json_decode(file_get_contents($file), true);
     expect($data)->toHaveKeys(['persons', 'marriages', 'events'])
         ->and($data['persons'][0])->toHaveKeys(['id', 'firstName', 'fatherId', 'motherId', 'marriageId', 'verification', 'isLocked', 'stage'])
-        ->and($data['marriages'][0])->toHaveKeys(['id', 'husbandId', 'wifeId', 'wifeName', 'originType', 'order'])
+        ->and($data['marriages'][0])->toHaveKeys(['id', 'husbandId', 'wifeId', 'wifeName', 'wifeInfo', 'originType', 'order'])
         ->and($data['persons'][2]['verification'])->toBe('oralTradition')
         ->and($data['marriages'][1]['originType'])->toBe('من خارج العائلة/القبيلة');
 });

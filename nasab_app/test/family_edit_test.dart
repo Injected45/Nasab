@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nasab_app/data/repositories/family_repository.dart';
 import 'package:nasab_app/domain/family_card.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/marriage.dart';
@@ -334,10 +335,152 @@ void main() {
     expect(find.textContaining('من بيت عبدالرسول'), findsNothing);
   });
 
-  testWidgets('a wife known by name only: her notes wait for her status', (tester) async {
+  // Owner, 2026-12-19: «عند إضافة أم من خارج العائلة … مجال لكتابة معلومات عن
+  // الأم مثل اسمها رباعي وقبيلتها».
+  const info = 'الاسم الرباعي: سعاد علي حسن سالم\nالقبيلة: العواقير\nأم أولاده جميعاً';
+
+  /// Fills the new-wife dialog, which is open, and adds her.
+  Future<void> fillOutsideWife(WidgetTester tester, {String? name = 'سعاد'}) async {
+    await tester.tap(find.text('من خارجها'));
+    await tester.pumpAndSettle();
+    if (name != null) await tester.enterText(find.widgetWithText(TextField, 'اسم الزوجة أو الأسرة'), name);
+    await tester.enterText(find.byKey(const Key('wife-full-name')), 'سعاد علي حسن سالم');
+    await tester.enterText(find.byKey(const Key('wife-tribe')), 'العواقير');
+    await tester.enterText(find.byKey(const Key('wife-other')), 'أم أولاده جميعاً');
+    await tester.tap(find.widgetWithText(FilledButton, 'إضافة'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a wife from outside: her four-part name and tribe are asked for, kept, and shown only in the editor', (tester) async {
+    await open(tester, 205);
+    await tapKey(tester, const Key('add-wife'));
+    expect(find.byKey(const Key('wife-tribe')), findsNothing, reason: 'a woman of the family has her own record');
+    await fillOutsideWife(tester);
+    final m = store.genealogy.marriagesOf(205).last;
+    expect((m.wifeName, m.inside, m.wifeInfo), ('سعاد', false, info));
+    expect(repo.marriages[m.id]!.wifeInfo, info);
+    expect(find.text(info), findsOneWidget);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FamilyCardView(card: FamilyCard.of(store.genealogy, store.genealogy.byId(205)!), genealogy: store.genealogy),
+      ),
+    );
+    expect(find.textContaining('سعاد'), findsWidgets);
+    expect(find.textContaining('العواقير'), findsNothing);
+    expect(find.textContaining('سعاد علي حسن'), findsNothing);
+  });
+
+  testWidgets('her four-part name alone is enough; with no name at all nothing is lost', (tester) async {
+    await open(tester, 205);
+    final before = store.genealogy.marriagesOf(205).length;
+    await tapKey(tester, const Key('add-wife'));
+    await tester.tap(find.text('من خارجها'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('wife-tribe')), 'العواقير');
+    await tester.tap(find.widgetWithText(FilledButton, 'إضافة'));
+    await tester.pumpAndSettle();
+    expect(find.text('يرجى إدخال اسم الزوجة.'), findsOneWidget);
+    expect(find.text('العواقير'), findsOneWidget, reason: 'the dialog stays, with what was typed');
+    expect(store.genealogy.marriagesOf(205), hasLength(before));
+    await fillOutsideWife(tester, name: null);
+    expect(store.genealogy.marriagesOf(205).last.wifeName, 'سعاد علي حسن سالم');
+  });
+
+  testWidgets('back to «داخل العائلة»: what was typed about an outside wife is not sent', (tester) async {
+    await open(tester, 205);
+    await tapKey(tester, const Key('add-wife'));
+    await tester.tap(find.text('من خارجها'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'اسم الزوجة أو الأسرة'), 'سعاد');
+    await tester.enterText(find.byKey(const Key('wife-tribe')), 'العواقير');
+    await tester.tap(find.text('داخل العائلة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'إضافة'));
+    await tester.pumpAndSettle();
+    final m = store.genealogy.marriagesOf(205).last;
+    expect((m.wifeName, m.inside, m.wifeInfo), ('سعاد', true, null));
+    // a wife of the family: her status or a link to her record comes first
+    expect(find.textContaining('حدّد حالتها أولاً'), findsOneWidget);
+  });
+
+  testWidgets('the new mother of children who had none keeps her information too', (tester) async {
+    await open(tester, 136);
+    await tapKey(tester, const Key('assign-mother'));
+    await tapKey(tester, const Key('mother-new'));
+    await tester.tap(find.widgetWithText(FilledButton, 'التالي'));
+    await tester.pumpAndSettle();
+    await fillOutsideWife(tester);
+    expect(repo.marriages.values.singleWhere((m) => m.husbandId == 136).wifeInfo, info);
+  });
+
+  testWidgets('on a short phone with the keyboard open the dialog scrolls', (tester) async {
+    await open(tester, 205);
+    await tapKey(tester, const Key('add-wife'));
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('من خارجها'));
+    await tester.tap(find.text('من خارجها'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('wife-other')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wife-other')).hitTestable(), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'إضافة').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a wife from outside already recorded by name: a supervisor writes about her, with no record made', (tester) async {
+    await open(tester, 172, role: 'branch_supervisor'); // شريفة (marriage 120), name only
+    await tapKey(tester, const ValueKey('wife-notes-edit-120'));
+    await tester.enterText(find.byKey(const Key('wife-notes-field')), info);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    expect(repo.marriages[120]!.wifeInfo, info);
+    expect(repo.marriages[120]!.wifeName, 'شريفة');
+    expect(find.text(info), findsOneWidget);
+    expect(creates(), isEmpty);
+  });
+
+  testWidgets('when she gets a record, what was written about her moves into it', (tester) async {
     await open(tester, 132);
-    expect(find.byKey(const ValueKey('wife-notes-edit-126')), findsNothing);
-    expect(find.textContaining('حدّد حالتها أولاً'), findsWidgets);
+    await tapKey(tester, const ValueKey('wife-notes-edit-126'));
+    await tester.enterText(find.byKey(const Key('wife-notes-field')), info);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(segment(126, 'متوفاة'));
+    await tester.tap(segment(126, 'متوفاة'));
+    await tester.pumpAndSettle();
+    final m = repo.marriages[126]!;
+    expect(m.wifeInfo, isNull);
+    expect(repo.persons[m.wifeId]!.bio, info);
+    expect(find.text(info), findsOneWidget);
+    // and it is edited there from now on
+    await tapKey(tester, const ValueKey('wife-notes-edit-126'));
+    await tester.enterText(find.byKey(const Key('wife-notes-field')), 'القبيلة: أدرسية');
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    expect(repo.persons[m.wifeId]!.bio, 'القبيلة: أدرسية');
+    expect(repo.marriages[126]!.wifeInfo, isNull);
+  });
+
+  testWidgets('a record made by an older app, which left the text behind: nothing is hidden, and it can be erased', (tester) async {
+    await open(tester, 132);
+    await store.setWifeInfo(store.genealogy.marriageById(126)!, 'القبيلة: الأدارسة');
+    final r = await repo.createPerson({'first_name': 'الشاكة', 'gender': 'female', 'is_alive': false, 'bio': 'من زاوية'});
+    final id = (r as Applied).person.id;
+    await repo.updateMarriage(126, {'wife_id': id}, repo.marriages[126]!.version);
+    await store.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('من زاوية\nالقبيلة: الأدارسة'), findsOneWidget);
+
+    await tapKey(tester, const ValueKey('wife-notes-edit-126'));
+    await tester.enterText(find.byKey(const Key('wife-notes-field')), '');
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    expect(repo.persons[id]!.bio, anyOf(isNull, isEmpty));
+    expect(repo.marriages[126]!.wifeInfo, isNull);
+    expect(find.text('لا معلومات بعد.'), findsWidgets);
   });
 
   Future<void> rename(WidgetTester tester, int marriageId, String name) async {

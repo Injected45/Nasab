@@ -70,12 +70,13 @@ class ApiFamilyRepository implements FamilyRepository {
       _write(await api.put('/persons/$id', data: {...fields, 'version': version}, key: key));
 
   @override
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? key}) async =>
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key}) async =>
       Marriage.fromApi(
         (await api.post('/persons/$fatherId/marriages', key: key, data: {
           'wife_name': wifeName,
           'origin_type': inside ? 'inside' : 'outside',
           'wife_id': ?wifeId,
+          'wife_info': ?wifeInfo,
         }))
             .json,
       );
