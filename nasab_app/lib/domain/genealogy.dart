@@ -72,6 +72,12 @@ class Genealogy {
     return chain;
   }
 
+  /// The Prophet ﷺ (see [isProphet]). Null when he is not in the tree.
+  late final Person? prophet = persons.where(isProphet).firstOrNull;
+
+  /// محمد الملقب برعاص. Null when he is not in the tree.
+  late final Person? baras = persons.where((p) => p.nickname == 'برعاص').firstOrNull;
+
   /// كعب بن لؤي: where the app starts the line (owner, 2026-12-19). The names
   /// above him stay recorded; the tree page and the written nasab leave them
   /// out. Null when he is not in the tree.
@@ -108,15 +114,32 @@ class Genealogy {
   };
 
   /// The deepest generation; the names above كعب are not counted.
-  int get maxDepth => persons.where((p) => !_aboveKaab.contains(p.id)).fold(0, (m, p) {
+  late final int maxDepth = persons.where((p) => !_aboveKaab.contains(p.id)).fold(0, (m, p) {
     final d = generationDepth(p.id);
     return d > m ? d : m;
   });
 
   /// A father's children: sons first, then daughters (each in birth/entry order),
   /// so females are never mixed in with males anywhere in the app.
-  List<Person> childrenOf(int id) =>
-      _sonsFirst(persons.where((p) => p.fatherId == id).toList()..sort(_byBirth));
+  List<Person> childrenOf(int id) => [...?_byFather[id]];
+
+  /// [childrenOf] and the children recorded under their mother, found once for
+  /// the whole tree: the screens ask for every name they draw.
+  late final Map<int, List<Person>> _byFather = _grouped(persons, (p) => p.fatherId, (l) => _sonsFirst(l..sort(_byBirth)));
+  late final Map<int, List<Person>> _byMother = _grouped(persons, (p) => p.motherId, (l) => l..sort(_byBirth));
+  late final Map<int, List<Marriage>> _byHusband = _grouped(marriages, (m) => m.husbandId, (l) => l..sort(_byOrder));
+  late final Map<int, List<Marriage>> _byWife = _grouped(marriages, (m) => m.wifeId, (l) => l..sort(_byOrder));
+
+  static Map<int, List<T>> _grouped<T>(List<T> rows, int? Function(T) key, List<T> Function(List<T>) sorted) {
+    final groups = <int, List<T>>{};
+    for (final r in rows) {
+      final k = key(r);
+      if (k != null) (groups[k] ??= []).add(r);
+    }
+    return groups.map((k, l) => MapEntry(k, sorted(l)));
+  }
+
+  static int _byOrder(Marriage a, Marriage b) => a.order.compareTo(b.order);
 
   static List<Person> _sonsFirst(List<Person> l) => [
     ...l.where((p) => p.gender != Gender.female),
@@ -149,9 +172,7 @@ class Genealogy {
   }
 
   /// Marriages of [husbandId], ordered.
-  List<Marriage> marriagesOf(int husbandId) =>
-      marriages.where((m) => m.husbandId == husbandId).toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
+  List<Marriage> marriagesOf(int husbandId) => [...?_byHusband[husbandId]];
 
   /// The mother as a person: her own record when the child is linked to it, or
   /// the wife of the marriage he was born of when that marriage names her record.
@@ -190,15 +211,13 @@ class Genealogy {
     return _sonsFirst([
       ...childrenOf(p.id),
       for (final m in marriagesOfWife(p.id)) ...childrenOfMarriage(m),
-      ...(persons.where((c) => c.motherId == p.id).toList()..sort(_byBirth)),
+      ...?_byMother[p.id],
     ].where((c) => seen.add(c.id)).toList());
   }
 
   /// Marriages in which the wife is herself the person [personId] (for example
   /// a daughter of the Prophet), ordered by husband then marriage order.
-  List<Marriage> marriagesOfWife(int personId) =>
-      marriages.where((m) => m.wifeId == personId).toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
+  List<Marriage> marriagesOfWife(int personId) => [...?_byWife[personId]];
 
   /// The children of one marriage (one batn), in birth/entry order.
   List<Person> childrenOfMarriage(Marriage m) =>
@@ -278,7 +297,7 @@ class Genealogy {
   /// tree chain draws it: through the Prophet ﷺ (and his daughter and the mothers)
   /// when the person descends from him, otherwise through the fathers alone.
   List<Person> lineFromRoot(Person person) {
-    final prophet = persons.where(isProphet).firstOrNull;
+    final prophet = this.prophet;
     final path = (prophet == null || isProphet(person))
         ? null
         : pathToProphet(person);

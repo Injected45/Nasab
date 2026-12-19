@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
@@ -38,8 +39,8 @@ class PersonChartView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<FamilyStore>();
-    final g = store.genealogy;
+    final store = context.read<FamilyStore>();
+    final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
     final p = person;
     final f = p.gender == Gender.female;
 
@@ -362,7 +363,7 @@ class PersonChartView extends StatelessWidget {
     FamilyStore store,
     void Function(Person)? onCenter,
   ) {
-    final prophet = g.persons.where(g.isProphet).firstOrNull;
+    final prophet = g.prophet;
     if (prophet == null || g.isProphet(p)) return null;
     final f = p.gender == Gender.female;
     final path = g.pathToProphet(p);
@@ -1011,10 +1012,9 @@ class _FullChainViewState extends State<FullChainView> {
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<FamilyStore>();
-    final g = store.genealogy;
+    final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
     final person = widget.person;
-    final prophet = g.persons.where(g.isProphet).firstOrNull;
+    final prophet = g.prophet;
     final path = (prophet == null || g.isProphet(person))
         ? null
         : g.pathToProphet(person);
@@ -1217,7 +1217,7 @@ class _ChainNodeState extends State<_ChainNode> {
 
   @override
   Widget build(BuildContext context) {
-    final g = context.watch<FamilyStore>().genealogy;
+    final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
     final p = widget.person;
     // All the children together, brothers and sisters in one group; the one the
     // chain carries on through is a plain name there (its branches are the chain).
@@ -1558,7 +1558,7 @@ class _OrnateBanner extends StatelessWidget {
             onTap: onTap,
             onLongPress: onLongPress,
             child: CustomPaint(
-              painter: _AndalusianPainter(ground),
+              painter: _AndalusianPainter(ground, MediaQuery.devicePixelRatioOf(context)),
               child: LayoutBuilder(
                 builder: (context, c) => Stack(
                   children: [
@@ -1659,8 +1659,44 @@ class _NicheClipper extends CustomClipper<Path> {
 }
 
 class _AndalusianPainter extends CustomPainter {
-  const _AndalusianPainter(this.ground);
+  const _AndalusianPainter(this.ground, this.pixelRatio);
   final _BannerGround ground;
+  final double pixelRatio;
+
+  /// The ornament is made of hundreds of small shapes. They are drawn once, at
+  /// the screen's own resolution, and the picture is used from then on: drawing
+  /// them again in every frame doubled the cost of scrolling past a banner.
+  static final _pictures = <(_BannerGround, Size, double), ui.Image>{};
+
+  /// The three banners, upright and with the phone turned.
+  static const _kept = 6;
+
+  ui.Image _picture(Size size) {
+    final key = (ground, size, pixelRatio);
+    final ready = _pictures.remove(key);
+    if (ready != null) return _pictures[key] = ready; // the last used stay
+    while (_pictures.length >= _kept) {
+      _pictures.remove(_pictures.keys.first)!.dispose();
+    }
+    final recorder = ui.PictureRecorder();
+    _draw(Canvas(recorder)..scale(pixelRatio), size);
+    final drawing = recorder.endRecording();
+    final image = drawing.toImageSync((size.width * pixelRatio).ceil(), (size.height * pixelRatio).ceil());
+    drawing.dispose();
+    return _pictures[key] = image;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    canvas.drawImageRect(
+      _picture(size),
+      Offset.zero & (size * pixelRatio),
+      Offset.zero & size,
+      Paint()..filterQuality = FilterQuality.low,
+    );
+  }
+
   static const arch = 36.0;
   static const _gold = Color(0xFFF0CB69);
   static const _goldDeep = Color(0xFFC9972B);
@@ -1697,8 +1733,7 @@ class _AndalusianPainter extends CustomPainter {
     return path;
   }
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  void _draw(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     final outer = _niche(Offset.zero & size, arch);
     canvas.save();
@@ -1836,7 +1871,7 @@ class _AndalusianPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _AndalusianPainter old) => old.ground != ground;
+  bool shouldRepaint(covariant _AndalusianPainter old) => old.ground != ground || old.pixelRatio != pixelRatio;
 }
 
 /// What opens under the Prophet's container: his family in four branches, set
@@ -1887,7 +1922,7 @@ class _ProphetSectionsState extends State<_ProphetSections> {
 
   @override
   Widget build(BuildContext context) {
-    final g = context.watch<FamilyStore>().genealogy;
+    final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
     final p = widget.prophet;
 
     // One height for every name box in this tree (the wives, whose lines are
@@ -2417,7 +2452,7 @@ class _BranchPlatesState extends State<_BranchPlates> {
 
   @override
   Widget build(BuildContext context) {
-    final g = context.watch<FamilyStore>().genealogy;
+    final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
     final sons = g.kidsOf(widget.father);
     if (sons.isEmpty) return const SizedBox.shrink();
     final chosen = sons.where((s) => s.id == _selected).firstOrNull;
@@ -2913,7 +2948,7 @@ class _ArrowTree extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final g = context.watch<FamilyStore>().genealogy;
+    final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
 
     // Keep only the part of the path that is still a real line of descent.
     final valid = <Person>[];

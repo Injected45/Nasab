@@ -122,8 +122,8 @@ class FamilyStore extends ChangeNotifier {
   bool get offline => _offline;
   bool get syncing => _syncing;
   DateTime? get syncedAt => _syncedAt;
-  List<Person> get persons => List.unmodifiable(_persons.values);
-  List<Marriage> get marriages => List.unmodifiable(_marriages.values);
+  List<Person> get persons => genealogy.persons;
+  List<Marriage> get marriages => genealogy.marriages;
   List<FamilyEvent> get events => List.unmodifiable(_view.events);
   Map<String, int> get locations => _locations;
 
@@ -146,6 +146,9 @@ class FamilyStore extends ChangeNotifier {
   /// The newest changes of person [id] (super admin).
   List<AuditEntry> historyOf(int id) => _pack?.history[_aliases[id] ?? id] ?? const [];
   bool get isEmpty => _persons.isEmpty;
+
+  /// The same object until a person or a marriage changes, so a screen that
+  /// selects it alone is not drawn again by a sync that brought nothing.
   Genealogy get genealogy =>
       _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList(), aliases: _aliases);
 
@@ -215,6 +218,7 @@ class FamilyStore extends ChangeNotifier {
     final pack = await _readPack(owner);
     await _quietly(media.open);
     await _quietly(_unsentFiles.open);
+    final chosen = await _quietly(_selectionFile.read);
     var cached = await cache.read();
     if (epoch != _epoch) return;
     if (cached != null && cached['owner'] != owner) {
@@ -226,7 +230,11 @@ class FamilyStore extends ChangeNotifier {
     _savedSecrets = secrets ?? const {};
     if (cached != null) {
       _pack = pack;
-      _restore(cached);
+      _restore({
+        ...cached,
+        if (chosen != null && chosen['owner'] == owner)
+          for (final k in const ['selected_id', 'pinned']) k: chosen[k],
+      });
       _needsFullReload = cached['format'] != cacheFormat;
       _state = LoadState.ready;
       notifyListeners();
@@ -428,6 +436,7 @@ class FamilyStore extends ChangeNotifier {
   /// Everything read from the server goes; the unsent writes stay.
   Future<void> _wipe() async {
     await cache.clear();
+    await _quietly(_selectionFile.clear);
     await _clearPack();
     await _quietly(() async {
       await media.open();
@@ -582,8 +591,8 @@ class FamilyStore extends ChangeNotifier {
     for (final op in _outbox.ops) {
       if (!op.refused && !op.review) view.apply(op);
     }
+    if (!mapEquals(view.persons, _persons) || !mapEquals(view.marriages, _marriages)) _genealogy = null;
     _view = view;
-    _genealogy = null;
     _fixSelection(current?.fatherId ?? current?.motherId);
   }
 
@@ -601,17 +610,27 @@ class FamilyStore extends ChangeNotifier {
   /// Selects [id]; [pin] marks it as the user's explicit choice.
   void select(int id, {bool pin = false}) {
     id = _aliases[id] ?? id;
-    if (!_persons.containsKey(id)) return;
+    if (!_persons.containsKey(id) || (_selectedId == id && _pinned == pin)) return;
     _selectedId = id;
     _pinned = pin;
     notifyListeners();
-    _persist();
+    _saveSelection();
   }
 
   void unselect() {
+    if (!_pinned) return;
     _pinned = false;
     notifyListeners();
-    _persist();
+    _saveSelection();
+  }
+
+  /// The selection has a small file of its own: every tap on a name changes it,
+  /// and the whole tree need not be written again while his card is opening.
+  late final SnapshotCache _selectionFile = cache.named('selection');
+
+  Future<void> _saveSelection() async {
+    if (_version == null) return;
+    await _quietly(() => _selectionFile.write({'owner': _owner, 'selected_id': _selectedId, 'pinned': _pinned}));
   }
 
   /// Ids of [id] and every descendant beneath it (through fathers, and
@@ -1704,6 +1723,7 @@ class FamilyStore extends ChangeNotifier {
 
   Future<void> _persist() async {
     if (_version == null) return;
+    unawaited(_saveSelection());
     await cache.write({
       'format': cacheFormat,
       'owner': _owner,

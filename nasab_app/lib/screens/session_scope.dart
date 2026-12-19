@@ -93,11 +93,11 @@ class _SessionScopeState extends State<SessionScope> {
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<FamilyStore>();
-    return switch (store.state) {
+    final (state, error) = context.select<FamilyStore, (LoadState, String?)>((s) => (s.state, s.error));
+    return switch (state) {
       LoadState.ready => widget.child,
       LoadState.loading => const SplashScreen(message: 'جارٍ تحميل الشجرة…'),
-      LoadState.error => _LoadError(message: store.error ?? 'تعذر تحميل الشجرة.', onRetry: store.refresh),
+      LoadState.error => _LoadError(message: error ?? 'تعذر تحميل الشجرة.', onRetry: _store.refresh),
     };
   }
 }

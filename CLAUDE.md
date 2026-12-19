@@ -167,6 +167,14 @@ Everything works without a connection: viewing (also phones, pictures, recording
 - `state/ui_memory.dart`: remembers UI state (last tab, expanded branches) in shared_preferences.
 - `domain/kinship.dart`: the detailed kinship calculator, which follows mother links. `models/stage.dart`: the five documentation stages.
 
+### Keeping the app light
+Measured on the real tree (2026-12-19); `test/smooth_test.dart` pins it.
+- **Follow only what you draw:** `FamilyStore` notifies on every sync and every tap. `store.genealogy` stays the same object until a person or marriage changes, so a widget that needs only the tree uses `context.select<FamilyStore, Genealogy>((s) => s.genealogy)`, not `watch`. A selector also runs in the moment a sign-out empties the store: no `!` inside it.
+- **Hidden tabs rest** (`_Tab` in `home_shell.dart`): they neither follow the store nor animate, and are brought up to date in the frame that opens them.
+- **Long lists are lazy:** in a page of slivers use `SliverSectionCard`, not a `SectionCard` around a `Column` of rows. The chain page stays whole on purpose: its jumps need every name laid out.
+- **The banners' ornament** is drawn once into an image (`_AndalusianPainter`), never per frame.
+- **The selected person** is saved in a small file of his own (`selection`), not by rewriting the whole tree.
+
 ### Data model notes
 - **Batn (بطن):** a `marriages` row. Children point to `father_id` and `marriage_id`, and the marriage must belong to that father.
 - **Parents:** fathers must be male and mothers female (validated server-side).

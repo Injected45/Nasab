@@ -201,7 +201,7 @@ class AncestryCard {
   /// Null when [p] is neither a descendant of محمد الملقب برعاص nor برعاص or
   /// one of the men of his line up to the Prophet ﷺ.
   static AncestryCard? of(Genealogy g, Person p) {
-    final top = g.persons.where((x) => x.nickname == 'برعاص').firstOrNull;
+    final top = g.baras;
     if (top == null) return null;
     final chain = g.ancestorsOf(p.id);
     final i = chain.indexWhere((a) => a.id == top.id);

@@ -24,9 +24,17 @@ class _HomeShellState extends State<HomeShell> {
   /// Bumped each time the admin tab is opened, so it reloads its lists.
   int _adminVisits = 0;
 
+  // Made once: changing the tab must not build the pages again.
+  late final _dashboard = DashboardScreen(onOpenTree: () => _goTo(1));
+  late final _tree = TreeScreen(controller: _treeBack, onBack: () => _goTo(0));
+  late final _kinship = KinshipScreen(onBack: () => _goTo(0));
+  late Widget _admin = AdminScreen(visit: _adminVisits, onBack: () => _goTo(0));
+
   void _goTo(int i) {
     setState(() {
-      if (i == 3 && _index != 3) _adminVisits++;
+      if (i == 3 && _index != 3) {
+        _admin = AdminScreen(visit: ++_adminVisits, onBack: () => _goTo(0));
+      }
       _index = i;
     });
     UiMemory.setValue('tab', i);
@@ -37,12 +45,7 @@ class _HomeShellState extends State<HomeShell> {
     final pending = context.select<FamilyStore, int>((s) => s.pendingCount);
     final isEmpty = context.select<FamilyStore, bool>((s) => s.isEmpty);
     if (isEmpty) return const _EmptyTree();
-    final pages = [
-      DashboardScreen(onOpenTree: () => _goTo(1)),
-      TreeScreen(controller: _treeBack, onBack: () => _goTo(0)),
-      KinshipScreen(onBack: () => _goTo(0)),
-      AdminScreen(visit: _adminVisits, onBack: () => _goTo(0)),
-    ];
+    final pages = [_dashboard, _tree, _kinship, _admin];
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -52,7 +55,12 @@ class _HomeShellState extends State<HomeShell> {
       },
       child: Scaffold(
         body: NasabBackdrop(
-          child: IndexedStack(index: _index, children: pages),
+          child: IndexedStack(
+            index: _index,
+            children: [
+              for (var i = 0; i < pages.length; i++) _Tab(shown: i == _index, child: pages[i]),
+            ],
+          ),
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,
@@ -91,6 +99,59 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
   }
+}
+
+/// A tab that is not shown does not follow the store: it is brought up to date
+/// when it is opened. A change then costs the one page on the screen, not four.
+class _Tab extends StatefulWidget {
+  const _Tab({required this.shown, required this.child});
+  final bool shown;
+  final Widget child;
+
+  @override
+  State<_Tab> createState() => _TabState();
+}
+
+class _TabState extends State<_Tab> {
+  InheritedContext<FamilyStore?>? _followers;
+  bool _missed = false;
+
+  void _changed() {
+    if (widget.shown) {
+      _followers?.markNeedsNotifyDependents();
+    } else {
+      _missed = true;
+    }
+  }
+
+  VoidCallback _listen(InheritedContext<FamilyStore?> followers, FamilyStore store) {
+    _followers = followers;
+    store.addListener(_changed);
+    return () {
+      store.removeListener(_changed);
+      _followers = null;
+    };
+  }
+
+  @override
+  void didUpdateWidget(covariant _Tab old) {
+    super.didUpdateWidget(old);
+    if (widget.shown && _missed) {
+      _missed = false;
+      _followers?.markNeedsNotifyDependents();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TickerMode(
+    // A waiting circle left on a hidden page would turn, and draw, for good.
+    enabled: widget.shown,
+    child: InheritedProvider<FamilyStore>.value(
+      value: context.read<FamilyStore>(),
+      startListening: _listen,
+      child: widget.child,
+    ),
+  );
 }
 
 /// Shown while the tree has no people yet.

@@ -41,35 +41,85 @@ class SectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (title != null) ...[
-              Row(
-                children: [
-                  if (icon != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: AppColors.gold100,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(icon, size: 18, color: AppColors.gold600),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: Text(
-                      title!,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.emerald900,
-                      ),
-                    ),
-                  ),
-                  ?trailing,
-                ],
-              ),
-              const SizedBox(height: 12),
-            ],
+            if (title != null) _SectionTitle(title!, icon: icon, trailing: trailing),
             child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The header row of a [SectionCard], with the space under it.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title, {this.icon, this.trailing});
+  final String title;
+  final IconData? icon;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Row(
+      children: [
+        if (icon != null) ...[
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: AppColors.gold100,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: AppColors.gold600),
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AppColors.emerald900,
+            ),
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// A [SectionCard] with a long list in it, for a page made of slivers: only
+/// the rows on the screen are built.
+class SliverSectionCard extends StatelessWidget {
+  const SliverSectionCard({
+    super.key,
+    required this.title,
+    this.icon,
+    this.trailing,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+  final String title;
+  final IconData? icon;
+  final Widget? trailing;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = Theme.of(context).cardTheme;
+    return DecoratedSliver(
+      decoration: ShapeDecoration(color: card.color, shape: card.shape!),
+      sliver: SliverPadding(
+        padding: const EdgeInsets.all(16),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(child: _SectionTitle(title, icon: icon, trailing: trailing)),
+            SliverList.builder(
+              itemCount: itemCount,
+              // A pressed row shows its ripple on this, above the card's white.
+              itemBuilder: (context, i) => Material(type: MaterialType.transparency, child: itemBuilder(context, i)),
+            ),
           ],
         ),
       ),

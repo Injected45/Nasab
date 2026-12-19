@@ -162,11 +162,9 @@ class _TreeScreenState extends State<TreeScreen> {
   }
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<FamilyStore>();
-    final g = store.genealogy;
-    final selected = store.selected!;
-    final prophet = g.persons.where(g.isProphet).firstOrNull;
-    final baras = g.persons.where((p) => p.nickname == 'برعاص').firstOrNull;
+    final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
+    final prophet = g.prophet;
+    final baras = g.baras;
     final kaab = g.kaab;
     final anchors = <(String, String, Person)>[
       if (kaab != null) ('kaab', 'كعب', kaab),
@@ -193,7 +191,7 @@ class _TreeScreenState extends State<TreeScreen> {
         controller: _scroll,
         padding: const EdgeInsets.only(bottom: 100),
         children: [
-          PageHeader(
+          _WithSelected((selected) => PageHeader(
             title: 'شجرة النسب',
             onBack: () {
               if (!_stepBack()) widget.onBack?.call();
@@ -242,34 +240,48 @@ class _TreeScreenState extends State<TreeScreen> {
             ),
              ],
             ),
-          ),
+          )),
           Padding(
             padding: const EdgeInsets.all(16),
             child: switch (_view) {
-              TreeView.chart => _chartBody(g, baras, selected),
+              TreeView.chart => _WithSelected((selected) => _chartBody(g, baras, selected)),
               TreeView.trunk => anchorPerson == null
-                  ? FullChainView(person: selected)
+                  ? _WithSelected((selected) => FullChainView(person: selected))
                   : FullChainView(
                       key: ValueKey(anchorPerson.id),
                       person: anchorPerson,
                       foldAbove: true,
                     ),
-              TreeView.lineage => _LineageView(
+              TreeView.lineage => _WithSelected((selected) => _LineageView(
                 chain: g.ancestorsUpToKaab(selected.id),
-              ),
-              TreeView.batn => _BatnView(
+              )),
+              TreeView.batn => _WithSelected((selected) => _BatnView(
                 person: selected,
                 groups: g.childrenByBatn(selected.id),
-              ),
-              TreeView.full => _FullTreeView(
+              )),
+              TreeView.full => _WithSelected((selected) => _FullTreeView(
                 genealogy: g,
                 selectedId: selected.id,
-              ),
+              )),
             },
           ),
         ],
       ),
     );
+  }
+}
+
+/// The part of the page that follows the selected person, so that choosing a
+/// name draws this part again and not the whole chain.
+class _WithSelected extends StatelessWidget {
+  const _WithSelected(this.builder);
+  final Widget Function(Person selected) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    // Nobody is selected for the moment in which a sign-out empties the tree.
+    final selected = context.select<FamilyStore, Person?>((s) => s.selected);
+    return selected == null ? const SizedBox.shrink() : builder(selected);
   }
 }
 

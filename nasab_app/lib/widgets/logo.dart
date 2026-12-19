@@ -32,14 +32,14 @@ class NasabBackdrop extends StatelessWidget {
       Positioned.fill(
         child: IgnorePointer(
           child: Center(
-            child: Opacity(
-              opacity: 0.07,
-              child: Image.asset(
-                NasabLogo.asset,
-                width: 420,
-                height: 420,
-                fit: BoxFit.contain,
-              ),
+            // Faded as it is drawn: an Opacity around it would cost a layer of
+            // its own in every frame of every page.
+            child: Image.asset(
+              NasabLogo.asset,
+              width: 420,
+              height: 420,
+              fit: BoxFit.contain,
+              opacity: const AlwaysStoppedAnimation(0.07),
             ),
           ),
         ),

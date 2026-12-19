@@ -40,14 +40,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final places = store.knownPlaceCount;
     final canPost = store.role != AppRole.member;
     final living = store.persons.where((p) => p.isAlive).length;
+    final searching = _search.text.trim().isNotEmpty;
 
     return RefreshIndicator(
       onRefresh: store.refresh,
-      child: ListView(
+      child: CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 100),
-      children: [
-        PageHeader(
+      slivers: [
+        SliverList.list(children: [PageHeader(
           title: 'نسب برعاص',
           subtitle: 'الأنساب • البطون • الذاكرة العائلية',
           bottom: TextField(
@@ -65,64 +65,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_search.text.trim().isNotEmpty) ...[
-                SectionCard(
+        )]),
+        // One letter matches nearly everyone: the rows are made as they are
+        // reached, or every key pressed would stop the app for a moment.
+        if (searching)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            sliver: results.isEmpty
+                ? const SliverToBoxAdapter(
+                    child: SectionCard(
+                      title: 'نتائج البحث',
+                      icon: Icons.manage_search_rounded,
+                      trailing: PillBadge('0'),
+                      child: EmptyHint('لا توجد نتائج مطابقة.'),
+                    ),
+                  )
+                : SliverSectionCard(
                   title: 'نتائج البحث',
                   icon: Icons.manage_search_rounded,
                   trailing: PillBadge('${results.length}'),
-                  child: results.isEmpty
-                      ? const EmptyHint('لا توجد نتائج مطابقة.')
-                      : Column(
-                          children: [
-                            for (final p in results)
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: PersonAvatar(p, size: 40),
-                                title: Text(
-                                  store.genealogy.nameOf(p),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                // the line of fathers tells two people of the
-                                // same name apart
-                                subtitle: Text(
-                                  [
-                                    personLineage(store.genealogy, p),
-                                    p.currentPlace,
-                                  ].whereType<String>().join('\n'),
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '#${p.id}',
-                                      style: const TextStyle(
-                                        color: AppColors.ink500,
-                                      ),
-                                    ),
-                                    const Icon(Icons.chevron_left_rounded),
-                                  ],
-                                ),
-                                onTap: () {
-                                  store.select(p.id);
-                                  setState(_search.clear);
-                                  openPerson(context, p.id);
-                                },
-                              ),
-                          ],
+                  itemCount: results.length,
+                  itemBuilder: (_, i) {
+                    final p = results[i];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: PersonAvatar(p, size: 40),
+                      title: Text(
+                        store.genealogy.nameOf(p),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
                         ),
+                      ),
+                      // the line of fathers tells two people of the
+                      // same name apart
+                      subtitle: Text(
+                        [
+                          personLineage(store.genealogy, p),
+                          p.currentPlace,
+                        ].whereType<String>().join('\n'),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '#${p.id}',
+                            style: const TextStyle(
+                              color: AppColors.ink500,
+                            ),
+                          ),
+                          const Icon(Icons.chevron_left_rounded),
+                        ],
+                      ),
+                      onTap: () {
+                        store.select(p.id);
+                        setState(_search.clear);
+                        openPerson(context, p.id);
+                      },
+                    );
+                  },
                 ),
-                const SizedBox(height: 12),
-              ],
+          ),
+        SliverList.list(children: [Padding(
+          padding: EdgeInsets.fromLTRB(16, searching ? 12 : 16, 16, 116),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               GridView.count(
                 crossAxisCount: 2,
                 padding: EdgeInsets.zero,
@@ -178,7 +187,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ),
-        ),
+        )]),
       ],
       ),
     );
