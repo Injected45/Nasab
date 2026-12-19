@@ -24,12 +24,19 @@ class SectionCard extends StatelessWidget {
     this.title,
     this.icon,
     this.trailing,
+    this.onTitleTap,
+    this.titleOpen = false,
     required this.child,
     this.padding,
   });
   final String? title;
   final IconData? icon;
   final Widget? trailing;
+
+  /// Makes the title a switch for something [child] hides: an arrow beside it
+  /// tells whether that is shown now ([titleOpen]).
+  final VoidCallback? onTitleTap;
+  final bool titleOpen;
   final Widget child;
   final EdgeInsetsGeometry? padding;
 
@@ -41,7 +48,7 @@ class SectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (title != null) _SectionTitle(title!, icon: icon, trailing: trailing),
+            if (title != null) _SectionTitle(title!, icon: icon, trailing: trailing, onTap: onTitleTap, open: titleOpen),
             child,
           ],
         ),
@@ -52,15 +59,23 @@ class SectionCard extends StatelessWidget {
 
 /// The header row of a [SectionCard], with the space under it.
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title, {this.icon, this.trailing});
+  const _SectionTitle(this.title, {this.icon, this.trailing, this.onTap, this.open = false});
   final String title;
   final IconData? icon;
   final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool open;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Row(
+  Widget build(BuildContext context) {
+    final text = Text(
+      title,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w800,
+        color: AppColors.emerald900,
+      ),
+    );
+    final head = Row(
       children: [
         if (icon != null) ...[
           Container(
@@ -73,19 +88,37 @@ class _SectionTitle extends StatelessWidget {
           ),
           const SizedBox(width: 10),
         ],
-        Expanded(
-          child: Text(
-            title,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: AppColors.emerald900,
-            ),
-          ),
-        ),
-        ?trailing,
+        if (onTap == null)
+          Expanded(child: text)
+        else ...[
+          Flexible(child: text),
+          const SizedBox(width: 4),
+          Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: AppColors.gold600),
+        ],
       ],
-    ),
-  );
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: onTap == null
+                ? head
+                : Semantics(
+                    button: true,
+                    expanded: open,
+                    child: InkWell(
+                      onTap: onTap,
+                      borderRadius: BorderRadius.circular(10),
+                      child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: head),
+                    ),
+                  ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
 }
 
 /// A [SectionCard] with a long list in it, for a page made of slivers: only

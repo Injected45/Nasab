@@ -230,6 +230,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Taps the name of the wife of marriage [id]: what is written about her
+  /// is shown, or hidden again.
+  Future<void> tapWife(WidgetTester tester, int id) async {
+    final name = find.text('الزوجة: ${store.genealogy.marriageById(id)!.wifeName}');
+    await tester.ensureVisible(name);
+    await tester.tap(name);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('children with no mother get a NEW wife: one marriage, every child moved under it', (tester) async {
     await open(tester, 136); // عبدالله: four sons, no wife recorded
     expect(repo.marriages.values.where((m) => m.husbandId == 136), isEmpty);
@@ -319,6 +328,7 @@ void main() {
 
   testWidgets('notes about a wife: saved in her record, shown in the editor, never on the card', (tester) async {
     await open(tester, 268); // صالح, wife مرزوقة linked to her record 294
+    await tapWife(tester, 132);
     await tapKey(tester, const ValueKey('wife-notes-edit-132'));
     await tester.enterText(find.byKey(const Key('wife-notes-field')), 'من بيت عبدالرسول، أم أولاده جميعاً');
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
@@ -359,7 +369,13 @@ void main() {
     final m = store.genealogy.marriagesOf(205).last;
     expect((m.wifeName, m.inside, m.wifeInfo), ('سعاد', false, info));
     expect(repo.marriages[m.id]!.wifeInfo, info);
+    // out of sight until her name is tapped, and again after another tap
+    expect(find.textContaining('العواقير'), findsNothing);
+    expect(find.text('معلومات الزوجة'), findsNothing);
+    await tapWife(tester, m.id);
     expect(find.text(info), findsOneWidget);
+    await tapWife(tester, m.id);
+    expect(find.textContaining('العواقير'), findsNothing);
     await tester.pumpWidget(
       MaterialApp(
         home: FamilyCardView(card: FamilyCard.of(store.genealogy, store.genealogy.byId(205)!), genealogy: store.genealogy),
@@ -400,6 +416,7 @@ void main() {
     final m = store.genealogy.marriagesOf(205).last;
     expect((m.wifeName, m.inside, m.wifeInfo), ('سعاد', true, null));
     // a wife of the family: her status or a link to her record comes first
+    await tapWife(tester, m.id);
     expect(find.textContaining('حدّد حالتها أولاً'), findsOneWidget);
   });
 
@@ -432,6 +449,7 @@ void main() {
 
   testWidgets('a wife from outside already recorded by name: a supervisor writes about her, with no record made', (tester) async {
     await open(tester, 172, role: 'branch_supervisor'); // شريفة (marriage 120), name only
+    await tapWife(tester, 120);
     await tapKey(tester, const ValueKey('wife-notes-edit-120'));
     await tester.enterText(find.byKey(const Key('wife-notes-field')), info);
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
@@ -444,6 +462,7 @@ void main() {
 
   testWidgets('when she gets a record, what was written about her moves into it', (tester) async {
     await open(tester, 132);
+    await tapWife(tester, 126);
     await tapKey(tester, const ValueKey('wife-notes-edit-126'));
     await tester.enterText(find.byKey(const Key('wife-notes-field')), info);
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
@@ -472,6 +491,7 @@ void main() {
     await repo.updateMarriage(126, {'wife_id': id}, repo.marriages[126]!.version);
     await store.refresh();
     await tester.pumpAndSettle();
+    await tapWife(tester, 126);
     expect(find.text('من زاوية\nالقبيلة: الأدارسة'), findsOneWidget);
 
     await tapKey(tester, const ValueKey('wife-notes-edit-126'));
@@ -480,7 +500,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.persons[id]!.bio, anyOf(isNull, isEmpty));
     expect(repo.marriages[126]!.wifeInfo, isNull);
-    expect(find.text('لا معلومات بعد.'), findsWidgets);
+    expect(find.text('لا معلومات بعد.'), findsOneWidget);
+  });
+
+  // Owner, 2026-12-19: «تجعل المعلومات تظهر عند الضغط على حقل الأم ولا تكون
+  // ظاهرة إلا بعد الضغط على الحقل».
+  testWidgets('a tap on one wife shows what is written about her alone; a husband has no such tap', (tester) async {
+    await open(tester, 132); // محمود الشوبكي: three wives
+    expect(find.text('اضغط اسم الزوجة لتظهر معلوماتها.'), findsOneWidget);
+    final wives = store.genealogy.marriagesOf(132);
+    expect(wives.length, 3);
+    for (final m in wives) {
+      expect(find.byKey(ValueKey('wife-notes-${m.id}')), findsNothing);
+    }
+    await tapWife(tester, wives[1].id);
+    // her name is above the panel, and the panel above her status
+    final panel = find.byKey(ValueKey('wife-notes-${wives[1].id}'));
+    expect(panel, findsOneWidget);
+    expect(find.byKey(ValueKey('wife-notes-${wives[0].id}')), findsNothing);
+    expect(find.byKey(ValueKey('wife-notes-${wives[2].id}')), findsNothing);
+    expect(tester.getTopLeft(panel).dy, lessThan(tester.getTopLeft(find.byKey(ValueKey('wife-status-${wives[1].id}'))).dy));
+
+    final woman = store.genealogy.persons.firstWhere((p) => p.gender == Gender.female && store.genealogy.marriagesOfWife(p.id).isNotEmpty);
+    await open(tester, woman.id);
+    expect(find.text('اضغط اسم الزوجة لتظهر معلوماتها.'), findsNothing);
+    expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
   });
 
   Future<void> rename(WidgetTester tester, int marriageId, String name) async {

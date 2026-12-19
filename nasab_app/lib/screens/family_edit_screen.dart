@@ -62,9 +62,11 @@ class FamilyEditScreen extends StatelessWidget {
                 : 'أضف ابناً أو بنتاً تحت أمّه، أو أضف زوجة. الحذف للإدارة العليا فقط.',
             style: const TextStyle(color: AppColors.ink700),
           ),
+          if (!card.mainIsFemale && branches.any((b) => b?.marriage != null))
+            const Text('اضغط اسم الزوجة لتظهر معلوماتها.', style: TextStyle(color: AppColors.ink700)),
           const SizedBox(height: 12),
           for (final b in branches) ...[
-            _BranchSection(card: card, branch: b),
+            _BranchSection(key: ValueKey('branch-${b?.marriage?.id}'), card: card, branch: b),
             const SizedBox(height: 12),
           ],
           if (!card.mainIsFemale)
@@ -103,10 +105,22 @@ class FamilyEditScreen extends StatelessWidget {
 
 /// One wife (or husband, for a woman) with her children and the two add
 /// buttons; [branch] null is the empty family of a person with nobody yet.
-class _BranchSection extends StatelessWidget {
-  const _BranchSection({required this.card, required this.branch});
+class _BranchSection extends StatefulWidget {
+  const _BranchSection({super.key, required this.card, required this.branch});
   final FamilyCard card;
   final FamilyBranch? branch;
+
+  @override
+  State<_BranchSection> createState() => _BranchSectionState();
+}
+
+class _BranchSectionState extends State<_BranchSection> {
+  FamilyCard get card => widget.card;
+  FamilyBranch? get branch => widget.branch;
+
+  /// What is written about the wife stays out of sight until her name is
+  /// tapped (owner, 2026-12-19), each time the page is opened.
+  bool _notesOpen = false;
 
   String get _title {
     final b = branch;
@@ -127,22 +141,25 @@ class _BranchSection extends StatelessWidget {
     final admin = store.role == AppRole.superAdmin;
     final kids = [...?branch?.sons, ...?branch?.daughters];
     final m = branch?.marriage;
+    final wife = card.mainIsFemale ? null : m;
     return SectionCard(
       title: _title,
       icon: Icons.family_restroom_rounded,
-      trailing: (card.mainIsFemale || m == null)
+      titleOpen: _notesOpen,
+      onTitleTap: wife == null ? null : () => setState(() => _notesOpen = !_notesOpen),
+      trailing: wife == null
           ? null
           : IconButton(
-              key: ValueKey('wife-rename-${m.id}'),
+              key: ValueKey('wife-rename-${wife.id}'),
               tooltip: 'تعديل اسم الزوجة',
               icon: const Icon(Icons.edit_rounded),
-              onPressed: () => _renameWife(context, m),
+              onPressed: () => _renameWife(context, wife),
             ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!card.mainIsFemale && branch?.marriage != null) _WifeStatus(marriage: branch!.marriage!),
-          if (!card.mainIsFemale && branch?.marriage != null) _WifeNotes(marriage: branch!.marriage!),
+          if (wife != null && _notesOpen) _WifeNotes(marriage: wife),
+          if (wife != null) _WifeStatus(marriage: wife),
           if (!card.mainIsFemale && (branch?.unclassified ?? false) && kids.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
