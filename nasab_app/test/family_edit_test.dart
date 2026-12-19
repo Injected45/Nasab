@@ -142,7 +142,11 @@ void main() {
     await tester.tap(del);
     await tester.pumpAndSettle();
     expect(find.textContaining('حذف «'), findsOneWidget);
-    if (descendants > 0) expect(find.textContaining('ذريته ($descendants)'), findsOneWidget);
+    if (descendants > 0) {
+      expect(find.textContaining('ذريته ($descendants)'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('delete-count')), '${descendants + 1}');
+      await tester.pump();
+    }
     await tester.tap(find.widgetWithText(FilledButton, 'حذف'));
     await tester.pumpAndSettle();
     expect(store.genealogy.byId(victim.id), isNull);
