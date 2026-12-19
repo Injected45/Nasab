@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page_header.dart';
 import '../widgets/person_picker.dart';
+import 'kinship_card_screen.dart';
 import 'person_detail_screen.dart';
 
 class KinshipScreen extends StatefulWidget {
@@ -34,7 +35,7 @@ class _KinshipScreenState extends State<KinshipScreen> {
     // also falls back gracefully if a chosen person was merged away.
     if (g.byId(_a) == null) _a = store.selected?.id ?? store.persons.first.id;
     if (g.byId(_b) == null) {
-      final prophet = g.persons.where(g.isProphet).firstOrNull;
+      final prophet = g.prophet;
       _b = (prophet != null && prophet.id != _a)
           ? prophet.id
           : store.persons.last.id;
@@ -287,6 +288,16 @@ class _KinshipResultView extends StatelessWidget {
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
+          // The result as an image the size of a phone screen, to look at and to
+          // share (owner, 2026-12-19). There is no card of a person and himself.
+          if (a.id != b.id) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: () => openKinshipCard(context, a.id, b.id, result),
+              icon: const Icon(Icons.account_tree_rounded, size: 18),
+              label: const Text('عرض بطاقة القرابة'),
+            ),
+          ],
           // marriage is said in the sentence alone: no common ancestor, no routes
           if (!result.marriage) ...[
             const SizedBox(height: 12),

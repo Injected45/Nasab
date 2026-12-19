@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../domain/family_card.dart';
 import '../domain/genealogy.dart';
+import '../domain/kinship.dart';
 import '../models/person.dart';
 import 'logo.dart';
+
+part 'kinship_card_view.dart';
 
 /// The family card: one person, his wives (or her husbands) and their children,
 /// drawn as a shareable image the size of an iPhone 16 Pro Max screen
@@ -35,6 +38,19 @@ class FamilyCardView extends StatelessWidget {
   static const pixelRatio = 3.0;
 
   @override
+  Widget build(BuildContext context) =>
+      _Sheet(height: height, onOpen: onOpen, child: _Card(card: card, g: genealogy, height: height));
+}
+
+/// What every card is drawn on: the fixed width, right to left, the cards'
+/// font, and no effect of the phone's font setting.
+class _Sheet extends StatelessWidget {
+  const _Sheet({required this.height, required this.onOpen, required this.child});
+  final double height;
+  final ValueChanged<Person>? onOpen;
+  final Widget child;
+
+  @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.maybeOf(context) ?? const MediaQueryData();
     return MediaQuery(
@@ -44,9 +60,9 @@ class FamilyCardView extends StatelessWidget {
         child: DefaultTextStyle(
           style: const TextStyle(fontFamily: 'Amiri', color: Colors.white),
           child: SizedBox(
-            width: size.width,
+            width: FamilyCardView.size.width,
             height: height,
-            child: _OpenScope(onOpen: onOpen, child: _Card(card: card, g: genealogy, height: height)),
+            child: _OpenScope(onOpen: onOpen, child: child),
           ),
         ),
       ),
@@ -68,23 +84,8 @@ class AncestryCardView extends StatelessWidget {
   final ValueChanged<Person>? onOpen;
 
   @override
-  Widget build(BuildContext context) {
-    final mq = MediaQuery.maybeOf(context) ?? const MediaQueryData();
-    return MediaQuery(
-      data: mq.copyWith(textScaler: TextScaler.noScaling),
-      child: Directionality(
-        textDirection: TextDirection.rtl,
-        child: DefaultTextStyle(
-          style: const TextStyle(fontFamily: 'Amiri', color: Colors.white),
-          child: SizedBox(
-            width: FamilyCardView.size.width,
-            height: height,
-            child: _OpenScope(onOpen: onOpen, child: _AncestryCard(card: card, g: genealogy, height: height)),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _Sheet(height: height, onOpen: onOpen, child: _AncestryCard(card: card, g: genealogy, height: height));
 }
 
 /// Who a tapped name is handed to (owner, 2026-12-10: «أفتح بطاقة أي شخص من
@@ -220,10 +221,18 @@ class _AncestryCard extends StatelessWidget {
 /// وتوزيع الحاويات … تستغل كامل المساحة … دون الخروج عن حدود البطاقة»). The
 /// usual arrangement is kept unless another makes the names clearly larger.
 class _FittedTree extends StatelessWidget {
-  const _FittedTree(this.build_, {this.widths = const [_TreeLayout.width], this.variants = 1});
+  const _FittedTree(
+    this.build_, {
+    this.widths = const [_TreeLayout.width],
+    this.variants = 1,
+    this.minK = _TreeLayout.minK,
+  });
   final _TreeLayout Function(double k, double w, double spread, int variant) build_;
   final List<double> widths;
   final int variants;
+
+  /// The tightest a tree is drawn before the whole of it is shrunk.
+  final double minK;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -237,7 +246,7 @@ class _FittedTree extends StatelessWidget {
           // The largest roominess that fits (the height grows with it).
           var layout = build_(_TreeLayout.maxK, w, 1, v);
           if (!fits(layout)) {
-            var lo = _TreeLayout.minK, hi = _TreeLayout.maxK;
+            var lo = minK, hi = _TreeLayout.maxK;
             layout = build_(lo, w, 1, v);
             if (fits(layout)) {
               for (var step = 0; step < 7; step++) {
@@ -253,7 +262,7 @@ class _FittedTree extends StatelessWidget {
             }
           }
           // How large its names come out on the card.
-          final size = layout.k * math.min(across, box.maxHeight / layout.height);
+          final size = layout.nameSize * math.min(across, box.maxHeight / layout.height);
           if (size > best * 1.03) {
             best = size;
             chosen = layout;
@@ -288,7 +297,7 @@ class _FittedTree extends StatelessWidget {
               for (final it in layout.items)
                 Positioned.fromRect(
                   rect: it.rect,
-                  child: open == null || it.who == null || it.who!.id == layout.card.main.id
+                  child: open == null || it.who == null || it.who!.id == layout.self
                       ? it.child
                       : GestureDetector(
                           key: ValueKey('card-open-${it.who!.id}'),
@@ -390,6 +399,45 @@ class _Shell extends StatelessWidget {
   }
 }
 
+/// The emblem and the app's name, and opposite them which card this is.
+class _BrandRow extends StatelessWidget {
+  const _BrandRow(this.badge);
+  final String badge;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          gradient: const LinearGradient(colors: _rim, stops: _rimStops),
+          boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 8, offset: Offset(0, 3))],
+        ),
+        child: const NasabLogo(size: 40),
+      ),
+      const SizedBox(width: 10),
+      const Text(
+        'نسب برعاص',
+        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: _gold, height: 1.2),
+      ),
+      const Spacer(),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _gold.withValues(alpha: 0.8), width: 1.2),
+          color: const Color(0x22000000),
+        ),
+        child: Text(
+          badge,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _goldLight, height: 1.4),
+        ),
+      ),
+    ],
+  );
+}
+
 class _Header extends StatelessWidget {
   const _Header({required this.person, required this.g, required this.title, required this.badge});
   final Person person;
@@ -403,37 +451,7 @@ class _Header extends StatelessWidget {
     final nasab = CardNasab.of(g, p);
     return Column(
       children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: const LinearGradient(colors: _rim, stops: _rimStops),
-                boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 8, offset: Offset(0, 3))],
-              ),
-              child: const NasabLogo(size: 40),
-            ),
-            const SizedBox(width: 10),
-            const Text(
-              'نسب برعاص',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: _gold, height: 1.2),
-            ),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: _gold.withValues(alpha: 0.8), width: 1.2),
-                color: const Color(0x22000000),
-              ),
-              child: Text(
-                badge,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _goldLight, height: 1.4),
-              ),
-            ),
-          ],
-        ),
+        _BrandRow(badge),
         const SizedBox(height: 12),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -985,6 +1003,13 @@ class _TreeLayout {
 
   final FamilyCard card;
   final Genealogy g;
+
+  /// The person the card is about: a tap on him leads nowhere. Null on the
+  /// kinship card, which is about two people, each with a card of his own.
+  late int? self = card.main.id;
+
+  /// How large the names come out, for choosing between arrangements.
+  late double nameSize = k;
   final items = <_Placed>[];
   final lines = <List<Offset>>[];
   final dots = <Offset>[];

@@ -1,16 +1,14 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../domain/family_card.dart';
 import '../domain/genealogy.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/card_sharing.dart';
 import '../widgets/common.dart';
 import '../widgets/family_card_view.dart';
 import '../widgets/logo.dart';
@@ -21,36 +19,10 @@ final _goldOutline = OutlinedButton.styleFrom(
   side: const BorderSide(color: AppColors.gold500),
 );
 
-/// A card (the family card, or the upward card when [up] is given) as PNG
-/// bytes at its fixed size (1320 × 2868), whatever shape the screen gave it:
-/// drawn once, off screen, from the same widget.
-Future<Uint8List> familyCardPng(BuildContext context, FamilyCard card, Genealogy g, {AncestryCard? up}) async {
-  final key = GlobalKey();
-  final entry = OverlayEntry(
-    builder: (_) => Positioned(
-      left: -10000,
-      top: 0,
-      child: RepaintBoundary(
-        key: key,
-        child: up != null ? AncestryCardView(card: up, genealogy: g) : FamilyCardView(card: card, genealogy: g),
-      ),
-    ),
-  );
-  Overlay.of(context).insert(entry);
-  try {
-    await WidgetsBinding.instance.endOfFrame;
-    final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage(pixelRatio: FamilyCardView.pixelRatio);
-    try {
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      return data!.buffer.asUint8List();
-    } finally {
-      image.dispose();
-    }
-  } finally {
-    entry.remove();
-  }
-}
+/// The family card (or the upward card when [up] is given) as the PNG that is
+/// shared.
+Future<Uint8List> familyCardPng(BuildContext context, FamilyCard card, Genealogy g, {AncestryCard? up}) =>
+    cardPng(context, up != null ? AncestryCardView(card: up, genealogy: g) : FamilyCardView(card: card, genealogy: g));
 
 /// [up] and [bare] open it on the upward card (with or without details), the
 /// way the card it was opened from was showing.
@@ -94,22 +66,13 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
 
   Future<void> _share(FamilyCard card, Genealogy g, AncestryCard? up) async {
     setState(() => _busy = true);
-    try {
-      final bytes = await familyCardPng(context, card, g, up: up);
-      final name = 'nasab-family-${widget.personId}.png';
-      final box = _shareButton.currentContext?.findRenderObject() as RenderBox?;
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile.fromData(bytes, mimeType: 'image/png', name: name)],
-          fileNameOverrides: [name],
-          sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
-        ),
-      );
-    } catch (_) {
-      if (mounted) showToast(context, 'تعذّرت مشاركة الصورة. حاول مرة أخرى.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await shareCard(
+      context,
+      png: () => familyCardPng(context, card, g, up: up),
+      fileName: 'nasab-family-${widget.personId}.png',
+      button: _shareButton,
+    );
+    if (mounted) setState(() => _busy = false);
   }
 
   /// A name tapped on the card: his own card, as if opened from outside,
@@ -205,53 +168,14 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                   onSelectionChanged: _busy ? null : (s) => setState(() => _bare = s.first),
                 ),
               ),
-            // The card takes the screen's proportions, so its frame reaches the
-            // edges of the phone and the tree uses the room (any phone width).
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 4, 0, 6),
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final height = (FamilyCardView.size.width * box.maxHeight / box.maxWidth)
-                        .clamp(FamilyCardView.minHeight, FamilyCardView.maxHeight);
-                    return Center(
-                      child: FittedBox(
-                        fit: BoxFit.contain,
-                        child: up != null
-                            ? AncestryCardView(card: up, genealogy: g, height: height, onOpen: _open)
-                            : FamilyCardView(card: card, genealogy: g, height: height, onOpen: _open),
-                      ),
-                    );
-                  },
-                ),
+              child: CardStage(
+                builder: (height) => up != null
+                    ? AncestryCardView(card: up, genealogy: g, height: height, onOpen: _open)
+                    : FamilyCardView(card: card, genealogy: g, height: height, onOpen: _open),
               ),
             ),
-            const Text(
-              'اضغط أي اسم في البطاقة لتفتح بطاقته',
-              style: TextStyle(fontSize: 12, color: AppColors.gold400),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  key: _shareButton,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.gold500,
-                    foregroundColor: AppColors.emerald950,
-                  ),
-                  onPressed: _busy ? null : () => _share(card, g, up),
-                  icon: _busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.share_rounded),
-                  label: const Text('مشاركة الصورة'),
-                ),
-              ),
-            ),
+            CardShareBar(button: _shareButton, busy: _busy, onShare: () => _share(card, g, up)),
             if (choosable || editor)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
