@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Middleware\Idempotency;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -19,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // API guests get a 401 JSON response, never a redirect to a login page.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/');
+        // Before the route finds its records: a repeated delete gets the first
+        // answer again, not a 404 for what the first copy deleted.
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: Idempotency::class);
         // Global API limit (login has its own stricter limiter).
         $middleware->throttleApi('api');
     })

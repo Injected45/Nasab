@@ -96,6 +96,17 @@ it('deletes a person with the whole branch and reports it in the delta', functio
     expect($deleted)->toEqualCanonicalizing([5, 8, 9]);
 });
 
+it('never deletes someone added since the user saw the branch', function () {
+    $this->actingAs($this->admin, 'sanctum');
+    // Decided offline over 5, 8 and 9; meanwhile a son was added to 9.
+    $son = $this->postJson('/api/v1/persons', ['first_name' => 'يوسف', 'father_id' => 9])->json('id');
+    $this->deleteJson('/api/v1/persons/5', ['known' => [5, 8, 9]])->assertStatus(409);
+    expect(Person::query()->whereIn('id', [5, 8, 9, $son])->count())->toBe(4);
+
+    // Someone who left the branch since is no reason to stop.
+    $this->deleteJson('/api/v1/persons/5', ['known' => [5, 8, 9, $son, 999]])->assertOk()->assertJsonPath('deleted', 4);
+});
+
 it('lets only the super admin delete', function () {
     $this->actingAs($this->supervisor, 'sanctum')->deleteJson('/api/v1/persons/7')
         ->assertStatus(403)->assertJsonPath('message', 'حذف الأسماء من صلاحية المشرف العام فقط.');

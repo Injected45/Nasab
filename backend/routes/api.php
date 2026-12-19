@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\MarriageController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MergeController;
 use App\Http\Controllers\Api\V1\NarrationController;
+use App\Http\Controllers\Api\V1\OfflineController;
 use App\Http\Controllers\Api\V1\PersonImageController;
 use App\Http\Controllers\Api\V1\PersonController;
 use App\Http\Controllers\Api\V1\SettingController;
@@ -36,6 +37,13 @@ Route::prefix('v1')->group(function () {
 
         Route::get('tree/snapshot', [TreeController::class, 'snapshot']);
         Route::get('tree/changes', [TreeController::class, 'changes']);
+
+        Route::get('offline', OfflineController::class);
+        // Their own limit: filling a new phone must not use up the one for its work.
+        Route::withoutMiddleware('throttle:api')->middleware('throttle:files')->group(function () {
+            Route::get('persons/{person}/narration/file', [NarrationController::class, 'file'])->whereNumber('person');
+            Route::get('person-images/{image}/file', [PersonImageController::class, 'file'])->whereNumber('image');
+        });
 
         Route::get('persons/search', [PersonController::class, 'search']);
         Route::get('persons/{id}', [PersonController::class, 'show'])->whereNumber('id');

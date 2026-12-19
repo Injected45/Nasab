@@ -74,11 +74,20 @@ class BranchService
         return array_keys($ids);
     }
 
-    /** Soft-deletes [$person] and the whole branch; returns how many. */
-    public function deleteBranch(User $user, Person $person): int
+    /**
+     * Soft-deletes [$person] and the whole branch; returns how many.
+     *
+     * @param  list<int>|null  $known  the branch as the user saw it: someone added
+     *                                 to it since is never deleted unseen
+     */
+    public function deleteBranch(User $user, Person $person, ?array $known = null): int
     {
-        return DB::transaction(function () use ($user, $person) {
+        return DB::transaction(function () use ($user, $person, $known) {
             $ids = $this->branchIds($person->id);
+            $added = $known === null ? 0 : count(array_diff($ids, $known));
+            if ($added > 0) {
+                abort(409, "أُضيف إلى هذه الذرية بعد قرارك ($added). راجعها ثم أعد الحذف.");
+            }
 
             // Links into the branch from outside it are dropped, not followed.
             foreach (Person::query()->whereIn('mother_id', $ids)->whereNotIn('id', $ids)->lockForUpdate()->get() as $p) {

@@ -104,7 +104,11 @@ class PersonController extends Controller
         if (! $request->user()->isSuperAdmin()) {
             abort(403, 'حذف الأسماء من صلاحية المشرف العام فقط.');
         }
-        $count = $branches->deleteBranch($request->user(), $person);
+        $known = $request->validate([
+            'known' => ['sometimes', 'array'],
+            'known.*' => ['integer'],
+        ])['known'] ?? null;
+        $count = $branches->deleteBranch($request->user(), $person, $known);
 
         return response()->json([
             'deleted' => $count,

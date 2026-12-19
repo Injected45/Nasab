@@ -7,7 +7,7 @@ How to deploy, run, back up and restore the production system. Each step has a c
 - **API:** Laravel 12 (`backend/`) behind Nginx and PHP-FPM, over HTTPS. Base URL `https://api.<domain>/api/v1`.
 - **Database:** MySQL 8.0, charset `utf8mb4`, collation `utf8mb4_unicode_ci`.
 - **Queue:** the database driver, one Supervisor worker. It builds exports.
-- **Files:** narration audio and source pictures (`persons/{id}/images`) on the private `narrations` disk, local or S3-compatible. It is only ever served through 30-minute signed URLs.
+- **Files:** narration audio and source pictures (`persons/{id}/images`) on the private `narrations` disk, local or S3-compatible. It is only ever served through 30-minute signed URLs, or to a signed-in app, which keeps a copy on the phone for use without internet.
 - **App:** Flutter (`nasab_app/`), built with `--dart-define=API_BASE_URL=...`.
 
 ## 1. Server setup (Ubuntu LTS)
@@ -117,5 +117,7 @@ See `docs/release.md`.
 
 - **What's private:** phone numbers and living persons' current place. Members can see them only when the super admin turns off «إخفاء الهواتف…» under الإدارة → الخصوصية.
 - **Where it's enforced:** on the server, in every response, search, snapshot and export. The app only displays what it receives.
+- **On the phones:** the app keeps what its account may see, for use without internet. Phone numbers, national ids and accounts are kept encrypted, and nothing goes into the phone's backups. Signing out deletes it all from the phone, except changes that were not sent yet.
+- **A lost phone:** disable its account under «إدارة المستخدمين». The app signs out and deletes its data the next time it reaches the server.
 - **Removal requests:** if a living relative asks for their phone or address to be removed, an admin edits the person and clears those fields. The audit log records who did it and when.
 - **Audit log:** every change keeps who, when, and the before and after values. Passwords are never logged.

@@ -45,7 +45,7 @@ class NarrationController extends Controller
             'narration_duration_sec' => $duration,
         ]);
         if ($old !== null && $old !== $path) {
-            Storage::disk(self::DISK)->delete($old);
+            $this->deleteWhenSaved($old);
         }
 
         return new PersonResource($person->fresh());
@@ -61,10 +61,33 @@ class NarrationController extends Controller
             'narration_duration_sec' => null,
         ]);
         if ($old !== null) {
-            Storage::disk(self::DISK)->delete($old);
+            $this->deleteWhenSaved($old);
         }
 
         return new PersonResource($person->fresh());
+    }
+
+    /** The same recording for the signed-in app, which keeps it for use offline. */
+    public function file(Person $person): Response
+    {
+        abort_if($person->narration_path === null, 404);
+
+        return self::send($person->narration_path);
+    }
+
+    /** A file of this disk, whatever the disk is, under the caller's own sign-in. */
+    public static function send(string $path): Response
+    {
+        $disk = Storage::disk(self::DISK);
+        abort_unless($disk->exists($path), 404);
+
+        return $disk->response($path);
+    }
+
+    /** Not before the write is final: a keyed one commits after the controller returns. */
+    private function deleteWhenSaved(string $path): void
+    {
+        DB::afterCommit(fn () => Storage::disk(self::DISK)->delete($path));
     }
 
     /** Reached through a temporary signed URL (route middleware `signed`). */

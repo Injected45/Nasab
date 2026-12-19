@@ -22,8 +22,6 @@ class UserActivity
 {
     public const LIMIT = 100;
 
-    private const NOT_FIELDS = ['id', 'version', 'tree_version', 'updated_by', 'created_by', 'deleted_at'];
-
     /** @return array{data: list<array<string,mixed>>, meta: array<string,mixed>} */
     public function for(User $user): array
     {
@@ -62,7 +60,7 @@ class UserActivity
                 'person_name' => $personId !== null
                     ? $names->get($personId)
                     : ($log->subject_type === 'user' ? $accounts->get($log->subject_id)?->name : null),
-                'fields' => $this->changed($log->before, $log->after),
+                'fields' => $log->changedFields(),
             ]));
         }
         foreach ($requests as $cr) {
@@ -161,18 +159,5 @@ class UserActivity
             $parent = $parents->get($p->father_id ?? $p->mother_id);
             return [$p->id => $parent ? $this->join($p->first_name, $p->gender?->value, $parent->first_name) : $p->first_name];
         });
-    }
-
-    /** @return list<string> the names of the fields an update changed */
-    private function changed(?array $before, ?array $after): array
-    {
-        if ($before === null || $after === null) {
-            return [];
-        }
-
-        return array_values(array_filter(
-            array_keys($after),
-            fn (string $k) => ! in_array($k, self::NOT_FIELDS, true) && ($before[$k] ?? null) != $after[$k],
-        ));
     }
 }

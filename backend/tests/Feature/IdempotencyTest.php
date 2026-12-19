@@ -5,10 +5,13 @@ use App\Models\AuditLog;
 use App\Models\ChangeRequest;
 use App\Models\Marriage;
 use App\Models\Person;
+use App\Models\PersonImage;
 use App\Models\User;
 use App\Services\TreeVersion;
 use Database\Seeders\DevFamilySeeder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /*
@@ -108,4 +111,66 @@ it('forgets old keys', function () use ($draft) {
 
     DB::table('idempotency_keys')->update(['created_at' => now()->subDays(91)]);
     expect(Idempotency::prune())->toBe(1);
+});
+
+/*
+ * The second copy of a delete finds nothing to delete. It must still get the
+ * first answer: an error would look like a refusal to the app.
+ */
+it('answers a repeated delete, merge or withdrawal like the first time', function (Closure $write) {
+    Storage::fake('narrations');
+    $this->actingAs($this->admin, 'sanctum');
+    [$method, $url, $data] = Closure::bind($write, $this)();
+    $first = ($this->send)($this->admin, $method, $url, $data)->assertSuccessful();
+    $logs = AuditLog::count();
+    $again = ($this->send)($this->admin, $method, $url, $data);
+
+    expect($again->getStatusCode())->toBe($first->getStatusCode())
+        ->and($again->getContent())->toBe($first->getContent())
+        ->and($again->headers->get(Idempotency::REPLAYED))->toBe('true')
+        ->and(AuditLog::count())->toBe($logs);
+})->with([
+    'person' => [fn () => ['DELETE', 'persons/9', []]],
+    'father' => [fn () => ['POST', 'persons/1/father', ['first_name' => 'أعلى']]],
+    'merge' => [fn () => ['POST', 'persons/9/merge', ['target_id' => 8]]],
+    'event' => [fn () => ['DELETE', 'events/'.$this->postJson('/api/v1/events', ['type' => 'gathering', 'title' => 'لقاء'])->json('id'), []]],
+    'picture' => [fn () => ['DELETE', 'persons/7/images/'.$this->post('/api/v1/persons/7/images', [
+        'file' => UploadedFile::fake()->create('p.jpg', 20, 'image/jpeg'), 'title' => 'كتاب',
+    ])->json('images.0.id'), []]],
+    'narration' => [function () {
+        $this->post('/api/v1/persons/7/narration', ['file' => UploadedFile::fake()->create('s.mp3', 9, 'audio/mpeg'), 'title' => 'وصية']);
+
+        return ['DELETE', 'persons/7/narration', []];
+    }],
+    'approval' => [function () {
+        $id = $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/persons', ['first_name' => 'يوسف', 'father_id' => 7])->json('change_request.id');
+
+        return ['POST', "change-requests/$id/approve", []];
+    }],
+    'password' => [fn () => ['PUT', 'me/password', [
+        'current_password' => 'password', 'password' => 'new-password', 'password_confirmation' => 'new-password',
+    ]]],
+]);
+
+it('uploads a file once however many times it arrives', function () {
+    Storage::fake('narrations');
+    $send = fn () => $this->actingAs($this->admin, 'sanctum')->post('/api/v1/persons/7/images', [
+        'file' => UploadedFile::fake()->create('p.jpg', 20, 'image/jpeg'), 'title' => 'كتاب',
+    ], [Idempotency::HEADER => $this->key, 'Accept' => 'application/json'])->assertOk();
+    $id = $send()->json('images.0.id');
+    $send()->assertJsonCount(1, 'images')->assertJsonPath('images.0.id', $id);
+
+    expect(PersonImage::count())->toBe(1)
+        ->and(Storage::disk('narrations')->allFiles())->toHaveCount(1);
+});
+
+it('keeps the file of a delete that is not final', function () {
+    Storage::fake('narrations');
+    $this->actingAs($this->admin, 'sanctum')->post('/api/v1/persons/7/images', ['file' => UploadedFile::fake()->create('p.jpg', 20, 'image/jpeg'), 'title' => 'كتاب']);
+    $path = PersonImage::query()->value('path');
+    DB::beginTransaction();
+    $this->deleteJson('/api/v1/persons/7/images/'.PersonImage::query()->value('id'))->assertOk();
+    Storage::disk('narrations')->assertExists($path);
+    DB::commit();
+    Storage::disk('narrations')->assertMissing($path);
 });

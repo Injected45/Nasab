@@ -7,9 +7,9 @@ use App\Enums\ChangeRequestType;
 use App\Models\ChangeRequest;
 use App\Models\Person;
 use App\Models\User;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
  * Approves or rejects queued changes. Approval re-validates the payload
@@ -79,7 +79,12 @@ class ChangeRequestReviewer
     {
         $cr = ChangeRequest::query()->lockForUpdate()->findOrFail($id);
         if ($cr->status !== ChangeRequestStatus::Pending) {
-            throw new ConflictHttpException('تمت معالجة هذا الطلب مسبقاً.');
+            // With what became of it: a decision made offline may agree with it.
+            throw new HttpResponseException(response()->json([
+                'message' => 'تمت معالجة هذا الطلب مسبقاً.',
+                'status' => $cr->status->value,
+                'resulting_person_id' => $cr->resulting_person_id,
+            ], 409));
         }
 
         return $cr;

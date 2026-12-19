@@ -75,9 +75,18 @@ class PersonImageController extends Controller
 
             return [$before, null];
         });
-        Storage::disk(self::DISK)->delete($image->path);
+        // Not before the write is final: a keyed one commits after this returns.
+        DB::afterCommit(fn () => Storage::disk(self::DISK)->delete($image->path));
 
         return new PersonResource($person->fresh());
+    }
+
+    /** The same picture for the signed-in app, which keeps it for use offline. */
+    public function file(PersonImage $image): Response
+    {
+        abort_if($image->person === null, 404);
+
+        return NarrationController::send($image->path);
     }
 
     /** Reached through a temporary signed URL (route middleware `signed`). */
