@@ -72,12 +72,43 @@ class Genealogy {
     return chain;
   }
 
+  /// كعب بن لؤي: where the app starts the line (owner, 2026-12-19). The names
+  /// above him stay recorded; the tree page and the written nasab leave them
+  /// out. Null when he is not in the tree.
+  late final Person? kaab = persons
+      .where((p) => p.firstName == 'كعب' && byId(p.fatherId)?.firstName == 'لؤي')
+      .firstOrNull;
+
+  /// [ancestorsOf] cut at كعب, for showing a line. A line that does not pass
+  /// through him (an in-law's, or a name above him) is given whole.
+  List<Person> ancestorsUpToKaab(int id) {
+    final chain = ancestorsOf(id);
+    final at = chain.indexWhere((p) => p.id == kaab?.id);
+    return at < 0 ? chain : chain.sublist(0, at + 1);
+  }
+
+  /// Where the branches page begins: كعب in the place of the first ancestor
+  /// above him, then everyone else with no father in the tree.
+  List<Person> get shownRoots {
+    final k = kaab;
+    final first = k == null ? null : ancestorsOf(k.id).last;
+    final roots = persons.where((p) => byId(p.fatherId) == null).toList()..sort((a, b) => a.id.compareTo(b.id));
+    return [?k, ...roots.where((r) => r.id != first?.id)];
+  }
+
+  /// How many generations [id] is below كعب (or below the first name of a line
+  /// that does not pass through him).
   int generationDepth(int id) {
-    final n = ancestorsOf(id).length;
+    final n = ancestorsUpToKaab(id).length;
     return n == 0 ? 0 : n - 1;
   }
 
-  int get maxDepth => persons.fold(0, (m, p) {
+  late final Set<int> _aboveKaab = {
+    if (kaab != null) ...ancestorsOf(kaab!.id).skip(1).map((p) => p.id),
+  };
+
+  /// The deepest generation; the names above كعب are not counted.
+  int get maxDepth => persons.where((p) => !_aboveKaab.contains(p.id)).fold(0, (m, p) {
     final d = generationDepth(p.id);
     return d > m ? d : m;
   });
@@ -242,7 +273,8 @@ class Genealogy {
     return b.toString();
   }
 
-  /// The whole line of [person] from the first ancestor down to him, the way the
+  /// The line of [person] from كعب (or the first ancestor of a line that does
+  /// not pass through him) down to him, the way the
   /// tree chain draws it: through the Prophet ﷺ (and his daughter and the mothers)
   /// when the person descends from him, otherwise through the fathers alone.
   List<Person> lineFromRoot(Person person) {
@@ -253,7 +285,7 @@ class Genealogy {
     final ends = (path != null || (prophet != null && isProphet(person)))
         ? prophet!
         : person;
-    final chain = ancestorsOf(ends.id).reversed.toList();
+    final chain = ancestorsUpToKaab(ends.id).reversed.toList();
     if (path != null) {
       final up = [(person, false), ...path]; // person -> ... -> the Prophet
       for (var i = up.length - 2; i >= 0; i--) {
@@ -263,7 +295,7 @@ class Genealogy {
     return chain;
   }
 
-  /// «1- آدم عليه السلام» ... one name per line, down to [person]: for copying
+  /// «1- كعب» ... one name per line, down to [person]: for copying
   /// and sending. Honorifics written after a name («رضي الله عنه») are left out.
   String numberedNasab(Person person) {
     final b = StringBuffer();

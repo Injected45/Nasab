@@ -124,7 +124,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     }
     final groups = g.childrenByBatn(p.id);
     final can = full?.can;
-    final fullNasab = g.nasabOf(p.id);
+    final fullNasab = g.nasabOf(p.id, limit: g.ancestorsUpToKaab(p.id).length);
 
     return Scaffold(
       floatingActionButton: can != null && can.update
@@ -279,7 +279,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                             if (!context.mounted) return;
                             showToast(
                               context,
-                              'تم نسخ النسب مرقّمًا إلى آدم عليه السلام.',
+                              'تم نسخ النسب مرقّمًا إلى ${g.nameOf(g.lineFromRoot(p).first)}.',
                             );
                           },
                           icon: const Icon(
@@ -379,7 +379,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                       InfoRow(
                         icon: Icons.layers_outlined,
                         label: 'الجيل',
-                        value: '${g.generationDepth(p.id)} من الجذر',
+                        value: '${g.generationDepth(p.id)} من ${p.id != g.kaab?.id && g.ancestorsUpToKaab(p.id).last.id == g.kaab?.id ? 'كعب' : 'الجذر'}',
                       ),
                     ],
                   ),

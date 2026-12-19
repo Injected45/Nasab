@@ -936,7 +936,8 @@ class _Box extends StatelessWidget {
   }
 }
 
-/// The whole line as ONE connected chain: from the first ancestor (Adam) down
+/// The line as ONE connected chain: from كعب (or the first ancestor of a line
+/// that does not pass through him) down
 /// through the Prophet ﷺ (a station on the way) and on, through his daughter
 /// and the mothers where the line goes that way, to the selected person.
 class FullChainView extends StatefulWidget {
@@ -954,12 +955,21 @@ class FullChainView extends StatefulWidget {
   State<FullChainView> createState() => _FullChainViewState();
 }
 
+/// «8 أسماء», «36 اسمًا»: the noun follows the number.
+String _namesCount(int n) => switch (n % 100) {
+  _ when n == 1 => 'اسم واحد',
+  _ when n == 2 => 'اسمان',
+  >= 3 && <= 10 => '$n أسماء',
+  >= 11 => '$n اسمًا',
+  _ => '$n اسم',
+};
+
 class _FullChainViewState extends State<FullChainView> {
   final _startKey = GlobalKey();
   final _stationKey = GlobalKey();
   final _endKey = GlobalKey();
 
-  /// The chain opens AT محمد الملقب برعاص: his ancestors (up to the first one)
+  /// The chain opens AT محمد الملقب برعاص: his ancestors (up to كعب)
   /// stay folded above him until «صعود» is pressed.
   late bool _showAbove = UiMemory.isOpen('chainAbove:${widget.person.id}');
 
@@ -1010,10 +1020,10 @@ class _FullChainViewState extends State<FullChainView> {
         : g.pathToProphet(person);
     final viaProphet = prophet != null && (path != null || g.isProphet(person));
 
-    // First ancestor ... down to the Prophet ﷺ (or to the person himself when
-    // his line does not meet the Prophet through parents).
+    // كعب ... down to the Prophet ﷺ (or to the person himself when his line
+    // does not meet the Prophet through parents).
     final top = g
-        .ancestorsOf((viaProphet ? prophet : person).id)
+        .ancestorsUpToKaab((viaProphet ? prophet : person).id)
         .reversed
         .toList();
     if (top.isEmpty) return const SizedBox.shrink();
@@ -1099,7 +1109,7 @@ class _FullChainViewState extends State<FullChainView> {
     return SectionCard(
       title: viaProphet
           ? 'سلسلة النسب من ${g.nameOf(root)} إلى $who'
-          : 'نسبه من ${g.nameOf(root)}',
+          : (links.length == 1 ? 'ذرية $who' : 'نسبه من ${g.nameOf(root)}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1127,7 +1137,7 @@ class _FullChainViewState extends State<FullChainView> {
                   ),
                   label: Text(
                     folded
-                        ? 'صعود: أجداد $anchorName حتى ${g.nameOf(root)} ($anchorAt اسمًا)'
+                        ? 'صعود: أجداد $anchorName حتى ${g.nameOf(root)} (${_namesCount(anchorAt)})'
                         : 'طي ما فوق $anchorName',
                     style: AppTheme.naskh(size: 16),
                   ),
@@ -1336,9 +1346,20 @@ class _ChainNodeState extends State<_ChainNode> {
           _OrnateBanner(
             text: '${p.firstName} الملقب ${p.nickname}',
             subtitle: 'الجد الجامع للأشراف البراعصة',
-            emerald: true,
+            ground: _BannerGround.emerald,
             trailing: expander(AppColors.gold400, big: true),
             onTap: widget.onUp,
+            onExpand: tap,
+            onLongPress: () => openPerson(context, p.id),
+          )
+        else if (p.id == g.kaab?.id)
+          // Nobody above him to go up to: the whole banner opens his branches.
+          _OrnateBanner(
+            text: boxText,
+            subtitle: boxSub,
+            ground: _BannerGround.garnet,
+            trailing: expander(AppColors.gold400, big: true),
+            onTap: tap,
             onExpand: tap,
             onLongPress: () => openPerson(context, p.id),
           )
@@ -1463,21 +1484,40 @@ class _ChainNodeState extends State<_ChainNode> {
   }
 }
 
-/// The Prophet's name in a long Andalusian-style cartouche: a pointed (ogee)
-/// niche in lapis and teal, a lattice of interlaced lines with rosettes, beaded
+/// The colour of a banner: one for each of the three names the tree starts at.
+enum _BannerGround {
+  /// محمد ﷺ
+  lapis(Color(0xFF06192A), Color(0xFF0B2F52), Color(0xFF0E5560)),
+
+  /// محمد الملقب برعاص
+  emerald(Color(0xFF04211A), Color(0xFF0A3D2E), Color(0xFF12714F)),
+
+  /// كعب
+  garnet(Color(0xFF26070F), Color(0xFF4A0F1E), Color(0xFF7A1D33));
+
+  const _BannerGround(this.night, this.edge, this.middle);
+
+  /// The medallion behind the name.
+  final Color night;
+  final Color edge;
+  final Color middle;
+}
+
+/// One of the three great names (كعب, the Prophet ﷺ, برعاص) in a long
+/// Andalusian-style cartouche: a pointed (ogee) niche in its own colour, a lattice of interlaced lines with rosettes, beaded
 /// gold frames, and the name large and gold inside a cusped medallion.
 class _OrnateBanner extends StatelessWidget {
   const _OrnateBanner({
     required this.text,
     this.subtitle,
-    this.emerald = false,
+    this.ground = _BannerGround.lapis,
     this.trailing,
     this.onTap,
     this.onExpand,
     this.onLongPress,
   });
   final String text;
-  final bool emerald;
+  final _BannerGround ground;
   final VoidCallback? onExpand;
   final String? subtitle;
   final Widget? trailing;
@@ -1518,7 +1558,7 @@ class _OrnateBanner extends StatelessWidget {
             onTap: onTap,
             onLongPress: onLongPress,
             child: CustomPaint(
-              painter: _AndalusianPainter(emerald: emerald),
+              painter: _AndalusianPainter(ground),
               child: LayoutBuilder(
                 builder: (context, c) => Stack(
                   children: [
@@ -1619,14 +1659,13 @@ class _NicheClipper extends CustomClipper<Path> {
 }
 
 class _AndalusianPainter extends CustomPainter {
-  const _AndalusianPainter({this.emerald = false});
-  final bool emerald;
+  const _AndalusianPainter(this.ground);
+  final _BannerGround ground;
   static const arch = 36.0;
   static const _gold = Color(0xFFF0CB69);
   static const _goldDeep = Color(0xFFC9972B);
   static const _clay = Color(0xFFC1553B);
-  Color get _night =>
-      emerald ? const Color(0xFF04211A) : const Color(0xFF06192A);
+  Color get _night => ground.night;
 
   /// Eight-petalled rosette.
   static Path _rosette(Offset c, double r) {
@@ -1665,16 +1704,14 @@ class _AndalusianPainter extends CustomPainter {
     canvas.save();
     canvas.clipPath(outer);
 
-    // Ground: lapis fading into teal.
+    // Ground: the banner's colour, lighter towards the middle.
     canvas.drawRect(
       Offset.zero & size,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: emerald
-              ? const [Color(0xFF0A3D2E), Color(0xFF12714F), Color(0xFF0A3D2E)]
-              : const [Color(0xFF0B2F52), Color(0xFF0E5560), Color(0xFF0B2F52)],
+          colors: [ground.edge, ground.middle, ground.edge],
         ).createShader(Offset.zero & size),
     );
 
@@ -1799,7 +1836,7 @@ class _AndalusianPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _AndalusianPainter old) => old.ground != ground;
 }
 
 /// What opens under the Prophet's container: his family in four branches, set

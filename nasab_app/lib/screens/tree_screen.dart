@@ -167,10 +167,7 @@ class _TreeScreenState extends State<TreeScreen> {
     final selected = store.selected!;
     final prophet = g.persons.where(g.isProphet).firstOrNull;
     final baras = g.persons.where((p) => p.nickname == 'برعاص').firstOrNull;
-    // كعب بن لؤي: the ancestor between آدم and the Prophet ﷺ, a fixed start of his own.
-    final kaab = g.persons
-        .where((p) => p.firstName == 'كعب' && g.byId(p.fatherId)?.firstName == 'لؤي')
-        .firstOrNull;
+    final kaab = g.kaab;
     final anchors = <(String, String, Person)>[
       if (kaab != null) ('kaab', 'كعب', kaab),
       if (prophet != null) ('prophet', 'محمد ﷺ', prophet),
@@ -258,7 +255,7 @@ class _TreeScreenState extends State<TreeScreen> {
                       foldAbove: true,
                     ),
               TreeView.lineage => _LineageView(
-                chain: g.ancestorsOf(selected.id),
+                chain: g.ancestorsUpToKaab(selected.id),
               ),
               TreeView.batn => _BatnView(
                 person: selected,
@@ -276,7 +273,8 @@ class _TreeScreenState extends State<TreeScreen> {
   }
 }
 
-/// Vertical timeline from the selected person up to the root.
+/// Vertical timeline from the selected person up to كعب (or to the first name
+/// of a line that does not pass through him).
 class _LineageView extends StatelessWidget {
   const _LineageView({required this.chain});
   final List<Person> chain;
@@ -286,7 +284,7 @@ class _LineageView extends StatelessWidget {
     final store = context.read<FamilyStore>();
     final g = store.genealogy;
     return SectionCard(
-      title: 'عمود النسب من الجذر الأعلى إلى المحدد',
+      title: 'عمود النسب من ${chain.last.id == g.kaab?.id ? g.nameOf(chain.last) : 'الجذر الأعلى'} إلى المحدد',
       icon: Icons.timeline_rounded,
       trailing: PillBadge('${chain.length} حلقات', tone: BadgeTone.green),
       child: Column(
@@ -528,7 +526,7 @@ class BatnBox extends StatelessWidget {
   }
 }
 
-/// Descendants tree from the roots, rendered as a flat list so very deep
+/// Descendants tree from كعب and the in-laws' roots, rendered as a flat list so very deep
 /// lineages (the real tree is ~80 generations) neither overflow the row
 /// width nor nest thousands of widgets. The path to the selected person
 /// starts expanded.
@@ -559,8 +557,7 @@ class _FullTreeViewState extends State<_FullTreeView> {
     }
   }
 
-  List<Person> _roots() => widget.genealogy.persons.where((p) => widget.genealogy.byId(p.fatherId) == null).toList()
-    ..sort((a, b) => a.id.compareTo(b.id));
+  List<Person> _roots() => widget.genealogy.shownRoots;
 
   /// Visible rows in depth-first order (iterative: no recursion limit).
   List<(Person, int)> _rows() {

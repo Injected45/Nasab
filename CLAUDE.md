@@ -158,6 +158,7 @@ Everything works without a connection: viewing (also phones, pictures, recording
   - `FamilyStore`: cache first, then delta sync, offline flag, server-first writes followed by `refresh()`, or kept in the outbox when the server cannot be reached (see Offline work). Screens read the lists (requests, accounts, activity, history) and write through it, not through the repository. The cache is tagged with an owner (`Me.cacheOwner`) and discarded for another account.
   - `FamilyView`: the server's data with the waiting writes laid over it.
 - `domain/`: pure client-side queries over the cached tree (`Genealogy`: ancestors, batns, kinship, search) and `arabic_normalizer.dart`. That file must stay identical to `backend/app/Support/ArabicNormalizer.php`; tests on both sides pin the same cases.
+- **The line starts at كعب** (owner, 2026-12-19): the tree page (its start buttons, «صعود», «النسب», «الفروع»), the person card's «سلسلة النسب» and the numbered copy show no one above him, and generations count from him (`generationDepth`, `maxDepth`). Use `Genealogy.ancestorsUpToKaab` / `shownRoots` / `lineFromRoot` for anything shown. The names up to آدم stay in the data, and `ancestorsOf` still returns them for kinship and permissions. A line that does not pass through كعب is shown whole.
 - `screens/`:
   - The home shell has 4 tabs (dashboard, tree, kinship, admin). The tree tab includes the large `person_chart.dart`.
   - Pushed screens: person detail, person form, users, login, splash.
