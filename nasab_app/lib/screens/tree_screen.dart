@@ -40,9 +40,8 @@ class TreeScreen extends StatefulWidget {
 class _TreeScreenState extends State<TreeScreen> {
   late TreeView _view;
 
-  /// The fixed start buttons of the chain: adam / kaab / prophet / baras.
-  late String _anchor =
-      UiMemory.getString('treeAnchor') ?? TreeScreen.defaultAnchor;
+  /// The fixed start buttons of the chain: kaab / prophet / baras.
+  late String _anchor;
   final _scroll = ScrollController();
 
   /// The person the chart is centred on after a tap on a name inside it. null =
@@ -108,6 +107,13 @@ class _TreeScreenState extends State<TreeScreen> {
   void initState() {
     super.initState();
     widget.controller?._handler = _stepBack;
+    _anchor = UiMemory.getString('treeAnchor') ?? TreeScreen.defaultAnchor;
+    if (_anchor == 'adam') {
+      // Builds up to 39 had a button for آدم: a phone left on it opens at the start.
+      _anchor = TreeScreen.defaultAnchor;
+      UiMemory.setValue('treeAnchor', _anchor);
+      UiMemory.setValue('treeScroll', 0.0);
+    }
     final saved = UiMemory.getInt('treeView');
     _view = (saved != null && saved >= 0 && saved < TreeView.values.length)
         ? TreeView.values[saved]
@@ -165,10 +171,7 @@ class _TreeScreenState extends State<TreeScreen> {
     final kaab = g.persons
         .where((p) => p.firstName == 'كعب' && g.byId(p.fatherId)?.firstName == 'لؤي')
         .firstOrNull;
-    final rootOf = baras ?? prophet;
-    final adam = rootOf == null ? null : g.ancestorsOf(rootOf.id).lastOrNull;
     final anchors = <(String, String, Person)>[
-      if (adam != null) ('adam', 'آدم عليه السلام', adam),
       if (kaab != null) ('kaab', 'كعب', kaab),
       if (prophet != null) ('prophet', 'محمد ﷺ', prophet),
       if (baras != null) ('baras', 'محمد الملقب برعاص', baras),

@@ -32,7 +32,7 @@ void main() {
     // On the real tree the chain starts at برعاص, with «صعود» above him.
     expect(find.byKey(const Key('chain-above')), findsOneWidget);
     expect(find.textContaining('الملقب برعاص'), findsNWidgets(2)); // fixed button + banner
-    expect(find.text('آدم عليه السلام'), findsOneWidget); // the fixed button only, no ancestor row
+    expect(find.text('آدم عليه السلام'), findsNothing); // the ancestors are folded
 
     await press(find.byKey(const Key('banner-expand')));
     await press(find.text('حسين'));

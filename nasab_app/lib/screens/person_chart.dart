@@ -1050,7 +1050,7 @@ class _FullChainViewState extends State<FullChainView> {
         ? g.nameOf(person)
         : '${g.nameOf(person)} (${person.nickname})';
     final firstDown = top.length; // Fatima, when the line goes through her
-    // The chain starts AT the chosen name (آدم / النبي ﷺ / برعاص); everything
+    // The chain starts AT the chosen name (كعب / النبي ﷺ / برعاص); everything
     // above him is folded behind the «صعود» button.
     final anchorAt = links.length - 1;
     final folded = widget.foldAbove && anchorAt > 0 && !_showAbove;
