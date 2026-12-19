@@ -273,7 +273,7 @@ class _KinshipResultView extends StatelessWidget {
               children: [
                 TextSpan(
                   text:
-                      '${g.nasabOf(a.id, limit: 2)} ${a.gender == Gender.female ? 'هي' : 'هو'} ',
+                      '${g.shownNasabOf(a.id, limit: 2)} ${a.gender == Gender.female ? 'هي' : 'هو'} ',
                 ),
                 TextSpan(
                   text: result.term,
@@ -282,7 +282,7 @@ class _KinshipResultView extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                TextSpan(text: ' بالنسبة إلى ${g.nasabOf(b.id, limit: 2)}'),
+                TextSpan(text: ' بالنسبة إلى ${g.shownNasabOf(b.id, limit: 2)}'),
               ],
             ),
             textAlign: TextAlign.center,

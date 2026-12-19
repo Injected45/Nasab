@@ -340,7 +340,8 @@ class Genealogy {
   }
 
   /// Matches name, nickname, place and lineage (first six links),
-  /// ignoring Arabic spelling variants (أ/إ/آ, ة/ه, ى/ي, tashkeel).
+  /// ignoring Arabic spelling variants (أ/إ/آ, ة/ه, ى/ي, tashkeel). The names
+  /// above كعب are not found (owner, 2026-12-19).
   List<Person> search(String query) {
     final q = normalizeArabic(query);
     if (q.isEmpty) return const [];
@@ -348,10 +349,11 @@ class Genealogy {
     return persons
         .where(
           (p) =>
-              hit(p.firstName) ||
-              hit(p.nickname) ||
-              hit(p.currentPlace) ||
-              hit(nasabOf(p.id, limit: 6)),
+              !isAboveKaab(p.id) &&
+              (hit(p.firstName) ||
+                  hit(p.nickname) ||
+                  hit(p.currentPlace) ||
+                  hit(shownNasabOf(p.id, limit: 6))),
         )
         .toList();
   }

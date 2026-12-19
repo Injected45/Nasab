@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/domain/family_card.dart';
 import 'package:nasab_app/domain/genealogy.dart';
+import 'package:nasab_app/screens/family_card_screen.dart';
+import 'package:nasab_app/screens/person_chart.dart';
+import 'package:nasab_app/screens/person_detail_screen.dart';
 import 'package:nasab_app/widgets/family_card_view.dart';
 import 'package:nasab_app/widgets/person_picker.dart';
 
@@ -93,5 +96,88 @@ void main() {
     expect(tester.takeException(), isNull);
     await show(g.kidsOf(g.kaab!).first.id);
     expect(find.text('والده كعب'), findsOneWidget);
+  });
+
+  test('the search does not find the names above كعب', () {
+    final kaab = g.kaab!;
+    expect(g.search('لؤي'), isEmpty);
+    expect(g.search('كعب').map((p) => p.id), contains(kaab.id));
+    expect(g.search('ا').where((p) => g.isAboveKaab(p.id)), isEmpty);
+    expect(g.search('هاشم').map((p) => p.id), contains(1));
+  });
+
+  testWidgets('no screen of the first names writes a name above كعب', (tester) async {
+    phone(tester, height: 6000);
+    final kaab = g.kaab!;
+    final others = {for (final p in g.persons) if (!g.isAboveKaab(p.id)) p.firstName};
+    final above = {
+      for (final p in g.persons)
+        if (g.isAboveKaab(p.id) && !others.contains(p.firstName)) p.firstName,
+    };
+    expect(above, containsAll(['لؤي', 'غالب', 'آدم']));
+    final store = memoryStore(persons: g.persons, marriages: g.marriages, selectedId: kaab.id);
+    await tester.pumpWidget(await testApp(store));
+    await tester.pumpAndSettle();
+
+    final written = {for (final p in g.persons) ...[p.bio, p.verificationSource]}.nonNulls.toSet();
+    var read = 0;
+    void clean(String where) {
+      for (final w in tester.widgetList<RichText>(find.byType(RichText))) {
+        final text = w.text.toPlainText();
+        read++;
+        // What was written in a record (its source, its biography) is data.
+        if (written.contains(text)) continue;
+        final words = text.split(RegExp(r'[^\u0621-\u064A]+')).toSet();
+        expect(words.intersection(above), isEmpty, reason: '$where: «$text»');
+      }
+      expect(tester.takeException(), isNull, reason: where);
+    }
+
+    final line = g.ancestorsOf(1).where((p) => !g.isAboveKaab(p.id)).toList();
+    expect(line, hasLength(6));
+    for (final p in line) {
+      store.select(p.id);
+      await tester.tap(find.text('الرئيسية'));
+      await tester.pumpAndSettle();
+      expect(find.text('الشخص المحدد'), findsOneWidget);
+      clean('home page of ${p.firstName}');
+
+      await tester.tap(find.text('الشجرة'));
+      await tester.pumpAndSettle();
+      for (final tab in ['السلسلة', 'المخطط', 'النسب', 'البطون', 'الفروع']) {
+        await tester.tap(find.text(tab).first);
+        await tester.pumpAndSettle();
+        if (tab == 'المخطط') {
+          // It opens on برعاص: go to the name, as a tap on it does.
+          tester.widget<PersonChartView>(find.byType(PersonChartView)).onCenter!(p);
+          await tester.pumpAndSettle();
+          expect(tester.widget<PersonChartView>(find.byType(PersonChartView)).person.id, p.id);
+        }
+        clean('$tab of ${p.firstName}');
+      }
+
+      await tester.tap(find.text('القرابة'));
+      await tester.pumpAndSettle();
+      for (final at in [0, 1]) {
+        tester.widget<PersonField>(find.byType(PersonField).at(at)).onChanged(p.id);
+        tester.widget<PersonField>(find.byType(PersonField).at(1 - at)).onChanged(4);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('بالنسبة إلى', findRichText: true), findsWidgets);
+        clean('calculator of ${p.firstName}');
+      }
+
+      final home = tester.element(find.byType(Scaffold).first);
+      openPerson(home, p.id);
+      await tester.pumpAndSettle();
+      clean('person card of ${p.firstName}');
+      Navigator.pop(tester.element(find.byType(PersonDetailScreen)));
+      await tester.pumpAndSettle();
+      openFamilyCard(home, p.id);
+      await tester.pumpAndSettle();
+      clean('family card of ${p.firstName}');
+      Navigator.pop(tester.element(find.byType(FamilyCardScreen)));
+      await tester.pumpAndSettle();
+    }
+    expect(read, greaterThan(1000));
   });
 }

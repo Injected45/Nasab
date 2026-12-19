@@ -44,8 +44,10 @@ class PersonChartView extends StatelessWidget {
     final p = person;
     final f = p.gender == Gender.female;
 
-    final father = g.byId(p.fatherId);
-    final grandfather = g.byId(father?.fatherId);
+    // Nobody above كعب is drawn (owner, 2026-12-19).
+    Person? shown(int? id) => id == null || g.isAboveKaab(id) ? null : g.byId(id);
+    final father = shown(p.fatherId);
+    final grandfather = shown(father?.fatherId);
     final mother = g.marriageById(p.marriageId);
     final fatherMother = g.marriageById(father?.marriageId);
 
@@ -449,7 +451,7 @@ class PersonChartView extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(top: chain.isEmpty ? 0 : 10),
               child: Text(
-                '${f ? 'ويلتقي نسبها' : 'ويلتقي نسبه'} بنسب النبي ﷺ في الجد ${g.nasabOf(meet.id, limit: 2)}.',
+                '${f ? 'ويلتقي نسبها' : 'ويلتقي نسبه'} بنسب النبي ﷺ في الجد ${g.shownNasabOf(meet.id, limit: 2)}.',
                 style: AppTheme.naskh(
                   size: 16.5,
                   weight: FontWeight.w400,
