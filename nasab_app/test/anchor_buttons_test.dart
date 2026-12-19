@@ -21,7 +21,7 @@ void main() {
       selectedId: other,
     );
     final app = await testApp(store);
-    TreeScreen.defaultAnchor = 'adam'; // the real default
+    TreeScreen.defaultAnchor = 'prophet'; // the real default
     await tester.pumpWidget(app);
     await tester.pumpAndSettle();
     await tester.tap(find.text('الشجرة'));
@@ -34,8 +34,8 @@ void main() {
     expect(find.byKey(const Key('anchor-baras')), findsOneWidget);
     expect(find.text('آدم عليه السلام'), findsWidgets);
 
-    // Opens at آدم (default), not at the selected person: nothing above him.
-    expect(find.byKey(const Key('chain-above')), findsNothing);
+    // Opens at النبي ﷺ (default), not at the selected person.
+    expect(find.textContaining('صعود: أجداد محمد ﷺ'), findsOneWidget);
     expect(find.text('نسخ النسب'), findsNothing);
     expect(find.text('نسخ مرقّمًا'), findsNothing);
 

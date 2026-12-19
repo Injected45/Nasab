@@ -22,10 +22,10 @@ class TreeBackController {
 }
 
 class TreeScreen extends StatefulWidget {
-  /// The chain page opens at آدم عليه السلام until the user picks another start.
+  /// The chain page opens at the Prophet ﷺ until the user picks another start.
   /// (Tests that start from برعاص change this.)
   @visibleForTesting
-  static String defaultAnchor = 'adam';
+  static String defaultAnchor = 'prophet';
 
   const TreeScreen({super.key, this.onBack, this.controller});
   final TreeBackController? controller;
