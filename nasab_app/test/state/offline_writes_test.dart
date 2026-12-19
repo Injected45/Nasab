@@ -419,6 +419,63 @@ void main() {
     expect(onServer('يوسف').single.marriageId, saved.id);
   });
 
+  test('a child with his branch moved to another mother and his empty copy folded in, offline', () async {
+    final s = await openThenLoseConnection();
+    final old = await s.addMarriage(husbandId: 7, wifeName: 'سعاد', originType: Marriage.outsideLabel);
+    final right = await s.addMarriage(husbandId: 7, wifeName: 'فاطمة', originType: Marriage.outsideLabel);
+    await s.addPerson(Person(id: 0, firstName: 'أحمد', fatherId: 7, marriageId: old.id));
+    final original = s.selected!.id;
+    await s.addPerson(Person(id: 0, firstName: 'يوسف', fatherId: original));
+    await s.addPerson(Person(id: 0, firstName: 'احمد', fatherId: 7, marriageId: right.id));
+    final copy = s.selected!.id;
+
+    expect((await s.assignToMarriage([s.genealogy.byId(original)!], right.id)).ok, isTrue);
+    expect(s.emptyCopyOf(s.genealogy.byId(original)!)?.id, copy);
+    expect(s.emptyCopyOf(s.genealogy.byId(copy)!), isNull, reason: 'the one with a son is no copy');
+    expect((await s.mergePersons(copy, original)).ok, isTrue);
+    expect(s.genealogy.childrenOfMarriage(right).map((p) => p.firstName), ['أحمد']);
+
+    await reconnect(s);
+    expect(s.unsent, isEmpty);
+    final wife = repo.marriages.values.singleWhere((m) => m.husbandId == 7 && m.wifeName == 'فاطمة');
+    final moved = onServer('أحمد').single;
+    expect(moved.marriageId, wife.id);
+    expect(onServer('احمد'), isEmpty);
+    expect(onServer('يوسف').single.fatherId, moved.id);
+  });
+
+  test('a daughter\'s name corrected offline, here and in her husband\'s family', () async {
+    final s = await openThenLoseConnection();
+    await s.addPerson(const Person(id: 0, firstName: 'خديجه', gender: Gender.female, fatherId: 7));
+    final daughter = s.selected!;
+    final m = await s.addMarriage(husbandId: 9, wifeName: 'خديجه بنت فلان', originType: Marriage.insideLabel, wifeId: daughter.id);
+    final r = await s.renamePerson(daughter, 'خديجة');
+    expect((r.ok, r.message), (true, kSavedOnDevice));
+    expect(s.genealogy.byId(daughter.id)!.firstName, 'خديجة');
+    expect(s.genealogy.marriageById(m.id)!.wifeName, 'خديجة بنت فلان');
+
+    await reconnect(s);
+    expect(s.unsent, isEmpty);
+    expect(onServer('خديجه'), isEmpty);
+    expect(onServer('خديجة'), hasLength(1));
+    expect(repo.marriages.values.singleWhere((x) => x.husbandId == 9).wifeName, 'خديجة بنت فلان');
+  });
+
+  test('a mother recorded on the child himself does not outlive the move', () async {
+    final s = await open();
+    final kid = s.persons.firstWhere((p) => p.fatherId != null);
+    final m = await s.addMarriage(husbandId: kid.fatherId!, wifeName: 'فاطمة', originType: Marriage.outsideLabel);
+    await s.addPerson(Person(id: 0, firstName: 'زينب', gender: Gender.female, fatherId: kid.fatherId));
+    final mother = s.selected!;
+    repo.serverEdit(repo.persons[kid.id]!.copyWith(motherId: mother.id));
+    await s.refresh();
+    expect(s.genealogy.motherOf(s.genealogy.byId(kid.id)!)?.id, mother.id);
+
+    expect((await s.assignToMarriage([kid], m.id)).ok, isTrue);
+    expect(repo.persons[kid.id]!.motherId, isNull);
+    expect(repo.persons[kid.id]!.marriageId, m.id);
+  });
+
   test('a save during a sync of earlier ones is sent too', () async {
     final s = await openThenLoseConnection();
     await s.addPerson(const Person(id: 0, firstName: 'يوسف', fatherId: 7));

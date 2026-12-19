@@ -227,6 +227,20 @@ class Genealogy {
   List<Person> childrenOfMarriage(Marriage m) =>
       childrenOf(m.husbandId).where((c) => c.marriageId == m.id).toList();
 
+  /// How many names stand under [id] at every depth: all of them go with him
+  /// when he is moved or deleted.
+  int descendantCount(int id) => _under[id] ?? 0;
+
+  late final Map<int, int> _under = () {
+    final n = <int, int>{};
+    for (final p in persons) {
+      for (final a in ancestorsOf(p.id).skip(1)) {
+        n[a.id] = (n[a.id] ?? 0) + 1;
+      }
+    }
+    return n;
+  }();
+
   bool isUnder(int id, int ancestorId) =>
       ancestorsOf(id).any((p) => p.id == ancestorId);
 

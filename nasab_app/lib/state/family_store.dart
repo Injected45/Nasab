@@ -9,6 +9,7 @@ import '../data/offline_pack.dart';
 import '../data/repositories/family_repository.dart';
 import '../data/repositories/snapshot_cache.dart';
 import '../data/shared_exports.dart';
+import '../domain/arabic_normalizer.dart';
 import '../domain/exporters.dart';
 import '../domain/genealogy.dart';
 import '../domain/permissions.dart';
@@ -1672,6 +1673,39 @@ class FamilyStore extends ChangeNotifier {
     }
   }
 
+  /// Corrects the name of [p]. A daughter's name is written a second time where
+  /// she is a wife («خديجة بنت عبدالعزيز»): its first part is corrected with it.
+  Future<StoreResult> renamePerson(Person p, String name) async {
+    final text = name.trim();
+    final old = p.firstName;
+    if (text.isEmpty) return const StoreResult(false, 'يرجى إدخال الاسم الأول.');
+    if (text == old) return const StoreResult(true, 'لا توجد تغييرات للحفظ.');
+    final bool local;
+    try {
+      final r = await _updatePerson(genealogy.byId(p.id) ?? p, {'first_name': text});
+      if (r is! Applied) {
+        await _afterWrite(r);
+        return StoreResult(true, r.message, queued: r is Queued);
+      }
+      local = r.local;
+    } on ApiException catch (e) {
+      return StoreResult(false, _firstError(e));
+    }
+    bool begins(String whole, String part) => whole == part || whole.startsWith('$part ');
+    String? error;
+    for (final m in genealogy.marriagesOfWife(p.id)) {
+      if (!begins(m.wifeName, old) || begins(m.wifeName, text)) continue;
+      try {
+        await _updateMarriage(m, {'wife_name': text + m.wifeName.substring(old.length)});
+      } on ApiException catch (e) {
+        error ??= _firstError(e);
+      }
+    }
+    if (!local) await refresh();
+    if (error != null) return StoreResult(false, 'تم تعديل الاسم إلى «$text»، ولم يتغيّر في أسرة زوجها: $error');
+    return StoreResult(true, local ? kSavedOnDevice : 'تم تعديل الاسم إلى «$text».');
+  }
+
   /// Links the wife of [m] (recorded by name only) to her own record [wifeId]
   /// in the tree, so she carries her own alive/deceased status.
   Future<StoreResult> linkWife(Marriage m, int wifeId) async {
@@ -1719,11 +1753,37 @@ class FamilyStore extends ChangeNotifier {
   }
 
   /// Records [kids] (children of the husband of marriage [marriageId]) as born
-  /// of that marriage: one write per child, then one sync.
+  /// of that marriage: one write per child, then one sync. Nobody under them is
+  /// written: they hang on their own father and go with him. A mother recorded
+  /// on the child himself would outlive the move, so she goes.
   Future<StoreResult> assignToMarriage(Iterable<Person> kids, int marriageId) => _updateEach([
     for (final k in kids)
-      if (genealogy.byId(k.id) case final p? when p.marriageId != marriageId) (p, {'marriage_id': marriageId}),
+      if (genealogy.byId(k.id) case final p? when p.marriageId != marriageId)
+        (p, {'marriage_id': marriageId, if (p.motherId != null) 'mother_id': null}),
   ], (n) => 'تم ربط الأبناء بأمهم ($n).');
+
+  /// The record typed again for [p] under his own mother: a child of the same
+  /// name and status with nothing in it and nobody under it. Null when there is
+  /// none, or when this device cannot tell that it is empty.
+  Person? emptyCopyOf(Person p) {
+    final g = genealogy;
+    final m = g.marriageById(p.marriageId);
+    if (m == null) return null;
+    final name = normalizeArabic(p.firstName);
+    return g.childrenOfMarriage(m).where((c) {
+      if (c.id == p.id || c.gender != p.gender || c.isAlive != p.isAlive || normalizeArabic(c.firstName) != name) return false;
+      if (g.descendantCount(c.id) > 0 || g.marriagesOf(c.id).isNotEmpty || g.marriagesOfWife(c.id).isNotEmpty) return false;
+      final card = deviceCard(c.id)!;
+      return !card.isMasked('phone') &&
+          !card.isMasked('national_id') &&
+          !card.hasNarration &&
+          card.images.isEmpty &&
+          [
+            card.nickname, card.bio, card.phone, card.nationalId, //
+            card.birthYear, card.deathYear, card.birthPlace, card.currentPlace, card.burialPlace,
+          ].every((v) => v == null || '$v'.trim().isEmpty);
+    }).firstOrNull;
+  }
 
   Future<StoreResult> postEvent({
     required EventType type,

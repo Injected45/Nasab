@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nasab_app/core/api_exception.dart';
 import 'package:nasab_app/data/repositories/family_repository.dart';
 import 'package:nasab_app/domain/family_card.dart';
 import 'package:nasab_app/domain/genealogy.dart';
@@ -29,12 +30,23 @@ void main() {
     await amiri.load();
   });
 
-  Future<void> open(WidgetTester tester, int id, {String role = 'super_admin', bool viaCard = false}) async {
+  Future<void> open(
+    WidgetTester tester,
+    int id, {
+    String role = 'super_admin',
+    bool viaCard = false,
+    List<Person> morePersons = const [],
+    List<Marriage> moreMarriages = const [],
+  }) async {
     tester.view.physicalSize = const Size(430, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final t = RealTree.load();
-    store = memoryStore(persons: t.persons, marriages: t.marriages, selectedId: 205);
+    store = memoryStore(
+      persons: [...t.persons, ...morePersons],
+      marriages: [...t.marriages, ...moreMarriages],
+      selectedId: 205,
+    );
     repo = fakeOf(store);
     await tester.pumpWidget(await testApp(store, role: role));
     await tester.pumpAndSettle();
@@ -361,6 +373,197 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // Owner, 2026-12-19: the children of أبوفراج (152) were entered with no mother
+  // and have branches; when their mothers were added, محمد and الغرياني were typed
+  // again under فاطمة. «أغيّر الأصل بكامل فروعه إلى الأم الجديدة».
+  group('a child moved to another mother with his whole branch', () {
+    const mohamed = 196, gheryani = 199, mrisila = 9159, fatima = 9160, copyM = 9499, copyG = 9500;
+
+    Future<void> openAbuFarraj(WidgetTester tester, {String role = 'super_admin', String? copyBio, bool copyAlive = false}) => open(
+      tester,
+      152,
+      role: role,
+      moreMarriages: const [
+        Marriage(id: mrisila, husbandId: 152, wifeName: 'مريسيلة', originType: Marriage.outsideLabel, order: 1),
+        Marriage(id: fatima, husbandId: 152, wifeName: 'فاطمة', originType: Marriage.outsideLabel, order: 2),
+      ],
+      morePersons: [
+        Person(id: copyM, firstName: 'محمد', fatherId: 152, marriageId: fatima, isAlive: copyAlive, bio: copyBio),
+        const Person(id: copyG, firstName: 'الغرياني', fatherId: 152, marriageId: fatima, isAlive: false),
+      ],
+    );
+
+    List<Map<String, dynamic>> merges() => [for (final w in repo.writes) if (w.containsKey('merge')) w];
+
+    List<int> childrenOf(int marriage) =>
+        [for (final p in repo.persons.values) if (p.marriageId == marriage) p.id]..sort();
+
+    /// Everyone under [id]: who they are and whose children.
+    Map<int, (int?, int?)> under(int id) => {
+      for (final i in store.branchIds(id))
+        if (i != id) i: (repo.persons[i]!.fatherId, repo.persons[i]!.marriageId),
+    };
+
+    testWidgets('the original moves, one write, and the empty copy folds into him when the user says so', (tester) async {
+      await openAbuFarraj(tester);
+      final before = under(mohamed);
+      expect(before, isNotEmpty);
+      // the two can be told apart
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('child-$mohamed')),
+          matching: find.textContaining('الذرية: ${before.length}'),
+        ),
+        findsOneWidget,
+      );
+      await tapKey(tester, const ValueKey('move-$mohamed'));
+      expect(find.textContaining('(${before.length})'), findsOneWidget);
+      // nobody is chosen for him: two wives
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'نقل')).onPressed, isNull);
+      await tapKey(tester, const ValueKey('mother-$fatima'));
+      await tester.tap(find.widgetWithText(FilledButton, 'نقل'));
+      await tester.pumpAndSettle();
+      expect(updates().single['update'], mohamed);
+      expect(updates().single['fields'], {'marriage_id': fatima});
+      expect(merges(), isEmpty, reason: 'asked first');
+      await tapKey(tester, const ValueKey('merge-copy-$copyM'));
+      expect(merges(), [{'merge': copyM, 'target': mohamed}]);
+      expect(childrenOf(fatima), [mohamed, copyG]);
+      expect(under(mohamed), before);
+      expect(store.genealogy.byId(copyM), isNull);
+      expect(updates(), hasLength(1), reason: 'nobody under him is written');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('both at once from the children with no mother; the rest stay', (tester) async {
+      await openAbuFarraj(tester);
+      final others = [for (final k in store.genealogy.childrenOf(152)) if (k.marriageId == null) k.id]
+        ..removeWhere({mohamed, gheryani}.contains);
+      await tapKey(tester, const Key('assign-mother'));
+      await tapKey(tester, const ValueKey('mother-$fatima'));
+      for (final id in others) {
+        await tapKey(tester, ValueKey('mother-kid-$id'));
+      }
+      await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, const ValueKey('merge-copy-$copyM'));
+      await tapKey(tester, const ValueKey('merge-copy-$copyG'));
+      expect(childrenOf(fatima), [mohamed, gheryani]);
+      expect([for (final id in others) repo.persons[id]!.marriageId], everyElement(isNull));
+      expect(merges(), hasLength(2));
+    });
+
+    testWidgets('two brothers of one name: «لا» leaves both', (tester) async {
+      await openAbuFarraj(tester);
+      await tapKey(tester, const ValueKey('move-$gheryani'));
+      await tapKey(tester, const ValueKey('mother-$fatima'));
+      await tester.tap(find.widgetWithText(FilledButton, 'نقل'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('لا، شخصان مختلفان'));
+      await tester.pumpAndSettle();
+      expect(merges(), isEmpty);
+      expect(childrenOf(fatima), [gheryani, copyM, copyG]);
+    });
+
+    testWidgets('a copy somebody wrote about is never offered for merging', (tester) async {
+      await openAbuFarraj(tester, copyBio: 'حافظ للقرآن');
+      await tapKey(tester, const ValueKey('move-$mohamed'));
+      await tapKey(tester, const ValueKey('mother-$fatima'));
+      await tester.tap(find.widgetWithText(FilledButton, 'نقل'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(childrenOf(fatima), [mohamed, copyM, copyG]);
+    });
+
+    testWidgets('nor one typed alive beside a deceased original', (tester) async {
+      await openAbuFarraj(tester, copyAlive: true);
+      await tapKey(tester, const ValueKey('move-$mohamed'));
+      await tapKey(tester, const ValueKey('mother-$fatima'));
+      await tester.tap(find.widgetWithText(FilledButton, 'نقل'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(childrenOf(fatima), [mohamed, copyM, copyG]);
+    });
+
+    testWidgets('from one wife to the other and back; his own wife is not offered', (tester) async {
+      await openAbuFarraj(tester);
+      await tapKey(tester, const ValueKey('move-$copyG'));
+      expect(find.byKey(const ValueKey('mother-$fatima')), findsNothing);
+      // the only other wife is chosen already
+      await tester.tap(find.widgetWithText(FilledButton, 'نقل'));
+      await tester.pumpAndSettle();
+      expect(childrenOf(mrisila), [copyG]);
+      await tapKey(tester, const ValueKey('move-$copyG'));
+      await tester.tap(find.widgetWithText(FilledButton, 'نقل'));
+      await tester.pumpAndSettle();
+      expect(childrenOf(fatima), [copyM, copyG]);
+      expect(merges(), isEmpty);
+    });
+
+    testWidgets('to a wife added on the way', (tester) async {
+      await openAbuFarraj(tester);
+      await tapKey(tester, const ValueKey('move-$mohamed'));
+      await tapKey(tester, const Key('mother-new'));
+      await tester.tap(find.widgetWithText(FilledButton, 'التالي'));
+      await tester.pumpAndSettle();
+      await fillOutsideWife(tester);
+      final m = repo.marriages.values.singleWhere((m) => m.husbandId == 152 && m.wifeName == 'سعاد');
+      expect(childrenOf(m.id), [mohamed]);
+    });
+
+    testWidgets('a supervisor moves, and is not asked to merge', (tester) async {
+      await openAbuFarraj(tester, role: 'branch_supervisor');
+      await tapKey(tester, const ValueKey('move-$mohamed'));
+      await tapKey(tester, const ValueKey('mother-$fatima'));
+      await tester.tap(find.widgetWithText(FilledButton, 'نقل'));
+      await tester.pumpAndSettle();
+      expect(childrenOf(fatima), contains(mohamed));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('the last child with no mother: his section goes, the question still comes', (tester) async {
+      await open(
+        tester,
+        306, // يونس, nobody recorded
+        moreMarriages: const [Marriage(id: 9161, husbandId: 306, wifeName: 'فاطمة', originType: Marriage.outsideLabel, order: 1)],
+        morePersons: const [
+          Person(id: 9601, firstName: 'أحمد', fatherId: 306),
+          Person(id: 9602, firstName: 'سالم', fatherId: 9601),
+          Person(id: 9603, firstName: 'احمد', fatherId: 306, marriageId: 9161),
+        ],
+      );
+      await tapKey(tester, const Key('assign-mother'));
+      await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+      await tester.pumpAndSettle();
+      expect(find.text(FamilyCard.unclassifiedTitle), findsNothing);
+      await tapKey(tester, const ValueKey('merge-copy-9603'));
+      expect(childrenOf(9161), [9601]);
+      expect(repo.persons[9602]!.fatherId, 9601);
+    });
+
+    testWidgets('a woman\'s page has no such button', (tester) async {
+      await open(tester, 29); // فاطمة، زوجة علي
+      expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
+    });
+
+    testWidgets('on a narrow phone the rows and the dialog fit', (tester) async {
+      await openAbuFarraj(tester);
+      tester.view.physicalSize = const Size(320, 640);
+      await tester.pumpAndSettle();
+      await tapKey(tester, const ValueKey('move-$copyM'));
+      expect(find.widgetWithText(FilledButton, 'نقل').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  test('the number of descendants is the number that goes with a deletion', () {
+    final t = RealTree.load();
+    final s = memoryStore(persons: t.persons, marriages: t.marriages);
+    for (final p in t.persons) {
+      expect(s.genealogy.descendantCount(p.id), s.branchIds(p.id).length - 1, reason: '${p.id} ${p.firstName}');
+    }
+  });
+
   testWidgets('a wife from outside: her four-part name and tribe are asked for, kept, and shown only in the editor', (tester) async {
     await open(tester, 205);
     await tapKey(tester, const Key('add-wife'));
@@ -529,7 +732,7 @@ void main() {
 
   Future<void> rename(WidgetTester tester, int marriageId, String name) async {
     await tapKey(tester, ValueKey('wife-rename-$marriageId'));
-    await tester.enterText(find.byKey(const Key('wife-name-field')), name);
+    await tester.enterText(find.byKey(const Key('name-field')), name);
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
     await tester.pumpAndSettle();
   }
@@ -551,6 +754,106 @@ void main() {
     await rename(tester, 126, 'الشاكة الأدرسية');
     expect(repo.marriages[126]!.wifeName, 'الشاكة الأدرسية');
     expect(repo.persons[wifeId]!.firstName, 'الشاكة الأدرسية');
+  });
+
+  // Owner, 2026-12-20: «تعديل اسم ابن أو بنت أثناء تعديل الأسرة ولا أضطر لحذف
+  // الاسم وكتابته من جديد عند اكتشاف أي خطأ إملائي».
+  Future<void> renameChild(WidgetTester tester, int id, String name) async {
+    await tapKey(tester, ValueKey('rename-$id'));
+    await tester.enterText(find.byKey(const Key('name-field')), name);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a son\'s name is corrected in place: the name alone, his branch untouched', (tester) async {
+    await open(tester, 152); // أبوفراج
+    final branch = store.branchIds(196);
+    await tapKey(tester, const ValueKey('rename-196'));
+    expect(find.text('تعديل اسم الابن'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('name-field'))).controller!.text, 'محمد');
+    await tester.enterText(find.byKey(const Key('name-field')), 'علي');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('يوجد بين الأبناء «علي»'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('name-field')), '  امحمد ');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('يوجد بين الأبناء'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    expect(updates(), hasLength(1));
+    expect(updates().single['update'], 196);
+    expect(updates().single['fields'], {'first_name': 'امحمد'});
+    expect(store.branchIds(196), branch);
+    expect(find.descendant(of: find.byKey(const ValueKey('child-196')), matching: find.text('امحمد')), findsOneWidget);
+    expect(find.byType(FamilyEditScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('each icon of the explanation stands beside its own words', (tester) async {
+    await open(tester, 152);
+    for (final (icon, text) in [
+      (Icons.edit_rounded, 'تصحيح الاسم'),
+      (Icons.swap_horiz_rounded, 'نقل مع كامل الذرية إلى أم أخرى'),
+    ]) {
+      final words = tester.getRect(find.text(text));
+      final legend = find.descendant(
+        of: find.ancestor(of: find.text(text), matching: find.byType(Row)).first,
+        matching: find.byIcon(icon),
+      );
+      expect(tester.getRect(legend).left - words.right, inInclusiveRange(0, 8), reason: text);
+    }
+  });
+
+  testWidgets('a daughter\'s name is corrected where she is a wife too', (tester) async {
+    await open(tester, 152);
+    await renameChild(tester, 195, 'خديجه'); // «خديجة», wife of 202
+    expect(repo.persons[195]!.firstName, 'خديجه');
+    expect(repo.marriages[122]!.wifeName, 'خديجه');
+    expect(repo.marriages[122]!.wifeId, 195);
+  });
+
+  testWidgets('what follows her name there stays; a name already longer there is left alone', (tester) async {
+    await open(tester, 170);
+    await renameChild(tester, 174, 'كامله'); // «كاملة يونس فضيل محمود الشوبكي»
+    expect(repo.marriages[136]!.wifeName, 'كامله يونس فضيل محمود الشوبكي');
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, 4);
+    await renameChild(tester, 29, 'فاطمة الزهراء'); // «فاطمة الزهراء بنت محمد ﷺ»
+    expect(repo.persons[29]!.firstName, 'فاطمة الزهراء');
+    expect(repo.marriages[115]!.wifeName, 'فاطمة الزهراء بنت محمد ﷺ');
+  });
+
+  testWidgets('an empty name cannot be saved, and the same name writes nothing', (tester) async {
+    await open(tester, 152);
+    await tapKey(tester, const ValueKey('rename-196'));
+    await tester.enterText(find.byKey(const Key('name-field')), '  ');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'حفظ')).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('name-field')), 'محمد');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.pumpAndSettle();
+    expect(repo.writes, isEmpty);
+  });
+
+  testWidgets('a supervisor corrects a name; on a woman\'s page it is there too', (tester) async {
+    await open(tester, 205, role: 'branch_supervisor');
+    await renameChild(tester, 214, 'مبروكه');
+    expect(repo.persons[214]!.firstName, 'مبروكه');
+    expect(repo.marriages[125]!.wifeName, 'مبروكه بنت عبدالله');
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, 29); // فاطمة، زوجة علي
+    expect(find.byTooltip('تعديل الاسم'), findsWidgets);
+    expect(find.byTooltip('نقل إلى أم أخرى'), findsNothing);
+  });
+
+  testWidgets('a refused correction says why and changes nothing', (tester) async {
+    await open(tester, 152);
+    repo.failNextWrite = const ApiException(403, 'هذا السجل مقفل.');
+    await renameChild(tester, 195, 'خديجه');
+    expect(find.text('هذا السجل مقفل.'), findsOneWidget);
+    expect(repo.persons[195]!.firstName, 'خديجة');
+    expect(repo.marriages[122]!.wifeName, 'خديجة');
   });
 
   testWidgets('a woman of the family linked to her record keeps her own name', (tester) async {

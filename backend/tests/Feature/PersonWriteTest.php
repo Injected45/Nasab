@@ -2,6 +2,7 @@
 
 use App\Models\AuditLog;
 use App\Models\ChangeRequest;
+use App\Models\Marriage;
 use App\Models\Person;
 use App\Models\User;
 use App\Services\TreeVersion;
@@ -113,4 +114,29 @@ it('creates a marriage for a father with the next order', function () {
 it('refuses marriages to members', function () {
     $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/persons/9/marriages', ['wife_name' => 'أ', 'origin_type' => 'inside'])
         ->assertStatus(403);
+});
+
+it('moves a child to another wife of his father, and nobody under him is touched', function () {
+    $father = Person::create(['first_name' => 'أب']);
+    $old = Marriage::create(['husband_id' => $father->id, 'wife_name' => 'الأولى', 'origin_type' => 'outside', 'order' => 1]);
+    $new = Marriage::create(['husband_id' => $father->id, 'wife_name' => 'فاطمة', 'origin_type' => 'outside', 'order' => 2]);
+    $child = Person::create(['first_name' => 'محمد', 'father_id' => $father->id])->fresh();
+    $own = Marriage::create(['husband_id' => $child->id, 'wife_name' => 'زوجته', 'origin_type' => 'outside', 'order' => 1]);
+    $grandchild = Person::create(['first_name' => 'سالم', 'father_id' => $child->id, 'marriage_id' => $own->id])->fresh();
+    $before = [$grandchild->getAttributes(), $own->fresh()->getAttributes()];
+
+    // from no mother to the first, then to the second
+    foreach ([$old, $new] as $i => $marriage) {
+        $this->actingAs($this->admin, 'sanctum')
+            ->putJson("/api/v1/persons/{$child->id}", ['marriage_id' => $marriage->id, 'version' => $i + 1])
+            ->assertOk();
+        expect($child->fresh()->only(['father_id', 'marriage_id']))->toBe(['father_id' => $father->id, 'marriage_id' => $marriage->id]);
+    }
+
+    expect([$grandchild->fresh()->getAttributes(), $own->fresh()->getAttributes()])->toBe($before);
+
+    $this->actingAs($this->admin, 'sanctum')
+        ->putJson("/api/v1/persons/{$child->id}", ['marriage_id' => $own->id, 'version' => 3])
+        ->assertStatus(422)->assertJsonValidationErrors('marriage_id');
+    expect($child->fresh()->marriage_id)->toBe($new->id);
 });

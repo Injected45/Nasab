@@ -28,9 +28,10 @@ void openFamilyEdit(BuildContext context, int personId) {
 /// One family on one screen (owner's order, 2026-12-07: «أي أب أسرة أستطيع أن
 /// أضيف له ابناً أو بنتاً أو ألغي ولداً أو بنتاً … بسلاسة»): each wife with her
 /// children, «+ ابن» and «+ بنت» under her, a wife added with the same dialog
-/// as the person form, and a child deleted with his or her branch (the super
-/// admin only, as on the person page). Any family in the tree, for the roles
-/// that edit directly. Adding never moves the selected person.
+/// as the person form, a child's name corrected in place, and a child deleted
+/// with his or her branch (the super admin only, as on the person page) or moved
+/// with it to another mother. Any family in the tree, for the roles that edit
+/// directly. Adding never moves the selected person.
 class FamilyEditScreen extends StatelessWidget {
   const FamilyEditScreen({super.key, required this.personId});
   final int personId;
@@ -64,9 +65,22 @@ class FamilyEditScreen extends StatelessWidget {
           ),
           if (!card.mainIsFemale && branches.any((b) => b?.marriage != null))
             const Text('اضغط اسم الزوجة لتظهر معلوماتها.', style: TextStyle(color: AppColors.ink700)),
+          if (branches.any((b) => (b?.childCount ?? 0) > 0))
+            Wrap(
+              spacing: 16,
+              children: [
+                _legend(_renameIcon, AppColors.ink700, 'تصحيح الاسم'),
+                if (!card.mainIsFemale) _legend(_moveIcon, AppColors.emerald700, 'نقل مع كامل الذرية إلى أم أخرى'),
+              ],
+            ),
           const SizedBox(height: 12),
           for (final b in branches) ...[
-            _BranchSection(key: ValueKey('branch-${b?.marriage?.id}'), card: card, branch: b),
+            _BranchSection(
+              key: ValueKey('branch-${b?.marriage?.id}'),
+              card: card,
+              branch: b,
+              onMove: (kids, {choose = false}) => _moveToMother(context, p, kids, choose: choose),
+            ),
             const SizedBox(height: 12),
           ],
           if (!card.mainIsFemale)
@@ -80,6 +94,17 @@ class FamilyEditScreen extends StatelessWidget {
       ),
     );
   }
+
+  /// What a button beside a name does. Not icons inside one sentence: Flutter
+  /// puts two of them in each other's place on an Arabic line.
+  static Widget _legend(IconData icon, Color color, String text) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 18, color: color),
+      const SizedBox(width: 6),
+      Flexible(child: Text(text, style: const TextStyle(color: AppColors.ink700))),
+    ],
+  );
 
   Future<void> _addWife(BuildContext context, Person husband) async {
     final store = context.read<FamilyStore>();
@@ -101,14 +126,107 @@ class FamilyEditScreen extends StatelessWidget {
       if (context.mounted) showToast(context, e.message);
     }
   }
+
+  /// Moves [kids] of [father] to their mother: another wife of his, or a new one
+  /// added first (owner, 2026-12-19: «أغيّر الأصل بكامل فروعه إلى الأم الجديدة
+  /// بدل ما نحذف القديم كله ونكتب من جديد»). Whoever is under them goes along.
+  /// [choose]: several with no mother yet, and the user ticks which are hers.
+  /// Done from the page and not from their section, which is gone once empty.
+  Future<void> _moveToMother(BuildContext context, Person father, List<Person> kids, {required bool choose}) async {
+    final store = context.read<FamilyStore>();
+    final g = store.genealogy;
+    final wives = g.marriagesOf(father.id);
+    final pick = await showDialog<({int? wife, List<int> kids})>(
+      context: context,
+      builder: (_) => choose
+          ? _AssignMotherDialog(wives: wives, kids: kids)
+          : _AssignMotherDialog(
+              wives: [for (final m in wives) if (m.id != kids.single.marriageId) m],
+              kids: kids,
+              moving: (name: g.nameOf(kids.single), descendants: g.descendantCount(kids.single.id)),
+            ),
+    );
+    if (pick == null || !context.mounted) return;
+    var marriageId = pick.wife;
+    if (marriageId == null) {
+      final batn = await showDialog<NewWife>(
+        context: context,
+        builder: (_) => const BatnDialog(),
+      );
+      if (batn == null || batn.name.isEmpty || !context.mounted) return;
+      try {
+        final m = await store.addMarriage(
+          husbandId: father.id,
+          wifeName: batn.name,
+          originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
+          wifeId: batn.wifeId,
+          wifeInfo: batn.info,
+        );
+        marriageId = m.id;
+      } on ApiException catch (e) {
+        if (context.mounted) showToast(context, e.message);
+        return;
+      }
+    }
+    final chosen = [for (final k in kids) if (pick.kids.contains(k.id)) k];
+    final r = await store.assignToMarriage(chosen, marriageId);
+    if (!context.mounted) return;
+    showToast(context, r.message);
+    // Only the super admin may fold one record into another.
+    if (store.role != AppRole.superAdmin) return;
+    for (final k in chosen) {
+      final moved = store.genealogy.byId(k.id);
+      if (moved == null || moved.marriageId != store.genealogy.marriageById(marriageId)?.id) continue;
+      await _askAboutCopy(context, store, moved);
+      if (!context.mounted) return;
+    }
+  }
+
+  /// The mother may already have an empty record of the moved child's name, typed
+  /// for him before he could be moved: asked about, never assumed.
+  Future<void> _askAboutCopy(BuildContext context, FamilyStore store, Person p) async {
+    final g = store.genealogy;
+    final copy = store.emptyCopyOf(p);
+    if (copy == null) return;
+    final n = g.descendantCount(p.id);
+    final mother = g.marriageById(p.marriageId)!.wifeName;
+    final same = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text('«${p.firstName}» مكتوب مرتين'),
+        content: Text(
+          'عند «$mother» سجلّان باسم «${p.firstName}»: الذي نقلته الآن${n == 0 ? '' : ' ومعه ذريته ($n)'}، '
+          'وآخر فارغ بلا ذرية ولا بيانات.\n\nهل هما الشخص نفسه؟ عند الدمج يزول الفارغ ويبقى الذي نقلته كما هو.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لا، شخصان مختلفان')),
+          FilledButton(
+            key: ValueKey('merge-copy-${copy.id}'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('نعم، ادمجهما'),
+          ),
+        ],
+      ),
+    );
+    if (same != true || !context.mounted) return;
+    final r = await store.mergePersons(copy.id, p.id);
+    if (context.mounted) showToast(context, r.message);
+  }
 }
+
+const _moveIcon = Icons.swap_horiz_rounded;
+const _renameIcon = Icons.edit_rounded;
 
 /// One wife (or husband, for a woman) with her children and the two add
 /// buttons; [branch] null is the empty family of a person with nobody yet.
 class _BranchSection extends StatefulWidget {
-  const _BranchSection({super.key, required this.card, required this.branch});
+  const _BranchSection({super.key, required this.card, required this.branch, required this.onMove});
   final FamilyCard card;
   final FamilyBranch? branch;
+
+  /// Asks for another mother of these children and moves them to her.
+  final void Function(List<Person> kids, {bool choose}) onMove;
 
   @override
   State<_BranchSection> createState() => _BranchSectionState();
@@ -138,6 +256,7 @@ class _BranchSectionState extends State<_BranchSection> {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
+    final g = store.genealogy;
     final admin = store.role == AppRole.superAdmin;
     final kids = [...?branch?.sons, ...?branch?.daughters];
     final m = branch?.marriage;
@@ -152,7 +271,7 @@ class _BranchSectionState extends State<_BranchSection> {
           : IconButton(
               key: ValueKey('wife-rename-${wife.id}'),
               tooltip: 'تعديل اسم الزوجة',
-              icon: const Icon(Icons.edit_rounded),
+              icon: const Icon(_renameIcon),
               onPressed: () => _renameWife(context, wife),
             ),
       child: Column(
@@ -165,7 +284,7 @@ class _BranchSectionState extends State<_BranchSection> {
               padding: const EdgeInsets.only(bottom: 6),
               child: FilledButton.tonalIcon(
                 key: const Key('assign-mother'),
-                onPressed: () => _assignMother(context, kids),
+                onPressed: () => widget.onMove(kids, choose: true),
                 icon: const Icon(Icons.woman_rounded),
                 label: const Text('تحديد أمّ هؤلاء الأبناء'),
               ),
@@ -185,16 +304,39 @@ class _BranchSectionState extends State<_BranchSection> {
                 color: k.gender == Gender.female ? const Color(0xFFB0476E) : const Color(0xFF2F5FA8),
               ),
               title: Text(k.firstName),
-              subtitle: Text('${k.gender == Gender.female ? 'بنت' : 'ابن'} · ${k.isAlive ? 'حيّ' : 'متوفى'}'),
+              subtitle: Text(
+                '${k.gender == Gender.female ? 'بنت' : 'ابن'} · ${k.isAlive ? 'حيّ' : 'متوفى'}'
+                '${g.descendantCount(k.id) == 0 ? '' : ' · الذرية: ${g.descendantCount(k.id)}'}',
+              ),
               onTap: () => openPerson(context, k.id),
-              trailing: admin
-                  ? IconButton(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: ValueKey('rename-${k.id}'),
+                    style: _rowButton,
+                    tooltip: 'تعديل الاسم',
+                    icon: const Icon(_renameIcon, color: AppColors.ink700),
+                    onPressed: () => _renameChild(context, k),
+                  ),
+                  if (!card.mainIsFemale)
+                    IconButton(
+                      key: ValueKey('move-${k.id}'),
+                      style: _rowButton,
+                      tooltip: 'نقل إلى أم أخرى',
+                      icon: const Icon(_moveIcon, color: AppColors.emerald700),
+                      onPressed: () => widget.onMove([k]),
+                    ),
+                  if (admin)
+                    IconButton(
                       key: ValueKey('delete-${k.id}'),
+                      style: _rowButton,
                       tooltip: 'حذف',
                       icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
                       onPressed: () => _delete(context, k),
-                    )
-                  : null,
+                    ),
+                ],
+              ),
             ),
           const SizedBox(height: 6),
           Row(
@@ -252,38 +394,29 @@ class _BranchSectionState extends State<_BranchSection> {
     if (context.mounted) showToast(context, result.message);
   }
 
-  /// Gives the children recorded with no mother their mother: an existing
-  /// wife, or a new one added first, then the chosen children moved under her.
-  Future<void> _assignMother(BuildContext context, List<Person> kids) async {
+  /// Three buttons stand beside a name: a little narrower than usual, so that
+  /// the name keeps its line on a small phone.
+  static final _rowButton = IconButton.styleFrom(
+    minimumSize: const Size(40, 48),
+    padding: EdgeInsets.zero,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+
+  Future<void> _renameChild(BuildContext context, Person k) async {
     final store = context.read<FamilyStore>();
-    final pick = await showDialog<({int? wife, List<int> kids})>(
+    final female = k.gender == Gender.female;
+    final name = await showDialog<String>(
       context: context,
-      builder: (_) => _AssignMotherDialog(wives: store.genealogy.marriagesOf(card.main.id), kids: kids),
+      builder: (_) => _NameDialog(
+        title: female ? 'تعديل اسم البنت' : 'تعديل اسم الابن',
+        label: female ? 'اسم البنت' : 'اسم الابن',
+        initial: k.firstName,
+        limit: 80,
+        siblings: [for (final s in store.genealogy.kidsOf(card.main)) if (s.id != k.id) s.firstName],
+      ),
     );
-    if (pick == null || !context.mounted) return;
-    var marriageId = pick.wife;
-    if (marriageId == null) {
-      final batn = await showDialog<NewWife>(
-        context: context,
-        builder: (_) => const BatnDialog(),
-      );
-      if (batn == null || batn.name.isEmpty || !context.mounted) return;
-      try {
-        final m = await store.addMarriage(
-          husbandId: card.main.id,
-          wifeName: batn.name,
-          originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
-          wifeId: batn.wifeId,
-          wifeInfo: batn.info,
-        );
-        marriageId = m.id;
-      } on ApiException catch (e) {
-        if (context.mounted) showToast(context, e.message);
-        return;
-      }
-    }
-    final chosen = [for (final k in kids) if (pick.kids.contains(k.id)) k];
-    final r = await store.assignToMarriage(chosen, marriageId);
+    if (name == null || !context.mounted) return;
+    final r = await store.renamePerson(k, name);
     if (context.mounted) showToast(context, r.message);
   }
 
@@ -291,7 +424,7 @@ class _BranchSectionState extends State<_BranchSection> {
     final store = context.read<FamilyStore>();
     final name = await showDialog<String>(
       context: context,
-      builder: (_) => _NameDialog(title: 'تعديل اسم الزوجة', initial: m.wifeName),
+      builder: (_) => _NameDialog(title: 'تعديل اسم الزوجة', label: 'اسم الزوجة', initial: m.wifeName, limit: 150),
     );
     if (name == null || !context.mounted) return;
     final r = await store.renameWife(m, name);
@@ -304,6 +437,13 @@ class _BranchSectionState extends State<_BranchSection> {
     final result = await store.deletePerson(k.id);
     if (context.mounted) showToast(context, result.message);
   }
+}
+
+/// What to say when a brother or sister already has the name typed.
+String? _twinWarning(String text, List<String> siblings) {
+  final typed = normalizeArabic(text.trim());
+  final twin = typed.isEmpty ? null : siblings.where((s) => normalizeArabic(s) == typed).firstOrNull;
+  return twin == null ? null : 'يوجد بين الأبناء «$twin». تأكد أنه ليس الشخص نفسه.';
 }
 
 /// The name of the new son or daughter and, inside the two lines, whether he
@@ -331,8 +471,6 @@ class _AddChildDialogState extends State<AddChildDialog> {
   @override
   Widget build(BuildContext context) {
     final female = widget.gender == Gender.female;
-    final typed = normalizeArabic(_name.text.trim());
-    final twin = typed.isEmpty ? null : widget.siblings.where((s) => normalizeArabic(s) == typed).firstOrNull;
     return AlertDialog(
       title: Text(female ? 'إضافة بنت' : 'إضافة ابن'),
       content: Column(
@@ -347,7 +485,7 @@ class _AddChildDialogState extends State<AddChildDialog> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: female ? 'اسم البنت' : 'اسم الابن',
-              helperText: twin == null ? null : 'يوجد بين الأبناء «$twin». تأكد أنه ليس الشخص نفسه.',
+              helperText: _twinWarning(_name.text, widget.siblings),
               helperMaxLines: 2,
             ),
           ),
@@ -475,73 +613,97 @@ class _WifeStatus extends StatelessWidget {
 
 /// Children recorded with no mother (owner, 2026-12-10: «أي فرع لا يوجد فيه
 /// زوجة … إظهار الزوجة»): choose their mother among the wives, or add a new
-/// wife, and which of the children are hers (all of them by default).
+/// wife, and which of the children are hers (all of them by default). With
+/// [moving], one child alone: the wives are the others, and none is chosen for
+/// the user unless she is the only one.
 class _AssignMotherDialog extends StatefulWidget {
-  const _AssignMotherDialog({required this.wives, required this.kids});
+  const _AssignMotherDialog({required this.wives, required this.kids, this.moving});
   final List<Marriage> wives;
   final List<Person> kids;
+  final ({String name, int descendants})? moving;
 
   @override
   State<_AssignMotherDialog> createState() => _AssignMotherDialogState();
 }
 
 class _AssignMotherDialogState extends State<_AssignMotherDialog> {
-  /// The chosen marriage id; null = a new wife.
-  late int? _wife = widget.wives.firstOrNull?.id;
+  static const _newWife = 0;
+
+  /// The chosen marriage id, or [_newWife]; null = nothing chosen yet.
+  late int? _wife = widget.wives.isEmpty
+      ? _newWife
+      : widget.moving == null || widget.wives.length == 1
+      ? widget.wives.first.id
+      : null;
   late final Set<int> _kids = {for (final k in widget.kids) k.id};
 
   @override
   Widget build(BuildContext context) {
+    final moving = widget.moving;
     return AlertDialog(
-      title: const Text('تحديد أمّ الأبناء'),
+      title: Text(moving == null ? 'تحديد أمّ الأبناء' : 'نقل «${moving.name}» إلى أم أخرى'),
       content: SizedBox(
         width: double.maxFinite,
         child: ListView(
           shrinkWrap: true,
           children: [
+            if (moving != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  moving.descendants == 0
+                      ? 'تتغيّر الأم فقط، ولا يُحذف شيء.'
+                      : 'تنتقل الذرية كلها (${moving.descendants}) كما هي، ولا يُحذف شيء.',
+                  style: const TextStyle(color: AppColors.ink700),
+                ),
+              ),
             const Text('الأم', style: TextStyle(fontWeight: FontWeight.w700)),
-            RadioGroup<int?>(
+            RadioGroup<int>(
               groupValue: _wife,
               onChanged: (v) => setState(() => _wife = v),
               child: Column(
                 children: [
                   for (final m in widget.wives)
-                    RadioListTile<int?>(
+                    RadioListTile<int>(
                       key: ValueKey('mother-${m.id}'),
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       value: m.id,
                       title: Text(m.wifeName),
                     ),
-                  const RadioListTile<int?>(
+                  const RadioListTile<int>(
                     key: Key('mother-new'),
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    value: null,
+                    value: _newWife,
                     title: Text('زوجة جديدة…'),
                   ),
                 ],
               ),
             ),
-            const Divider(),
-            const Text('أبناؤها', style: TextStyle(fontWeight: FontWeight.w700)),
-            for (final k in widget.kids)
-              CheckboxListTile(
-                key: ValueKey('mother-kid-${k.id}'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: _kids.contains(k.id),
-                onChanged: (v) => setState(() => v == true ? _kids.add(k.id) : _kids.remove(k.id)),
-                title: Text('${k.firstName} (${k.gender == Gender.female ? 'بنت' : 'ابن'})'),
-              ),
+            if (moving == null) ...[
+              const Divider(),
+              const Text('أبناؤها', style: TextStyle(fontWeight: FontWeight.w700)),
+              for (final k in widget.kids)
+                CheckboxListTile(
+                  key: ValueKey('mother-kid-${k.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _kids.contains(k.id),
+                  onChanged: (v) => setState(() => v == true ? _kids.add(k.id) : _kids.remove(k.id)),
+                  title: Text('${k.firstName} (${k.gender == Gender.female ? 'بنت' : 'ابن'})'),
+                ),
+            ],
           ],
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
         FilledButton(
-          onPressed: _kids.isEmpty ? null : () => Navigator.pop(context, (wife: _wife, kids: _kids.toList())),
-          child: Text(_wife == null ? 'التالي' : 'حفظ'),
+          onPressed: _kids.isEmpty || _wife == null
+              ? null
+              : () => Navigator.pop(context, (wife: _wife == _newWife ? null : _wife, kids: _kids.toList())),
+          child: Text(_wife == _newWife ? 'التالي' : (moving == null ? 'حفظ' : 'نقل')),
         ),
       ],
     );
@@ -658,11 +820,23 @@ class _NotesDialogState extends State<_NotesDialog> {
   }
 }
 
-/// One line of text in a dialog that owns its controller (the wife's name).
+/// One name in a dialog that owns its controller: a wife's, or a child's, with a
+/// warning (not a refusal) when one of the [siblings] has the same name.
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.initial});
+  const _NameDialog({
+    required this.title,
+    required this.label,
+    required this.initial,
+    required this.limit,
+    this.siblings = const [],
+  });
   final String title;
+  final String label;
   final String initial;
+
+  /// The longest name the server takes.
+  final int limit;
+  final List<String> siblings;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -682,12 +856,16 @@ class _NameDialogState extends State<_NameDialog> {
     return AlertDialog(
       title: Text(widget.title),
       content: TextField(
-        key: const Key('wife-name-field'),
+        key: const Key('name-field'),
         controller: _text,
         autofocus: true,
-        inputFormatters: kWesternDigits,
+        inputFormatters: [...kWesternDigits, LengthLimitingTextInputFormatter(widget.limit)],
         onChanged: (_) => setState(() {}),
-        decoration: const InputDecoration(labelText: 'اسم الزوجة'),
+        decoration: InputDecoration(
+          labelText: widget.label,
+          helperText: _twinWarning(_text.text, widget.siblings),
+          helperMaxLines: 2,
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
