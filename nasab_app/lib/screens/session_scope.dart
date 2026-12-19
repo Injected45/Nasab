@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/me.dart';
 import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -19,15 +22,51 @@ class SessionScope extends StatefulWidget {
 
 class _SessionScopeState extends State<SessionScope> {
   late final FamilyStore _store;
+  late final AuthStore _auth;
+
+  /// The account the tree was loaded for.
+  Me? _me;
 
   /// Coming back to an app left in the background syncs again, so the tree is
   /// current and the server knows the app was opened.
-  late final _lifecycle = AppLifecycleListener(onResume: _onResume);
+  late final _lifecycle = AppLifecycleListener(
+    onResume: _onResume,
+    onStateChange: (s) => _inFront = s == AppLifecycleState.resumed || s == AppLifecycleState.inactive,
+  );
+  bool _inFront = true;
+
+  /// How often a lost connection is tried again while the app is in use. Asking
+  /// the server itself also covers a Wi-Fi that is on but leads nowhere.
+  static const _retryEvery = Duration(seconds: 15);
+  late final Timer _retry;
+
+  bool get _needsConnection => _store.offline || _store.canSendUnsent || _store.state == LoadState.error;
 
   void _onResume() {
     final last = _store.syncedAt;
     final stale = last == null || DateTime.now().difference(last) > const Duration(minutes: 5);
-    if (_store.state == LoadState.ready && !_store.syncing && stale) _store.refresh();
+    if (!_store.syncing && (_needsConnection || (_store.state == LoadState.ready && stale))) _store.refresh();
+  }
+
+  void _start(Me? me) {
+    _me = me;
+    _store.attachMe(me);
+    _store.start(preferredSelectedId: me?.linkedPersonId, owner: me?.cacheOwner);
+  }
+
+  /// The app opens with the saved profile; the server's answer comes after.
+  Future<void> _onAuth() async {
+    final me = _auth.me;
+    if (me == null || identical(me, _me) || _me == null) return;
+    if (me.cacheOwner == _me!.cacheOwner) {
+      _me = me;
+      _store.attachMe(me);
+      return;
+    }
+    // Another role sees another tree: nothing of the old one may stay.
+    _me = me;
+    await _store.clear();
+    if (mounted) _start(me);
   }
 
   @override
@@ -35,10 +74,12 @@ class _SessionScopeState extends State<SessionScope> {
     super.initState();
     _lifecycle; // start listening
     _store = context.read<FamilyStore>();
-    final me = context.read<AuthStore>().me;
+    _auth = context.read<AuthStore>()..addListener(_onAuth);
+    _retry = Timer.periodic(_retryEvery, (_) {
+      if (_inFront && _needsConnection && !_store.syncing) _store.refresh(quiet: true);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _store.attachMe(me);
-      _store.start(preferredSelectedId: me?.linkedPersonId, owner: me?.cacheOwner);
+      if (mounted) _start(_auth.me);
     });
   }
 
@@ -46,6 +87,8 @@ class _SessionScopeState extends State<SessionScope> {
   /// not leave this account's tree in memory or on disk.
   @override
   void dispose() {
+    _retry.cancel();
+    _auth.removeListener(_onAuth);
     _lifecycle.dispose();
     final store = _store;
     WidgetsBinding.instance.addPostFrameCallback((_) => store.clear());

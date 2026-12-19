@@ -171,6 +171,7 @@ class Person {
     bool? hasNarration,
     List<SourceImage>? images,
     List<String>? masked,
+    PersonCan? can,
   }) {
     T pick<T>(Object? v, T current) => identical(v, _unset) ? current : v as T;
     return Person(
@@ -201,7 +202,7 @@ class Person {
       narrationUrl: narrationUrl,
       images: images ?? this.images,
       masked: masked ?? this.masked,
-      can: can,
+      can: can ?? this.can,
     );
   }
 

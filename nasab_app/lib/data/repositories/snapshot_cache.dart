@@ -12,6 +12,9 @@ abstract class SnapshotCache {
   Future<void> write(Map<String, dynamic> data);
   Future<void> clear();
 
+  /// A separate store beside this one; clearing one leaves the other.
+  SnapshotCache named(String name);
+
   /// A file on mobile/desktop; shared_preferences on the web.
   static Future<SnapshotCache> platformDefault() async {
     if (kIsWeb) return PrefsSnapshotCache(await SharedPreferences.getInstance());
@@ -24,6 +27,19 @@ class FileSnapshotCache implements SnapshotCache {
   FileSnapshotCache(this.file);
   final File file;
 
+  /// Writes follow one another: two at once would share the temporary file.
+  Future<void> _last = Future.value();
+
+  Future<void> _inTurn(Future<void> Function() action) {
+    final turn = _last.then((_) => action());
+    _last = turn.catchError((_) {});
+    return turn;
+  }
+
+  @override
+  SnapshotCache named(String name) =>
+      FileSnapshotCache(File('${file.parent.path}${Platform.pathSeparator}$name.json'));
+
   @override
   Future<Map<String, dynamic>?> read() async {
     try {
@@ -35,22 +51,28 @@ class FileSnapshotCache implements SnapshotCache {
   }
 
   @override
-  Future<void> write(Map<String, dynamic> data) async {
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(jsonEncode(data), flush: true);
-    await tmp.rename(file.path);
+  Future<void> write(Map<String, dynamic> data) {
+    final text = jsonEncode(data);
+    return _inTurn(() async {
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(text, flush: true);
+      await tmp.rename(file.path);
+    });
   }
 
   @override
-  Future<void> clear() async {
+  Future<void> clear() => _inTurn(() async {
     if (await file.exists()) await file.delete();
-  }
+  });
 }
 
 class PrefsSnapshotCache implements SnapshotCache {
-  PrefsSnapshotCache(this.prefs);
+  PrefsSnapshotCache(this.prefs, [this.key = 'nasab_tree_cache_v2']);
   final SharedPreferences prefs;
-  static const key = 'nasab_tree_cache_v2';
+  final String key;
+
+  @override
+  SnapshotCache named(String name) => PrefsSnapshotCache(prefs, 'nasab_$name');
 
   @override
   Future<Map<String, dynamic>?> read() async {
@@ -72,6 +94,10 @@ class PrefsSnapshotCache implements SnapshotCache {
 
 class MemorySnapshotCache implements SnapshotCache {
   Map<String, dynamic>? data;
+  final Map<String, MemorySnapshotCache> _named = {};
+
+  @override
+  MemorySnapshotCache named(String name) => _named.putIfAbsent(name, MemorySnapshotCache.new);
 
   @override
   Future<Map<String, dynamic>?> read() async => data == null ? null : jsonDecode(jsonEncode(data)) as Map<String, dynamic>;

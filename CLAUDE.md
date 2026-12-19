@@ -136,12 +136,22 @@ Changing a user's role or branch revokes their tokens, so devices reload under t
 - `PersonLiteResource` (backend) and `Person.toApiLite()` (app) must list the same fields. `TreeSyncTest` pins the backend side: a new card field has to be added to the row or listed there as card-only.
 - A delta only re-sends rows that changed, so a device holding older rows never fills a new field. Whenever the fields of a row change, raise `FamilyStore.cacheFormat`: the next start shows the old cache at once, then reloads the whole tree.
 
+### Offline work
+The app opens, shows everything and takes additions and edits of persons and marriages without a connection. Delete, merge, "add father", approvals, users, exports, uploads and posting events need one, and so does the first sign-in on a device.
+- **Outbox (`state/outbox.dart`):** a write the server could not be reached for is kept in its own file per account (`outbox_<user id>`, beside the tree cache) and laid over the server's rows, so the store has base rows (from the server) and view rows (base + outbox). It survives a restart and a sign-out; only sending or the user discards it.
+- **Sending:** in order, on the next `refresh()`. A write that was sent but not answered (`attempted`) is settled before the tree is read, or the person would show twice. `SessionScope` also tries every 15 s while something can be sent. A refused write stays, with the server's message, in `unsent_screen.dart` until the user tries again or discards it (with whatever depends on it).
+- **Local ids:** a person or marriage added offline has an id from `kLocalIdBase` (1e12) up. When it is sent, the outbox, the selection and open screens move to the real id (`Genealogy.aliases`). Never send a local id to the API, and check `isLocalId` before asking the server about a person.
+- **Never twice:** every create/update carries an `Idempotency-Key` (a UUID made once per write and repeated on every retry). The `Idempotency` middleware stores the key with the answer in the same transaction as the write and replays that answer for a repeated key. A refused write (4xx/5xx) keeps no key. A new write endpoint the app may call offline has to pass the key too.
+- **Conflicts:** an offline edit of a person someone else changed meanwhile is sent again on the new version when the two touched different fields; on the same field it waits for the user.
+- **Private data:** `phone` and `national_id` are still never cached from the server. One typed offline stays in the outbox file until it is sent.
+- **Session:** `AuthStore.bootstrap()` opens with the saved profile and checks `/me` behind it. Only a 401 signs out.
+
 ### App layers (`nasab_app/lib/`)
 - `core/`: `ApiClient` (Dio; maps errors to `ApiException` with the Arabic message and field errors; a 401 triggers `AuthStore.onUnauthorized`) and `TokenStore` (secure storage for the token and the last `/me`, so the app can open offline).
 - `data/repositories/`: `FamilyRepository` interface, with one method per endpoint; `ApiFamilyRepository`; `SnapshotCache` (a file, or shared_preferences on web).
 - `state/`:
   - `AuthStore`: session status.
-  - `FamilyStore`: cache first, then delta sync, offline flag, server-first writes followed by `refresh()`. The cache is tagged with an owner (`Me.cacheOwner`) and discarded for another account. `SessionScope` clears the store on any sign-out.
+  - `FamilyStore`: cache first, then delta sync, offline flag, server-first writes followed by `refresh()`, or kept in the outbox when the server cannot be reached (see Offline work). The cache is tagged with an owner (`Me.cacheOwner`) and discarded for another account. `SessionScope` clears the store on any sign-out.
 - `domain/`: pure client-side queries over the cached tree (`Genealogy`: ancestors, batns, kinship, search) and `arabic_normalizer.dart`. That file must stay identical to `backend/app/Support/ArabicNormalizer.php`; tests on both sides pin the same cases.
 - `screens/`:
   - The home shell has 4 tabs (dashboard, tree, kinship, admin). The tree tab includes the large `person_chart.dart`.
@@ -169,6 +179,7 @@ Changing a user's role or branch revokes their tokens, so devices reload under t
   - `memoryStore(persons:, …)` and `await testApp(store)` start the app from specific records.
   - `fakeOf(store)` reaches the fake API, e.g. `maskedOnCard` to simulate server masking.
   - The fake sends snapshot and delta rows through `Person.toApiLite()`, like the server. A store therefore never holds `phone`, `national_id` or narration data: read those through `person()` (the card), and assert on the fake's own records (`fakeOf(store).persons[id]`) when checking what was saved.
+  - Offline: `fakeOf(store).offline = true` cuts the connection and `loseNextAnswer` does the write but loses its answer. See `test/state/offline_writes_test.dart`.
 - **Tests over the real tree:** read the backend seed through `test/fixtures/real_tree.dart` (`RealTree.load()`).
 - **No Dio in widget tests:** never use Dio inside `testWidgets`; its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
 - **`setState`:** never use an arrow closure that returns an assigned `Future` (`setState(() => _f = repo.x())`). Debug builds reject it and the screen silently never refreshes.

@@ -41,8 +41,11 @@ class KinshipResult {
 
 /// Pure, read-only queries over a set of persons and marriages.
 class Genealogy {
-  Genealogy(List<Person> persons, List<Marriage> marriages)
-    : persons = List.unmodifiable(persons),
+  /// [aliases]: ids that a record saved offline carried until the server gave
+  /// it its own. A screen opened before that still finds its person.
+  Genealogy(List<Person> persons, List<Marriage> marriages, {Map<int, int> aliases = const {}})
+    : _aliases = aliases,
+      persons = List.unmodifiable(persons),
       marriages = List.unmodifiable(marriages),
       _byId = {for (final p in persons) p.id: p},
       _marriageById = {for (final m in marriages) m.id: m};
@@ -51,14 +54,15 @@ class Genealogy {
   final List<Marriage> marriages;
   final Map<int, Person> _byId;
   final Map<int, Marriage> _marriageById;
+  final Map<int, int> _aliases;
 
-  Person? byId(int? id) => id == null ? null : _byId[id];
-  Marriage? marriageById(int? id) => id == null ? null : _marriageById[id];
+  Person? byId(int? id) => id == null ? null : _byId[id] ?? _byId[_aliases[id]];
+  Marriage? marriageById(int? id) => id == null ? null : _marriageById[id] ?? _marriageById[_aliases[id]];
 
   List<Person> ancestorsOf(int id) {
     final chain = <Person>[];
     final seen = <int>{};
-    var curr = _byId[id];
+    var curr = byId(id);
     while (curr != null && seen.add(curr.id)) {
       chain.add(curr);
       // the nasab runs through the father; a child recorded under his mother

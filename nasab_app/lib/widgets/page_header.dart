@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../screens/unsent_screen.dart';
 import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -27,6 +28,13 @@ class PageHeader extends StatelessWidget {
     final role = context.select<AuthStore, String>((a) => a.me?.roleLabel ?? '');
     final offline = context.select<FamilyStore, bool>((s) => s.offline);
     final syncedAt = context.select<FamilyStore, DateTime?>((s) => s.syncedAt);
+    final unsent = context.select<FamilyStore, int>((s) => s.unsentCount);
+    final refused = context.select<FamilyStore, int>((s) => s.refusedCount);
+    final lines = [
+      if (offline) 'وضع عدم الاتصال — آخر تحديث ${_time(syncedAt)}',
+      if (unsent > 0) 'تعديلات بانتظار الإرسال: $unsent',
+      if (refused > 0) 'تعديلات تحتاج مراجعتك: $refused',
+    ];
     return Container(
       decoration: const BoxDecoration(
         gradient: AppColors.heroGradient,
@@ -108,25 +116,36 @@ class PageHeader extends StatelessWidget {
               ),
             ],
           ),
-          if (offline) ...[
+          if (lines.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.1),
+            Material(
+              color: Colors.white.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                key: const Key('connection-strip'),
                 borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.cloud_off_rounded, size: 16, color: AppColors.gold400),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'وضع عدم الاتصال — آخر تحديث ${_time(syncedAt)}',
-                      style: const TextStyle(color: Color(0xFFD6EBE2), fontSize: 12),
-                    ),
+                onTap: unsent + refused == 0 ? null : () => openUnsent(context),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        offline ? Icons.cloud_off_rounded : Icons.cloud_upload_outlined,
+                        size: 16,
+                        color: AppColors.gold400,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          lines.join('\n'),
+                          style: const TextStyle(color: Color(0xFFD6EBE2), fontSize: 12),
+                        ),
+                      ),
+                      if (unsent + refused > 0)
+                        const Icon(Icons.chevron_left_rounded, size: 18, color: AppColors.gold400),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ],

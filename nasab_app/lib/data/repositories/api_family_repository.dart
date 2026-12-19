@@ -49,15 +49,17 @@ class ApiFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<WriteResult> createPerson(Map<String, dynamic> fields) async => _write(await api.post('/persons', data: fields));
+  Future<WriteResult> createPerson(Map<String, dynamic> fields, {String? key}) async =>
+      _write(await api.post('/persons', data: fields, key: key));
 
   @override
-  Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version) async =>
-      _write(await api.put('/persons/$id', data: {...fields, 'version': version}));
+  Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version, {String? key}) async =>
+      _write(await api.put('/persons/$id', data: {...fields, 'version': version}, key: key));
 
   @override
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId}) async => Marriage.fromApi(
-        (await api.post('/persons/$fatherId/marriages', data: {
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? key}) async =>
+      Marriage.fromApi(
+        (await api.post('/persons/$fatherId/marriages', key: key, data: {
           'wife_name': wifeName,
           'origin_type': inside ? 'inside' : 'outside',
           'wife_id': ?wifeId,
@@ -66,8 +68,8 @@ class ApiFamilyRepository implements FamilyRepository {
       );
 
   @override
-  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version) async =>
-      Marriage.fromApi((await api.put('/marriages/$id', data: {...fields, 'version': version})).json);
+  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key}) async =>
+      Marriage.fromApi((await api.put('/marriages/$id', data: {...fields, 'version': version}, key: key)).json);
 
   @override
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname}) async {

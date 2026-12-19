@@ -17,6 +17,7 @@ class FakeFamilyRepository implements FamilyRepository {
   final Map<int, Marriage> marriages;
   int version = 1;
   final Map<int, int> _personVersion = {};
+  final Map<int, int> _marriageVersion = {};
   final List<int> _deleted = [];
 
   /// Fail the next calls as if offline.
@@ -36,6 +37,36 @@ class FakeFamilyRepository implements FamilyRepository {
   int snapshotCalls = 0;
   int changesCalls = 0;
   final List<Map<String, dynamic>> writes = [];
+
+  /// The next write is applied, but its answer is lost on the way back.
+  bool loseNextAnswer = false;
+
+  /// Every write arrives and every answer to one is lost; reading works.
+  bool loseAnswers = false;
+
+  /// Called while a write is on its way.
+  void Function()? onWrite;
+
+  /// Answers already given, by idempotency key (like the server's middleware).
+  final Map<String, Object> answered = {};
+
+  Future<T> _once<T extends Object>(String? key, Future<T> Function() write) async {
+    onWrite?.call();
+    if (key != null && answered[key] is T) {
+      _check();
+      if (loseAnswers) throw const ApiException(0, ApiException.connection);
+      return answered[key]! as T;
+    }
+    final answer = await write();
+    if (key != null) answered[key] = answer;
+    if (loseNextAnswer) {
+      loseNextAnswer = false;
+      offline = true;
+      throw const ApiException(0, ApiException.connection);
+    }
+    if (loseAnswers) throw const ApiException(0, ApiException.connection);
+    return answer;
+  }
   List<FamilyEvent> eventList = [
     const FamilyEvent(id: 1, type: EventType.gathering, title: 'لقاء صلة الرحم السنوي', details: 'دعوة', date: 'اليوم', canDelete: true),
   ];
@@ -51,6 +82,13 @@ class FakeFamilyRepository implements FamilyRepository {
     version++;
     persons[p.id] = p;
     _personVersion[p.id] = version;
+  }
+
+  /// Simulates another device editing a marriage.
+  void serverEditMarriage(Marriage m) {
+    version++;
+    marriages[m.id] = m;
+    _marriageVersion[m.id] = version;
   }
 
   void serverDelete(int id) {
@@ -83,7 +121,7 @@ class FakeFamilyRepository implements FamilyRepository {
     return TreeDelta(
       version: version,
       persons: [for (final id in changed) if (persons.containsKey(id)) _row(persons[id]!)],
-      marriages: const [],
+      marriages: [for (final e in _marriageVersion.entries) if (e.value > since) marriages[e.key]!],
       deletedPersons: [for (final id in _deleted) if (changed.contains(id)) id],
     );
   }
@@ -117,7 +155,10 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<WriteResult> createPerson(Map<String, dynamic> fields) async {
+  Future<WriteResult> createPerson(Map<String, dynamic> fields, {String? key}) =>
+      _once(key, () => _createPerson(fields));
+
+  Future<WriteResult> _createPerson(Map<String, dynamic> fields) async {
     await _maybeFail();
     writes.add({'create': fields});
     if (queueWrites) return const Queued(1, 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.');
@@ -128,8 +169,18 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version) async {
+  Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version, {String? key}) =>
+      _once(key, () => _updatePerson(id, fields, version));
+
+  /// Answer a stale version with 409, like the server. Off by default: many
+  /// tests edit records without caring for versions.
+  bool checkVersions = false;
+
+  Future<WriteResult> _updatePerson(int id, Map<String, dynamic> fields, int version) async {
     await _maybeFail();
+    if (checkVersions && persons[id]!.version != version) {
+      throw const ApiException(409, 'تم تعديل هذا السجل من مستخدم آخر، حدّث الصفحة.');
+    }
     writes.add({'update': id, 'fields': fields, 'version': version});
     if (queueWrites) return const Queued(2, 'تم إرسال التعديل إلى قائمة الاعتماد المركزي.');
     final merged = {...persons[id]!.toApiLite(), ...persons[id]!.toApiFields(), ...fields, 'version': version + 1};
@@ -139,7 +190,10 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId}) async {
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? key}) =>
+      _once(key, () => _addMarriage(fatherId, wifeName, inside, wifeId));
+
+  Future<Marriage> _addMarriage(int fatherId, String wifeName, bool inside, int? wifeId) async {
     _check();
     final id = marriages.keys.fold(100, (m, k) => k > m ? k : m) + 1;
     final m = Marriage(
@@ -156,10 +210,16 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version) async {
+  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key}) =>
+      _once(key, () => _updateMarriage(id, fields, version));
+
+  Future<Marriage> _updateMarriage(int id, Map<String, dynamic> fields, int version) async {
     _check();
     writes.add({'marriage': id, 'fields': fields, 'version': version});
     final m = marriages[id]!;
+    if (checkVersions && m.version != version) {
+      throw const ApiException(409, 'تم تعديل هذا السجل من مستخدم آخر.');
+    }
     final updated = Marriage(
       id: m.id,
       husbandId: m.husbandId,

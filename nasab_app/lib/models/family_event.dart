@@ -55,6 +55,19 @@ class FamilyEvent {
     };
   }
 
+  /// API shape, for the copy kept on the device. The dates are kept and not
+  /// the label: «اليوم» is worked out again on the day it is read.
+  Map<String, dynamic> toApi() => {
+    'id': id,
+    'type': type.apiValue,
+    'title': title,
+    'details': details,
+    'event_date': eventDate?.toIso8601String(),
+    'created_at': createdAt?.toUtc().toIso8601String(),
+    'author': authorName == null ? null : {'name': authorName},
+    'can_delete': canDelete,
+  };
+
   final DateTime? eventDate;
   final DateTime? createdAt;
   final String? authorName;

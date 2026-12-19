@@ -370,11 +370,7 @@ class _AccountCard extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger),
-                  onPressed: () async {
-                    final store = context.read<FamilyStore>();
-                    await context.read<AuthStore>().logout();
-                    await store.clear();
-                  },
+                  onPressed: () => _logout(context),
                   icon: const Icon(Icons.logout_rounded),
                   label: const Text('تسجيل الخروج'),
                 ),
@@ -384,6 +380,32 @@ class _AccountCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _logout(BuildContext context) async {
+    final store = context.read<FamilyStore>();
+    final auth = context.read<AuthStore>();
+    final unsent = store.unsentCount + store.refusedCount;
+    if (unsent > 0 || store.offline) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('تسجيل الخروج؟'),
+          content: Text([
+            if (unsent > 0)
+              'لديك تعديلات لم تُرسل بعد ($unsent). تبقى محفوظة على هذا الجهاز وتُرسل عند دخولك بالحساب نفسه.',
+            if (store.offline) 'لا يوجد اتصال الآن، ولن تستطيع الدخول من جديد إلا بالإنترنت.',
+          ].join('\n\n')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تسجيل الخروج')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await auth.logout();
+    await store.clear();
   }
 
   Future<void> _changePassword(BuildContext context) async {

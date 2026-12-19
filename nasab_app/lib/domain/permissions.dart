@@ -50,6 +50,26 @@ EditDecision canAddChild(
   return const EditDecision.allow(direct: false);
 }
 
+/// Editing plus moving under a new parent: both ends must be in scope (the
+/// twin of `canReparent` on the server).
+EditDecision canReparent(
+  AppRole role,
+  Person target,
+  int? newParentId,
+  Genealogy g, {
+  int? branchRootId,
+}) {
+  final base = canModify(role, target, g, branchRootId: branchRootId);
+  if (!base.ok || newParentId == (target.fatherId ?? target.motherId)) return base;
+  if (newParentId == null) {
+    return role == AppRole.superAdmin
+        ? base
+        : const EditDecision.deny('فصل الشخص عن أبيه متاح للإدارة العليا فقط.');
+  }
+  if (role == AppRole.branchSupervisor) return _inBranch(g, newParentId, branchRootId) ?? base;
+  return base;
+}
+
 EditDecision? _inBranch(Genealogy g, int personId, int? branchRootId) {
   final root = g.byId(branchRootId);
   if (root == null) {

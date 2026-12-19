@@ -73,6 +73,19 @@ void main() {
     );
   });
 
+  test('a page in place of the API, or a gateway with no server behind it, is no connection', () async {
+    server.onGet('/me', (s) => s.reply(200, '<html>Wi-Fi login</html>'));
+    server.onGet('/events', (s) => s.reply(502, '<html>Bad Gateway</html>'));
+    for (final path in ['/me', '/events']) {
+      await expectLater(api.get(path), throwsA(isA<ApiException>().having((e) => e.isNetwork, 'isNetwork', isTrue)));
+    }
+  });
+
+  test('a keyed write carries its key', () async {
+    server.onPost('/persons', (s) => s.reply(201, {'id': 1}), data: Matchers.any, headers: {'Idempotency-Key': 'k1'});
+    expect((await api.post('/persons', data: {}, key: 'k1')).status, 201);
+  });
+
   test('202 is returned, not thrown', () async {
     server.onPost('/persons', (s) => s.reply(202, {'message': 'queued'}), data: Matchers.any);
     final res = await api.post('/persons', data: {});

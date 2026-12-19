@@ -11,6 +11,7 @@ import '../data/repositories/family_repository.dart';
 import '../models/app_role.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
+import '../state/outbox.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/delete_person_dialog.dart';
@@ -27,7 +28,9 @@ void openPerson(BuildContext context, int id) {
 }
 
 /// The person card. Tree data renders at once; the full record (private
-/// fields filtered by the server, permissions in `can`) fills in after.
+/// fields filtered by the server, permissions in `can`) fills in after. Without
+/// a connection the card is made from what is on the device and can still be
+/// edited ([FamilyStore.deviceCard]).
 class PersonDetailScreen extends StatefulWidget {
   const PersonDetailScreen({super.key, required this.personId});
   final int personId;
@@ -41,17 +44,41 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
   bool _gone = false;
   String? _error;
 
-  int get personId => widget.personId;
+  late final FamilyStore _store = context.read<FamilyStore>();
+
+  /// Whether the server could not give this card, or not with the changes
+  /// made here. When that ends, the card is read again.
+  bool _behind = false;
+
+  /// The person's present id: one added offline gets his real one when sent.
+  int get personId => _store.genealogy.byId(widget.personId)?.id ?? widget.personId;
 
   @override
   void initState() {
     super.initState();
+    _behind = _store.offline || _store.isUnsent(personId);
+    _store.addListener(_onStore);
     _load();
   }
 
+  @override
+  void dispose() {
+    _store.removeListener(_onStore);
+    super.dispose();
+  }
+
+  void _onStore() {
+    final behind = _store.offline || _store.isUnsent(personId);
+    final caughtUp = _behind && !behind;
+    _behind = behind;
+    if (caughtUp) _load();
+  }
+
   Future<void> _load() async {
+    final id = personId;
+    if (isLocalId(id)) return;
     try {
-      final p = await context.read<FamilyRepository>().person(personId);
+      final p = await context.read<FamilyRepository>().person(id);
       if (!mounted) return;
       setState(() {
         _full = p;
@@ -60,9 +87,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       });
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (e.isNetwork) _store.noteOffline();
       setState(() {
         _gone = e.isNotFound;
-        _error = e.isNotFound ? null : e.message;
+        _error = e.isNotFound || e.isNetwork ? null : e.message;
       });
     }
   }
@@ -79,7 +107,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     final lite = g.byId(personId);
     // Also gone when a sync removed it (merged/deleted) while this card was open.
     final removed = lite == null && !store.isEmpty;
-    final p = removed ? null : (_full ?? lite);
+    final unsent = store.isUnsent(personId);
+    final onDevice = unsent || (_full == null && store.offline);
+    final full = onDevice ? store.deviceCard(personId) : _full;
+    final p = removed ? null : (full ?? lite);
     if (_gone || p == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -89,7 +120,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       );
     }
     final groups = g.childrenByBatn(p.id);
-    final can = _full?.can;
+    final can = full?.can;
     final fullNasab = g.nasabOf(p.id);
 
     return Scaffold(
@@ -98,7 +129,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               heroTag: 'edit',
               backgroundColor: AppColors.gold500,
               foregroundColor: AppColors.emerald950,
-              onPressed: () => _edit(_full!),
+              onPressed: () => _edit(full!),
               icon: const Icon(Icons.edit_rounded),
               label: Text(can.direct ? 'تعديل' : 'اقتراح تعديل'),
             )
@@ -156,6 +187,12 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                             tone: BadgeTone.neutral,
                           ),
                           VerificationBadge(p.verification),
+                          if (unsent)
+                            const PillBadge(
+                              'لم يُرسل بعد',
+                              tone: BadgeTone.gold,
+                              icon: Icons.cloud_upload_outlined,
+                            ),
                           if (p.isLocked)
                             const PillBadge(
                               'مقفل للإدارة العليا',
@@ -205,7 +242,12 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
             sliver: SliverList.list(
               children: [
-                if (_full == null && _error == null) const LinearProgressIndicator(minHeight: 2),
+                if (full == null && _error == null) const LinearProgressIndicator(minHeight: 2),
+                if (onDevice && store.offline && !isLocalId(p.id))
+                  const EmptyHint(
+                    'بلا اتصال: رقم الهاتف والمروية وصور المصادر تظهر عند عودة الاتصال.',
+                    icon: Icons.cloud_off_rounded,
+                  ),
                 if (_error != null) ...[
                   EmptyHint(_error!, icon: Icons.cloud_off_rounded),
                   const SizedBox(height: 8),
@@ -312,14 +354,14 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                           label: 'المدفن',
                           value: p.burialPlace!,
                         ),
-                      if (_full != null)
+                      if (full != null && !(onDevice && p.isMasked('phone')))
                         InfoRow(
                           icon: Icons.phone_outlined,
                           label: 'الهاتف',
                           value: p.phone ?? '—',
                           masked: p.isMasked('phone'),
                         ),
-                      if (p.nationalId != null || p.isMasked('national_id'))
+                      if (p.nationalId != null || (!onDevice && p.isMasked('national_id')))
                         InfoRow(
                           icon: Icons.credit_card_outlined,
                           label: 'الرقم الوطني',
@@ -353,13 +395,13 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                     ),
                   ),
                 ],
-                if (_full != null && (p.narrationUrl != null || (can?.direct ?? false))) ...[
+                if (!onDevice && full != null && (p.narrationUrl != null || (can?.direct ?? false))) ...[
                   const SizedBox(height: 12),
-                  _NarrationCard(person: _full!, canManage: can?.direct ?? false, onChanged: _load),
+                  _NarrationCard(person: full, canManage: can?.direct ?? false, onChanged: _load),
                 ],
-                if (_full != null && (_full!.images.isNotEmpty || (can?.direct ?? false))) ...[
+                if (!onDevice && full != null && (full.images.isNotEmpty || (can?.direct ?? false))) ...[
                   const SizedBox(height: 12),
-                  SourceImagesCard(person: _full!, canManage: can?.direct ?? false, onChanged: _load),
+                  SourceImagesCard(person: full, canManage: can?.direct ?? false, onChanged: _load),
                 ],
                 const SizedBox(height: 12),
                 SectionCard(
@@ -389,7 +431,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                   const SizedBox(height: 12),
                   EmptyHint(can.reason!, icon: Icons.lock_outline_rounded),
                 ],
-                if (store.role == AppRole.superAdmin) ...[
+                if (store.role == AppRole.superAdmin && !onDevice) ...[
                   const SizedBox(height: 12),
                   _HistoryCard(personId: p.id),
                 ],

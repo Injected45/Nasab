@@ -25,7 +25,9 @@ class AuthStore extends ChangeNotifier {
   Me? get me => _me;
   bool get busy => _busy;
 
-  /// On launch: a stored token is checked against `/me`.
+  /// On launch: a stored token is checked against `/me`. With a saved profile
+  /// the app opens at once and the check runs behind it, so a dead or missing
+  /// connection never holds the splash; only a 401 signs out.
   Future<void> bootstrap() async {
     final token = await _tokens.read();
     if (token == null) {
@@ -38,20 +40,30 @@ class AuthStore extends ChangeNotifier {
       _set(AuthStatus.signedOut, null);
       return;
     }
+    final saved = await _savedMe();
+    if (saved != null) _set(AuthStatus.signedIn, saved);
     try {
       final me = await _api.me();
+      // Signed out, or in as someone else, while this was on its way.
+      if (await _tokens.read() != token) return;
       await _tokens.writeMe(me.toJson());
       _set(AuthStatus.signedIn, me);
     } on ApiException catch (e) {
-      // Offline with a saved session: open with the last known profile and
-      // the cached tree; the next 401 still signs out.
-      final saved = e.isNetwork ? await _tokens.readMe() : null;
-      if (saved != null) {
-        _set(AuthStatus.signedIn, Me.fromJson(saved));
-        return;
+      if (e.status == 401) {
+        if (await _tokens.read() == token) await _tokens.clear();
+        if (_status != AuthStatus.signedOut) _set(AuthStatus.signedOut, null);
+      } else if (saved == null) {
+        _set(AuthStatus.signedOut, null);
       }
-      if (!e.isNetwork) await _tokens.clear();
-      _set(AuthStatus.signedOut, null);
+    }
+  }
+
+  Future<Me?> _savedMe() async {
+    final saved = await _tokens.readMe();
+    try {
+      return saved == null ? null : Me.fromJson(saved);
+    } catch (_) {
+      return null; // A profile saved by another version: ask the server.
     }
   }
 

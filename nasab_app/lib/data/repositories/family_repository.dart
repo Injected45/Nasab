@@ -27,17 +27,21 @@ class TreeDelta {
 
 /// Outcome of a person write: applied now, or queued for central review.
 sealed class WriteResult {
-  const WriteResult(this.message);
+  const WriteResult(this.message, {this.local = false});
   final String message;
+
+  /// Saved on this device only: there was no connection, and it is sent when
+  /// the connection returns.
+  final bool local;
 }
 
 class Applied extends WriteResult {
-  const Applied(this.person, super.message);
+  const Applied(this.person, super.message, {super.local});
   final Person person;
 }
 
 class Queued extends WriteResult {
-  const Queued(this.requestId, super.message);
+  const Queued(this.requestId, super.message, {super.local});
   final int requestId;
 }
 
@@ -206,7 +210,8 @@ class ActivityItem {
   final String? detail;
   final DateTime? createdAt;
 
-  static const _fieldLabels = {
+  /// Arabic names of the fields a write may change.
+  static const fieldLabels = {
     'first_name': 'الاسم',
     'nickname': 'الكنية',
     'father_id': 'الأب',
@@ -231,7 +236,7 @@ class ActivityItem {
 
   String get actionLabel => AuditEntry.labels[action] ?? action;
 
-  List<String> get changedLabels => [for (final f in fields) ?_fieldLabels[f]];
+  List<String> get changedLabels => [for (final f in fields) ?fieldLabels[f]];
 
   factory ActivityItem.fromApi(Map<String, dynamic> j) => ActivityItem(
         action: j['action'] as String,
@@ -295,15 +300,20 @@ abstract class FamilyRepository {
 
   // Person card and form.
   Future<Person> person(int id);
-  Future<WriteResult> createPerson(Map<String, dynamic> fields);
-  Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version);
+
+  /// The four writes the app can also save offline take a [key]: the server
+  /// applies one key at most once, so a write whose answer was lost can be
+  /// sent again without adding the same person twice.
+  Future<WriteResult> createPerson(Map<String, dynamic> fields, {String? key});
+  Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version, {String? key});
+
   /// [wifeId]: the wife's own record (a woman of the family), so her children are
   /// recorded once under the husband and show on her page through the link.
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId});
+  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? key});
 
   /// Changes a marriage: [fields] holds `wife_name` and/or `wife_id` (the
   /// link to the wife's own record). [version] guards against a stale copy.
-  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version);
+  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key});
 
   /// Creates a father above [childId] (who has none) and links them.
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname});

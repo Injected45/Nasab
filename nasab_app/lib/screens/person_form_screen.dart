@@ -3,10 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
+import '../domain/genealogy.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
 import '../models/stage.dart';
 import '../state/family_store.dart';
+import '../state/outbox.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
@@ -313,9 +315,26 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
     }
   }
 
+  /// A father or a batn added offline gets its real id when it is sent, which
+  /// may happen while this form is open.
+  void _followIds(Genealogy g) {
+    _fatherId = g.byId(_fatherId)?.id ?? _fatherId;
+    if (isLocalId(_marriageId)) _marriageId = g.marriageById(_marriageId)?.id;
+  }
+
+  /// Why a private field cannot be typed in, or null when it can: its value is
+  /// hidden from this viewer, or is not on the device.
+  String? _hiddenNote(FamilyStore store, String field) {
+    if (!(_original?.isMasked(field) ?? false)) return null;
+    return store.showSensitive ? 'يظهر ويُعدَّل عند عودة الاتصال.' : 'محجوب حسب الصلاحية';
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
+    _followIds(store.genealogy);
+    final phoneNote = _hiddenNote(store, 'phone');
+    final nationalIdNote = _hiddenNote(store, 'national_id');
     final marriages = [
       ...(_fatherId == null ? const [] : store.genealogy.marriagesOf(_fatherId!)),
     ];
@@ -448,7 +467,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<int?>(
-                          key: ValueKey('m-$_fatherId-${marriages.length}'),
+                          key: ValueKey('m-$_fatherId-${[for (final m in marriages) m.id].join(',')}'),
                           initialValue: _marriageId,
                           isExpanded: true,
                           decoration: const InputDecoration(
@@ -556,8 +575,10 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                     controller: _phone,
                     keyboardType: TextInputType.phone,
                     textDirection: TextDirection.ltr,
-                    decoration: const InputDecoration(
+                    enabled: phoneNote == null,
+                    decoration: InputDecoration(
                       labelText: 'رقم الهاتف (بيانات حساسة)',
+                      helperText: phoneNote,
                     ),
                   ),
                   gap,
@@ -566,9 +587,11 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                     controller: _nationalId,
                     keyboardType: TextInputType.number,
                     textDirection: TextDirection.ltr,
-                    decoration: const InputDecoration(
+                    enabled: nationalIdNote == null,
+                    decoration: InputDecoration(
                       labelText: 'الرقم الوطني (بيانات حساسة)',
                       hintText: 'أرقام فقط',
+                      helperText: nationalIdNote,
                     ),
                     validator: (v) {
                       final t = (v ?? '').trim();
