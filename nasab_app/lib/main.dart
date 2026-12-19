@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,8 +9,11 @@ import 'core/api_client.dart';
 import 'core/config.dart';
 import 'core/token_store.dart';
 import 'data/api/auth_api.dart';
+import 'data/media_store.dart';
 import 'data/repositories/api_family_repository.dart';
+import 'data/repositories/secure_snapshot_cache.dart';
 import 'data/repositories/snapshot_cache.dart';
+import 'data/shared_exports.dart';
 import 'state/auth_store.dart';
 import 'state/family_store.dart';
 import 'state/ui_memory.dart';
@@ -33,8 +38,11 @@ Future<void> main() async {
   final store = FamilyStore(
     repo: ApiFamilyRepository(api),
     cache: await SnapshotCache.platformDefault(),
+    vault: SecureSnapshotCache(),
+    media: await MediaStore.platformDefault(),
   );
 
   runApp(NasabApp(auth: auth, store: store));
+  unawaited(deleteSharedExports());
   await auth.bootstrap();
 }

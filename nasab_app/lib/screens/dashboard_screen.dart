@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/family_event.dart';
 import '../models/app_role.dart';
 import '../state/family_store.dart';
+import '../state/outbox.dart' show isLocalId;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
@@ -430,6 +431,10 @@ class _EventTile extends StatelessWidget {
                 if (ev.authorName != null) ...[
                   const SizedBox(height: 4),
                   Text('بواسطة ${ev.authorName}', style: const TextStyle(color: AppColors.ink500, fontSize: 11)),
+                ],
+                if (isLocalId(ev.id)) ...[
+                  const SizedBox(height: 4),
+                  const PillBadge('لم يُرسل بعد', tone: BadgeTone.gold, icon: Icons.cloud_upload_outlined),
                 ],
               ],
             ),

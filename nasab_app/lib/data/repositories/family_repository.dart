@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import '../../models/app_role.dart';
 import '../../models/family_event.dart';
 import '../../models/marriage.dart';
 import '../../models/person.dart';
+import '../offline_pack.dart';
 
 class TreeSnapshot {
   const TreeSnapshot({required this.version, required this.persons, required this.marriages});
@@ -82,6 +85,18 @@ class ChangeRequestItem {
   final String requesterName;
   final String? reviewNote;
   final DateTime? createdAt;
+
+  ChangeRequestItem withPayload(Map<String, dynamic> payload) => ChangeRequestItem(
+        id: id,
+        kind: kind,
+        status: status,
+        payload: payload,
+        requesterName: requesterName,
+        personId: personId,
+        current: current,
+        reviewNote: reviewNote,
+        createdAt: createdAt,
+      );
 
   factory ChangeRequestItem.fromApi(Map<String, dynamic> j) => ChangeRequestItem(
         id: j['id'] as int,
@@ -250,12 +265,14 @@ class ActivityItem {
       );
 }
 
+/// One change of a person, for the history on his page.
 class AuditEntry {
-  const AuditEntry({required this.action, required this.userName, this.before, this.after, this.createdAt});
+  const AuditEntry({required this.action, required this.userName, this.fields = const [], this.createdAt});
   final String action;
   final String userName;
-  final Map<String, dynamic>? before;
-  final Map<String, dynamic>? after;
+
+  /// API names of the fields it changed (never their values).
+  final List<String> fields;
   final DateTime? createdAt;
 
   static const labels = {
@@ -263,6 +280,7 @@ class AuditEntry {
     'person.updated': 'تعديل',
     'person.merged': 'دمج',
     'person.deleted': 'حذف فرع',
+    'person.restored': 'استعادة فرع',
     'marriage.created': 'إضافة زوجة',
     'marriage.updated': 'تعديل زوجة',
     'narration.uploaded': 'رفع مروية',
@@ -282,11 +300,12 @@ class AuditEntry {
 
   String get actionLabel => labels[action] ?? action;
 
+  List<String> get changedLabels => [for (final f in fields) ?ActivityItem.fieldLabels[f]];
+
   factory AuditEntry.fromApi(Map<String, dynamic> j) => AuditEntry(
         action: j['action'] as String,
         userName: ((j['user'] as Map?)?['name'] as String?) ?? 'النظام',
-        before: (j['before'] as Map?)?.cast<String, dynamic>(),
-        after: (j['after'] as Map?)?.cast<String, dynamic>(),
+        fields: [for (final f in (j['fields'] as List? ?? const [])) f as String],
         createdAt: j['created_at'] == null ? null : DateTime.parse(j['created_at'] as String).toLocal(),
       );
 }
@@ -298,12 +317,18 @@ abstract class FamilyRepository {
   Future<TreeSnapshot> snapshot();
   Future<TreeDelta> changes(int since);
 
+  /// What the app shows besides the tree: private fields, requests, accounts,
+  /// history and the list of pictures and recordings. [held] is what the device
+  /// has; only what changed since comes over the line.
+  Future<OfflinePack> offlinePack(OfflinePack? held);
+  Future<Uint8List> file(MediaFile f);
+
   // Person card and form.
   Future<Person> person(int id);
 
-  /// The four writes the app can also save offline take a [key]: the server
-  /// applies one key at most once, so a write whose answer was lost can be
-  /// sent again without adding the same person twice.
+  /// Every write takes a [key]: the server applies one key at most once, so a
+  /// write whose answer was lost can be sent again without adding the same
+  /// person twice.
   Future<WriteResult> createPerson(Map<String, dynamic> fields, {String? key});
   Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version, {String? key});
 
@@ -316,40 +341,42 @@ abstract class FamilyRepository {
   Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key});
 
   /// Creates a father above [childId] (who has none) and links them.
-  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname});
+  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key});
 
-  /// Deletes [id] and its whole branch; returns the server's message.
-  Future<String> deletePerson(int id);
+  /// Deletes [id] and its whole branch; returns the server's message. [known]
+  /// is the branch the user saw: the server refuses (409) when someone else has
+  /// been added to it since.
+  Future<String> deletePerson(int id, {List<int>? known, String? key});
   Future<Person> uploadNarration(int personId, List<int> bytes, String filename, String title,
-      {int? durationSec, void Function(double progress)? onProgress});
-  Future<Person> deleteNarration(int personId);
+      {int? durationSec, void Function(double progress)? onProgress, String? key});
+  Future<Person> deleteNarration(int personId, {String? key});
 
-  /// Adds a source picture (a page of a book or magazine) to a person.
+  /// Adds a source picture (a page of a book or magazine) to a person; it is
+  /// the last of the [Person.images] returned.
   Future<Person> uploadImage(int personId, List<int> bytes, String filename, String title,
-      {void Function(double progress)? onProgress});
-  Future<Person> deleteImage(int personId, int imageId);
-  Future<List<AuditEntry>> auditLogs({int? personId});
+      {void Function(double progress)? onProgress, String? key});
+  Future<Person> deleteImage(int personId, int imageId, {String? key});
 
   // Dashboard.
   Future<List<FamilyEvent>> events();
-  Future<FamilyEvent> postEvent({required EventType type, required String title, String? details, DateTime? date});
-  Future<void> deleteEvent(int id);
+
+  /// [fields]: `type`, `title`, `details` and `event_date` in API form.
+  Future<FamilyEvent> postEvent(Map<String, dynamic> fields, {String? key});
+  Future<void> deleteEvent(int id, {String? key});
   Future<Map<String, int>> locations();
 
   // Admin.
   Future<int> pendingCount();
-  Future<List<ChangeRequestItem>> changeRequests({RequestStatus? status, bool mine = false});
-  Future<(ChangeRequestItem, String?)> approve(int id);
-  Future<ChangeRequestItem> reject(int id, {String? note});
-  Future<Person> merge(int duplicateId, int targetId);
+
+  /// The id of the person who resulted, and the server's warning if any.
+  Future<(int, String?)> approve(int id, {String? key});
+  Future<void> reject(int id, {String? note, String? key});
+  Future<Person> merge(int duplicateId, int targetId, {String? key});
   Future<bool> hideSensitiveForMembers();
-  Future<bool> setHideSensitiveForMembers(bool hide);
+  Future<bool> setHideSensitiveForMembers(bool hide, {String? key});
   Future<ExportJob> startExport(String format);
   Future<ExportJob> exportStatus(int id);
-  Future<List<UserAccount>> users();
-  Future<UserAccount> createUser(Map<String, dynamic> fields);
-  Future<UserAccount> updateUser(int id, Map<String, dynamic> fields);
-
-  /// What one account added and changed, newest first (super admin).
-  Future<UserActivity> userActivity(int userId);
+  Future<UserAccount> createUser(Map<String, dynamic> fields, {String? key});
+  Future<UserAccount> updateUser(int id, Map<String, dynamic> fields, {String? key});
+  Future<void> changePassword(String current, String next, {String? key});
 }

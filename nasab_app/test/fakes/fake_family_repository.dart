@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:nasab_app/core/api_exception.dart';
+import 'package:nasab_app/data/offline_pack.dart';
 import 'package:nasab_app/data/repositories/family_repository.dart';
 import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/models/family_event.dart';
@@ -29,6 +33,10 @@ class FakeFamilyRepository implements FamilyRepository {
   /// Writes queue instead of applying (member behaviour).
   bool queueWrites = false;
 
+  /// Who is signed in: the server gives the accounts and the history to a super
+  /// admin only.
+  String role = 'super_admin';
+
   /// Fields the server masks on the person card.
   List<String> maskedOnCard = const [];
   PersonCan can = const PersonCan(update: true, direct: true, addChild: true);
@@ -50,6 +58,8 @@ class FakeFamilyRepository implements FamilyRepository {
   /// Answers already given, by idempotency key (like the server's middleware).
   final Map<String, Object> answered = {};
 
+  /// Every write passes here, as it passes the server's middleware: without a
+  /// connection nothing is applied, and a key is applied once.
   Future<T> _once<T extends Object>(String? key, Future<T> Function() write) async {
     onWrite?.call();
     if (key != null && answered[key] is T) {
@@ -57,6 +67,7 @@ class FakeFamilyRepository implements FamilyRepository {
       if (loseAnswers) throw const ApiException(0, ApiException.connection);
       return answered[key]! as T;
     }
+    await _maybeFail();
     final answer = await write();
     if (key != null) answered[key] = answer;
     if (loseNextAnswer) {
@@ -76,6 +87,14 @@ class FakeFamilyRepository implements FamilyRepository {
   void _check() {
     if (offline) throw const ApiException(0, ApiException.connection);
   }
+
+  static const _noRecord = ApiException(404, 'هذا السجل لم يعد موجوداً (ربما تم دمجه).');
+  static const _notFound = ApiException(404, 'العنصر غير موجود.');
+
+  Person _person(int id) => persons[id] ?? (throw _noRecord);
+
+  /// Deltas from before this version are refused: what may be seen changed.
+  int _resetVersion = 0;
 
   /// Simulates another device editing a person.
   void serverEdit(Person p) {
@@ -116,7 +135,7 @@ class FakeFamilyRepository implements FamilyRepository {
   Future<TreeDelta> changes(int since) async {
     _check();
     changesCalls++;
-    if (gone || since > version) throw const ApiException(410, 'نسخة الشجرة غير معروفة.');
+    if (gone || since > version || since < _resetVersion) throw const ApiException(410, 'نسخة الشجرة غير معروفة.');
     final changed = _personVersion.entries.where((e) => e.value > since).map((e) => e.key).toSet();
     return TreeDelta(
       version: version,
@@ -144,14 +163,136 @@ class FakeFamilyRepository implements FamilyRepository {
     return full.copyWith(audioTitle: p.audioTitle, audioDuration: p.audioDuration, images: p.images);
   }
 
-  Future<WriteResult> _maybeFail() async {
+  Future<void> _maybeFail() async {
     final f = failNextWrite;
     if (f != null) {
       failNextWrite = null;
       throw f;
     }
     _check();
-    return const Queued(0, '');
+  }
+
+  // ---- What is beside the tree (`GET /offline`) ----
+
+  int packCalls = 0;
+
+  /// The sections that came with their data in the last answer.
+  List<String> packSent = const [];
+
+  /// Person id → the history rows, as the server sends them.
+  Map<int, List<Map<String, dynamic>>> historyRows = {};
+
+  static String? _iso(DateTime? d) => d?.toUtc().toIso8601String();
+
+  Map<String, List<Map<String, dynamic>>> _sections() {
+    final admin = role == 'super_admin';
+    return {
+      'media': [
+        for (final p in persons.values)
+          if (_hasNarration(p) || p.images.isNotEmpty)
+            {
+              'id': p.id,
+              'narration': _hasNarration(p)
+                  ? {'key': 'k${_narrationKey[p.id] ?? 0}', 'ext': 'mp3', 'title': p.audioTitle, 'duration_sec': 60}
+                  : null,
+              'images': [for (final i in p.images) {'id': i.id, 'title': i.title}],
+            },
+      ],
+      'requests': [
+        for (final r in requests)
+          {
+            'id': r.id,
+            'type': r.kind.name,
+            'status': r.status.name,
+            'person_id': r.personId,
+            'payload': r.payload,
+            'current': r.current,
+            'requested_by': {'name': r.requesterName},
+            'review_note': r.reviewNote,
+            'created_at': _iso(r.createdAt),
+          },
+      ],
+      if (!maskedOnCard.contains('phone'))
+        'private': [
+          for (final p in persons.values)
+            if (p.phone != null || p.nationalId != null) {'id': p.id, 'phone': p.phone, 'national_id': p.nationalId},
+        ],
+      if (admin) ...{
+        'users': [
+          for (final u in accounts)
+            {
+              'id': u.id,
+              'name': u.name,
+              'phone': u.phone,
+              'role': u.role.apiValue,
+              'role_label': u.roleLabel,
+              'scope_label': u.scopeLabel,
+              'is_active': u.isActive,
+              'branch_root_person_id': u.branchRootPersonId,
+              'linked_person_id': u.linkedPersonId,
+              'last_login_at': _iso(u.lastLoginAt),
+              'last_seen_at': _iso(u.lastSeenAt),
+            },
+        ],
+        'activity': [
+          for (final MapEntry(key: id, value: a) in activity.entries)
+            {
+              'user_id': id,
+              'data': [
+                for (final i in a.items)
+                  {
+                    'action': i.action,
+                    'person_id': i.personId,
+                    'person_name': i.personName,
+                    'fields': i.fields,
+                    'status': i.status?.name,
+                    'note': i.note,
+                    'detail': i.detail,
+                    'created_at': _iso(i.createdAt),
+                  },
+              ],
+              'meta': {'added': a.added, 'edited': a.edited, 'pending': a.pending, 'truncated': a.truncated},
+            },
+        ],
+        'history': [for (final e in historyRows.entries) {'person_id': e.key, 'data': e.value}],
+      },
+    };
+  }
+
+  @override
+  Future<OfflinePack> offlinePack(OfflinePack? held) async {
+    _check();
+    packCalls++;
+    final known = held?.hashes ?? const {};
+    final answer = <String, dynamic>{};
+    packSent = [];
+    for (final MapEntry(key: name, value: rows) in _sections().entries) {
+      final text = jsonEncode(rows);
+      final hash = '${text.length}-${text.hashCode}';
+      final same = known[name] == hash;
+      answer[name] = {'hash': hash, if (!same) 'data': jsonDecode(text)};
+      if (!same) packSent = [...packSent, name];
+    }
+    return (held ?? OfflinePack(const {})).updatedWith(answer);
+  }
+
+  static bool _hasNarration(Person p) => p.hasNarration || p.audioTitle != null;
+
+  final Map<int, int> _narrationKey = {};
+
+  /// The files on the server, by the name the device keeps them under.
+  final Map<String, List<int>> uploaded = {};
+  int fileCalls = 0;
+
+  @override
+  Future<Uint8List> file(MediaFile f) async {
+    _check();
+    fileCalls++;
+    final exists = f.isImage
+        ? persons.values.any((p) => p.images.any((i) => i.id == f.id))
+        : persons.containsKey(f.id) && _hasNarration(persons[f.id]!);
+    if (!exists) throw _notFound;
+    return Uint8List.fromList(uploaded[f.isImage ? 'img_${f.id}' : 'nar_${f.id}'] ?? [f.id]);
   }
 
   @override
@@ -159,7 +300,6 @@ class FakeFamilyRepository implements FamilyRepository {
       _once(key, () => _createPerson(fields));
 
   Future<WriteResult> _createPerson(Map<String, dynamic> fields) async {
-    await _maybeFail();
     writes.add({'create': fields});
     if (queueWrites) return const Queued(1, 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.');
     final id = persons.keys.fold(0, (m, k) => k > m ? k : m) + 1;
@@ -177,16 +317,20 @@ class FakeFamilyRepository implements FamilyRepository {
   bool checkVersions = false;
 
   Future<WriteResult> _updatePerson(int id, Map<String, dynamic> fields, int version) async {
-    await _maybeFail();
-    if (checkVersions && persons[id]!.version != version) {
+    if (checkVersions && _person(id).version != version) {
       throw const ApiException(409, 'تم تعديل هذا السجل من مستخدم آخر، حدّث الصفحة.');
     }
     writes.add({'update': id, 'fields': fields, 'version': version});
     if (queueWrites) return const Queued(2, 'تم إرسال التعديل إلى قائمة الاعتماد المركزي.');
-    final merged = {...persons[id]!.toApiLite(), ...persons[id]!.toApiFields(), ...fields, 'version': version + 1};
-    final p = Person.fromApi(merged);
+    final p = _edited(id, fields, version + 1);
     serverEdit(p);
     return Applied(p, 'تم حفظ التعديلات.');
+  }
+
+  Person _edited(int id, Map<String, dynamic> fields, int version) {
+    final old = _person(id);
+    return Person.fromApi({...old.toApiLite(), ...old.toApiFields(), ...fields, 'version': version})
+        .copyWith(audioTitle: old.audioTitle, audioDuration: old.audioDuration, images: old.images);
   }
 
   @override
@@ -194,7 +338,6 @@ class FakeFamilyRepository implements FamilyRepository {
       _once(key, () => _addMarriage(fatherId, wifeName, inside, wifeId));
 
   Future<Marriage> _addMarriage(int fatherId, String wifeName, bool inside, int? wifeId) async {
-    _check();
     final id = marriages.keys.fold(100, (m, k) => k > m ? k : m) + 1;
     final m = Marriage(
       id: id,
@@ -204,8 +347,7 @@ class FakeFamilyRepository implements FamilyRepository {
       originType: inside ? Marriage.insideLabel : Marriage.outsideLabel,
       order: marriages.values.where((e) => e.husbandId == fatherId).length + 1,
     );
-    marriages[id] = m;
-    version++;
+    serverEditMarriage(m);
     return m;
   }
 
@@ -214,7 +356,6 @@ class FakeFamilyRepository implements FamilyRepository {
       _once(key, () => _updateMarriage(id, fields, version));
 
   Future<Marriage> _updateMarriage(int id, Map<String, dynamic> fields, int version) async {
-    _check();
     writes.add({'marriage': id, 'fields': fields, 'version': version});
     final m = marriages[id]!;
     if (checkVersions && m.version != version) {
@@ -229,24 +370,25 @@ class FakeFamilyRepository implements FamilyRepository {
       order: m.order,
       version: m.version + 1,
     );
-    marriages[id] = updated;
-    this.version++;
+    serverEditMarriage(updated);
     return updated;
   }
 
   @override
-  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname}) async {
-    _check();
+  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key}) => _once(key, () async {
+    final child = _person(childId);
+    if (child.fatherId != null) throw const ApiException(422, 'لهذا الاسم أب مسجل بالفعل.');
+    writes.add({'father': childId, 'name': name});
     final id = persons.keys.fold(0, (m, k) => k > m ? k : m) + 1;
-    final father = Person(id: id, firstName: name, nickname: nickname, isAlive: false, stage: persons[childId]!.stage);
+    final father = Person(id: id, firstName: name, nickname: nickname, isAlive: false, stage: child.stage);
     serverEdit(father);
-    serverEdit(persons[childId]!.copyWith(fatherId: id));
-    return Applied(father, 'تمت إضافة ${father.firstName} أبًا لـ ${persons[childId]!.firstName}.');
-  }
+    serverEdit(child.copyWith(fatherId: id));
+    return Applied(father, 'تمت إضافة ${father.firstName} أبًا لـ ${child.firstName}.');
+  });
 
   @override
-  Future<String> deletePerson(int id) async {
-    _check();
+  Future<String> deletePerson(int id, {List<int>? known, String? key}) => _once(key, () async {
+    _person(id);
     final ids = <int>{id};
     var grew = true;
     while (grew) {
@@ -255,54 +397,62 @@ class FakeFamilyRepository implements FamilyRepository {
         if (p.fatherId != null && ids.contains(p.fatherId) && ids.add(p.id)) grew = true;
       }
     }
+    final added = known == null ? 0 : ids.difference(known.toSet()).length;
+    if (added > 0) {
+      throw ApiException(409, 'أُضيف إلى هذه الذرية بعد قرارك ($added). راجعها ثم أعد الحذف.');
+    }
+    writes.add({'delete': id, 'known': known});
     for (final i in ids) {
       serverDelete(i);
     }
     return ids.length == 1 ? 'تم حذف الاسم وكل بياناته.' : 'تم حذف الاسم وذريته (${ids.length}) وكل بياناتهم.';
-  }
+  });
 
   @override
   Future<Person> uploadNarration(int personId, List<int> bytes, String filename, String title,
-      {int? durationSec, void Function(double progress)? onProgress}) async {
-    _check();
+      {int? durationSec, void Function(double progress)? onProgress, String? key}) => _once(key, () async {
     onProgress?.call(1);
-    final p = persons[personId]!.copyWith(audioTitle: title, audioDuration: '01:00', hasNarration: true);
+    writes.add({'narration': personId, 'title': title});
+    uploaded['nar_$personId'] = bytes;
+    _narrationKey.update(personId, (n) => n + 1, ifAbsent: () => 1);
+    final p = _person(personId).copyWith(audioTitle: title, audioDuration: '01:00', hasNarration: true);
     serverEdit(p);
     return p;
-  }
+  });
 
   @override
-  Future<Person> deleteNarration(int personId) async {
-    final p = persons[personId]!.copyWith(audioTitle: null, audioDuration: null, hasNarration: false);
+  Future<Person> deleteNarration(int personId, {String? key}) => _once(key, () async {
+    if (!_hasNarration(_person(personId))) throw _notFound;
+    writes.add({'narration_deleted': personId});
+    final p = _person(personId).copyWith(audioTitle: null, audioDuration: null, hasNarration: false);
     serverEdit(p);
     return p;
-  }
+  });
 
   @override
   Future<Person> uploadImage(int personId, List<int> bytes, String filename, String title,
-      {void Function(double progress)? onProgress}) async {
-    _check();
+      {void Function(double progress)? onProgress, String? key}) => _once(key, () async {
     onProgress?.call(1);
-    final p = persons[personId]!;
-    final next = p.images.fold(0, (m, i) => i.id > m ? i.id : m) + 1;
+    final p = _person(personId);
+    writes.add({'image': personId, 'title': title});
+    final next = persons.values.expand((p) => p.images).fold(0, (m, i) => i.id > m ? i.id : m) + 1;
+    uploaded['img_$next'] = bytes;
     final saved = p.copyWith(
       images: [...p.images, SourceImage(id: next, title: title, url: 'https://api.test/person-images/$next')],
     );
     serverEdit(saved);
     return saved;
-  }
+  });
 
   @override
-  Future<Person> deleteImage(int personId, int imageId) async {
-    _check();
-    final p = persons[personId]!;
+  Future<Person> deleteImage(int personId, int imageId, {String? key}) => _once(key, () async {
+    final p = _person(personId);
+    if (!p.images.any((i) => i.id == imageId)) throw _notFound;
+    writes.add({'image_deleted': imageId});
     final saved = p.copyWith(images: [for (final i in p.images) if (i.id != imageId) i]);
     serverEdit(saved);
     return saved;
-  }
-
-  @override
-  Future<List<AuditEntry>> auditLogs({int? personId}) async => const [];
+  });
 
   @override
   Future<List<FamilyEvent>> events() async {
@@ -311,15 +461,26 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<FamilyEvent> postEvent({required EventType type, required String title, String? details, DateTime? date}) async {
-    _check();
-    final e = FamilyEvent(id: eventList.length + 10, type: type, title: title, details: details ?? '', date: 'اليوم', canDelete: true);
+  Future<FamilyEvent> postEvent(Map<String, dynamic> fields, {String? key}) => _once(key, () async {
+    writes.add({'event': fields});
+    final e = FamilyEvent.fromApi({
+      ...fields,
+      'id': eventList.fold(10, (m, e) => e.id > m ? e.id : m) + 1,
+      'author': {'name': 'مدير'},
+      'can_delete': true,
+      'created_at': DateTime.now().toIso8601String(),
+    });
     eventList = [e, ...eventList];
     return e;
-  }
+  });
 
   @override
-  Future<void> deleteEvent(int id) async => eventList = eventList.where((e) => e.id != id).toList();
+  Future<void> deleteEvent(int id, {String? key}) => _once(key, () async {
+    if (!eventList.any((e) => e.id == id)) throw _notFound;
+    writes.add({'event_deleted': id});
+    eventList = eventList.where((e) => e.id != id).toList();
+    return true;
+  });
 
   @override
   Future<Map<String, int>> locations() async {
@@ -338,77 +499,143 @@ class FakeFamilyRepository implements FamilyRepository {
     return requests.where((r) => r.status == RequestStatus.pending).length;
   }
 
-  @override
-  Future<List<ChangeRequestItem>> changeRequests({RequestStatus? status, bool mine = false}) async =>
-      requests.where((r) => status == null || r.status == status).toList();
+  /// Requests already decided: what became of them, and the person who resulted.
+  final Map<int, (RequestStatus, int?)> decided = {};
 
-  @override
-  Future<(ChangeRequestItem, String?)> approve(int id) async {
-    final r = requests.firstWhere((e) => e.id == id);
+  ChangeRequestItem _pendingRequest(int id) {
+    if (decided[id] case (final status, final person)?) {
+      throw ApiException(
+        409,
+        'تمت معالجة هذا الطلب مسبقاً.',
+        body: {'status': status.name, 'resulting_person_id': person},
+      );
+    }
+    return requests.where((r) => r.id == id).firstOrNull ?? (throw _notFound);
+  }
+
+  /// Decides request [id] as another approver would.
+  int? serverDecide(int id, {required bool approve}) {
+    final r = _pendingRequest(id);
+    int? result;
+    if (approve) {
+      result = r.personId ?? persons.keys.fold(0, (m, k) => k > m ? k : m) + 1;
+      serverEdit(
+        r.kind == RequestKind.add
+            ? Person.fromApi({...r.payload, 'id': result, 'version': 1})
+            : _edited(result, r.payload, _person(result).version + 1),
+      );
+    }
     requests = requests.where((e) => e.id != id).toList();
-    return (r, null);
+    decided[id] = (approve ? RequestStatus.approved : RequestStatus.rejected, result);
+    return result;
   }
 
   @override
-  Future<ChangeRequestItem> reject(int id, {String? note}) async {
-    final r = requests.firstWhere((e) => e.id == id);
-    requests = requests.where((e) => e.id != id).toList();
-    return r;
-  }
+  Future<(int, String?)> approve(int id, {String? key}) => _once(key, () async {
+    final result = serverDecide(id, approve: true)!;
+    writes.add({'approve': id});
+    return (result, null);
+  });
 
   @override
-  Future<Person> merge(int duplicateId, int targetId) async {
+  Future<void> reject(int id, {String? note, String? key}) => _once(key, () async {
+    serverDecide(id, approve: false);
+    writes.add({'reject': id, 'note': note});
+    return true;
+  });
+
+  @override
+  Future<Person> merge(int duplicateId, int targetId, {String? key}) => _once(key, () async {
+    _person(duplicateId);
+    _person(targetId);
+    writes.add({'merge': duplicateId, 'target': targetId});
     for (final p in persons.values.where((p) => p.fatherId == duplicateId).toList()) {
       serverEdit(p.copyWith(fatherId: targetId));
     }
     serverDelete(duplicateId);
     return persons[targetId]!;
+  });
+
+  @override
+  Future<bool> hideSensitiveForMembers() async {
+    _check();
+    return hideSensitive;
   }
 
   @override
-  Future<bool> hideSensitiveForMembers() async => hideSensitive;
-
-  @override
-  Future<bool> setHideSensitiveForMembers(bool hide) async => hideSensitive = hide;
+  Future<bool> setHideSensitiveForMembers(bool hide, {String? key}) => _once(key, () async {
+    writes.add({'hide': hide});
+    if (hide != hideSensitive) _resetVersion = ++version;
+    return hideSensitive = hide;
+  });
 
   int exportPolls = 0;
 
   @override
-  Future<ExportJob> startExport(String format) async => const ExportJob(id: 1, status: 'queued');
+  Future<ExportJob> startExport(String format) async {
+    _check();
+    return const ExportJob(id: 1, status: 'queued');
+  }
 
   @override
   Future<ExportJob> exportStatus(int id) async {
+    _check();
     exportPolls++;
     return ExportJob(id: id, status: 'done', downloadUrl: 'https://api.test/exports/$id/download?signature=x');
   }
 
   List<UserAccount> accounts = [];
 
-  @override
-  Future<List<UserAccount>> users() async => accounts;
-
   /// What each account did, for the activity screen.
   Map<int, UserActivity> activity = {};
 
-  @override
-  Future<UserActivity> userActivity(int userId) async => activity[userId] ?? const UserActivity();
+  /// The password the signed-in account has now.
+  String password = 'password';
 
-  @override
-  Future<UserAccount> createUser(Map<String, dynamic> fields) async {
-    final u = UserAccount(
-      id: accounts.length + 1,
-      name: fields['name'] as String,
-      phone: fields['phone'] as String,
-      role: AppRole.fromApi(fields['role'] as String),
-      roleLabel: fields['role'] as String,
-      scopeLabel: '',
-      isActive: true,
-      branchRootPersonId: fields['branch_root_person_id'] as int?,
+  UserAccount _account(int id, Map<String, dynamic> f, UserAccount? old) {
+    if (accounts.any((u) => u.id != id && u.phone == f['phone'])) {
+      const taken = 'رقم الهاتف مستخدم لحساب آخر.';
+      throw const ApiException(422, taken, fieldErrors: {'phone': [taken]});
+    }
+    final role = f['role'] == null ? old!.role : AppRole.fromApi(f['role'] as String);
+    return UserAccount(
+      id: id,
+      name: f['name'] as String? ?? old!.name,
+      phone: f['phone'] as String? ?? old!.phone,
+      role: role,
+      roleLabel: role.label,
+      scopeLabel: role.scopeLabel,
+      isActive: f['is_active'] as bool? ?? old?.isActive ?? true,
+      branchRootPersonId: f.containsKey('branch_root_person_id') ? f['branch_root_person_id'] as int? : old?.branchRootPersonId,
+      linkedPersonId: f.containsKey('linked_person_id') ? f['linked_person_id'] as int? : old?.linkedPersonId,
     );
-    accounts = [...accounts, u];
-    return u;
   }
 
   @override
-  Future<UserAccount> updateUser(int id, Map<String, dynamic> fields) async => accounts.firstWhere((u) => u.id == id);
+  Future<UserAccount> createUser(Map<String, dynamic> fields, {String? key}) => _once(key, () async {
+    final u = _account(accounts.fold(0, (m, u) => u.id > m ? u.id : m) + 1, fields, null);
+    writes.add({'user': u.id, 'fields': fields});
+    accounts = [...accounts, u];
+    return u;
+  });
+
+  @override
+  Future<UserAccount> updateUser(int id, Map<String, dynamic> fields, {String? key}) => _once(key, () async {
+    final old = accounts.where((u) => u.id == id).firstOrNull ?? (throw _notFound);
+    final u = _account(id, fields, old);
+    writes.add({'user': id, 'fields': fields});
+    accounts = [for (final a in accounts) a.id == id ? u : a];
+    return u;
+  });
+
+  @override
+  Future<void> changePassword(String current, String next, {String? key}) => _once(key, () async {
+    if (current != password) {
+      const wrong = 'كلمة المرور الحالية غير صحيحة.';
+      throw const ApiException(422, wrong, fieldErrors: {'current_password': [wrong]});
+    }
+    writes.add({'password': next});
+    password = next;
+    return true;
+  });
 }

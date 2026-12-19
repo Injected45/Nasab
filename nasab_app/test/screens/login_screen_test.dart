@@ -1,33 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/core/token_store.dart';
+import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/screens/auth_gate.dart';
 import 'package:nasab_app/state/auth_store.dart';
+import 'package:nasab_app/state/family_store.dart';
 import 'package:nasab_app/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 
 import '../fakes/fake_auth_api.dart';
+import '../fakes/fake_family_repository.dart';
 
 void main() {
+  late MemorySnapshotCache cache;
+  late MemorySnapshotCache vault;
+  setUp(() {
+    cache = MemorySnapshotCache();
+    vault = MemorySnapshotCache();
+  });
+
+  Widget app(AuthStore auth, Widget home) => MultiProvider(
+    providers: [
+      ChangeNotifierProvider.value(value: auth),
+      ChangeNotifierProvider.value(value: FamilyStore(repo: FakeFamilyRepository(), cache: cache, vault: vault)),
+    ],
+    child: MaterialApp(theme: AppTheme.light(), home: home),
+  );
 
   late AuthStore auth;
   late MemoryTokenStore tokens;
   late FakeAuthApi api;
 
-  Future<void> pump(WidgetTester tester, {String? savedToken}) async {
+  Future<void> pump(WidgetTester tester, {String? savedToken, bool tokenValid = true}) async {
     tokens = MemoryTokenStore();
     if (savedToken != null) await tokens.write(savedToken);
-    api = FakeAuthApi();
+    api = FakeAuthApi()..tokenValid = tokenValid;
     auth = AuthStore(api, tokens);
     await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: auth,
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: const Directionality(
-            textDirection: TextDirection.rtl,
-            child: AuthGate(signedIn: Scaffold(body: Text('HOME'))),
-          ),
+      app(
+        auth,
+        const Directionality(
+          textDirection: TextDirection.rtl,
+          child: AuthGate(signedIn: Scaffold(body: Text('HOME'))),
         ),
       ),
     );
@@ -99,19 +113,28 @@ void main() {
     await tokens.writeMe(meJson);
     api = FakeAuthApi()..offline = true;
     auth = AuthStore(api, tokens);
-    await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: auth,
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: const AuthGate(signedIn: Scaffold(body: Text('HOME'))),
-        ),
-      ),
-    );
+    await cache.write({'owner': '1'});
+    await tester.pumpWidget(app(auth, const AuthGate(signedIn: Scaffold(body: Text('HOME')))));
     await auth.bootstrap();
     await tester.pumpAndSettle();
     expect(find.text('HOME'), findsOneWidget);
     expect(auth.me!.name, 'مدير');
+    expect(cache.data, isNotNull);
+  });
+
+  // The account was stopped while the app was closed: the session, and with it
+  // the tree, is never opened, and yet what it left on the device must go.
+  testWidgets('a token refused at launch takes the private data with it', (tester) async {
+    await cache.write({'owner': '1'});
+    await cache.named('pack').write({'owner': '1'});
+    await vault.named('pack').write({'owner': '1'});
+    await cache.named('outbox_1').write({'ops': <Object>[]});
+    await pump(tester, savedToken: 'saved', tokenValid: false);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+    expect(cache.data, isNull);
+    expect(cache.named('pack').data, isNull);
+    expect(vault.named('pack').data, isNull);
+    expect(cache.named('outbox_1').data, isNotNull, reason: 'unsent work stays for when he signs in again');
   });
 
   testWidgets('a 401 forgets the saved token and profile', (tester) async {

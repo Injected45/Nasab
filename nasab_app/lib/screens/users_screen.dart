@@ -19,29 +19,26 @@ class UsersScreen extends StatefulWidget {
 }
 
 class _UsersScreenState extends State<UsersScreen> {
-  late Future<List<UserAccount>> _users = context.read<FamilyRepository>().users();
-
-  void _reload() {
-    // Block body: a setState closure must not return the Future it assigns.
-    setState(() {
-      _users = context.read<FamilyRepository>().users();
-    });
+  @override
+  void initState() {
+    super.initState();
+    final store = context.read<FamilyStore>();
+    // What each account did last is not in the tree: ask for it now.
+    WidgetsBinding.instance.addPostFrameCallback((_) => store.refreshLists());
   }
 
-  Future<void> _edit([UserAccount? user]) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: AppColors.sand50,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (_) => _UserForm(user: user),
-    );
-    if (saved == true) _reload();
-  }
+  Future<void> _edit([UserAccount? user]) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: AppColors.sand50,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    builder: (_) => _UserForm(user: user),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final store = context.watch<FamilyStore>();
     return Scaffold(
       appBar: AppBar(title: const Text('إدارة المستخدمين')),
       floatingActionButton: FloatingActionButton.extended(
@@ -50,16 +47,16 @@ class _UsersScreenState extends State<UsersScreen> {
         label: const Text('دعوة عضو'),
       ),
       body: RefreshIndicator(
-        onRefresh: () async => _reload(),
-        child: FutureBuilder<List<UserAccount>>(
-          future: _users,
-          builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-            if (snap.hasError) {
-              final msg = snap.error is ApiException ? (snap.error as ApiException).message : 'تعذر تحميل المستخدمين.';
-              return ListView(children: [Padding(padding: const EdgeInsets.all(24), child: EmptyHint(msg))]);
+        onRefresh: store.refreshLists,
+        child: Builder(
+          builder: (context) {
+            if (!store.hasLists) {
+              if (store.syncing) return const Center(child: CircularProgressIndicator());
+              return ListView(
+                children: const [Padding(padding: EdgeInsets.all(24), child: EmptyHint('تعذر تحميل المستخدمين.'))],
+              );
             }
-            final users = snap.data!;
+            final users = store.users;
             final never = users.where((u) => u.lastLoginAt == null).length;
             return ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
@@ -88,6 +85,11 @@ class _UsersScreenState extends State<UsersScreen> {
                         // Under the name, not beside it: it left no room on a narrow phone.
                         Text(u.phone, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 12, color: AppColors.ink500)),
                         const SizedBox(height: 4),
+                        if (store.isUnsentAccount(u.id))
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 4),
+                            child: PillBadge('لم يُرسل بعد', tone: BadgeTone.gold, icon: Icons.cloud_upload_outlined),
+                          ),
                         _LoginState(u.lastSeenAt ?? u.lastLoginAt),
                         TextButton.icon(
                           style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
@@ -176,16 +178,11 @@ class _UserFormState extends State<_UserForm> {
       if (!_isNew) 'is_active': _active,
       if (_password.text.isNotEmpty) 'password': _password.text,
     };
-    final repo = context.read<FamilyRepository>();
     try {
-      if (_isNew) {
-        await repo.createUser(fields);
-      } else {
-        await repo.updateUser(widget.user!.id, fields);
-      }
+      final done = await context.read<FamilyStore>().saveAccount(widget.user, fields);
       if (!mounted) return;
-      showToast(context, _isNew ? 'تم إنشاء الحساب. شارك رقم الهاتف وكلمة المرور مع صاحبه.' : 'تم حفظ الحساب.');
-      Navigator.pop(context, true);
+      showToast(context, done);
+      Navigator.pop(context);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {

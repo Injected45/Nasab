@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/repositories/family_repository.dart';
-import '../domain/genealogy.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
 import '../state/outbox.dart';
@@ -60,31 +59,76 @@ class _UnsentTile extends StatelessWidget {
   const _UnsentTile(this.op, {super.key});
   final PendingOp op;
 
-  static String _name(FamilyStore store, Object? id) {
-    if (id is! int) return '—';
-    final known = store.genealogy.byId(id)?.firstName;
-    if (known != null) return known;
-    // Added here and refused, so not in the tree: the name it was given.
-    final added = store.unsent.where((o) => o.kind == OpKind.createPerson && o.id == id).firstOrNull;
-    return added?.fields['first_name'] as String? ?? 'سجل غير موجود';
+  static String _name(FamilyStore store, Object? id) =>
+      id is! int ? '—' : store.nameOf(id) ?? 'سجل غير موجود';
+
+  static String _adding(FamilyStore store, Map<String, dynamic> f) {
+    final parent = f['father_id'] ?? f['mother_id'];
+    final link = f['gender'] == Gender.female.name ? 'بنت' : 'ابن';
+    return 'إضافة «${f['first_name']}»${parent == null ? '' : ' $link ${_name(store, parent)}'}';
   }
 
   String _subject(FamilyStore store) {
     final f = op.fields;
-    final Genealogy g = store.genealogy;
     switch (op.kind) {
       case OpKind.createPerson:
-        final parent = f['father_id'] ?? f['mother_id'];
-        final link = f['gender'] == Gender.female.name ? 'بنت' : 'ابن';
-        return 'إضافة «${f['first_name']}»${parent == null ? '' : ' $link ${_name(store, parent)}'}';
+        return _adding(store, f);
       case OpKind.updatePerson:
         return 'تعديل «${_name(store, op.id)}»';
       case OpKind.addMarriage:
         return 'إضافة الزوجة «${f['wife_name']}» إلى ${_name(store, f['husband_id'])}';
       case OpKind.updateMarriage:
-        return 'تعديل الزوجة «${g.marriageById(op.id)?.wifeName ?? f['wife_name'] ?? '—'}»';
+        return 'تعديل الزوجة «${store.genealogy.marriageById(op.id)?.wifeName ?? f['wife_name'] ?? '—'}»';
+      case OpKind.addFather:
+        return 'إضافة «${f['first_name']}» أبًا لـ ${_name(store, f['child_id'])}';
+      case OpKind.deletePerson:
+        final n = (f['known'] as List).length - 1;
+        return 'حذف «${_name(store, op.id)}»${n == 0 ? '' : ' وذريته ($n)'}';
+      case OpKind.mergePerson:
+        return 'دمج «${_name(store, op.id)}» في «${_name(store, f['target_id'])}»';
+      case OpKind.approveAdd:
+        return 'اعتماد طلب: ${_adding(store, f)}';
+      case OpKind.approveEdit:
+        return 'اعتماد طلب: تعديل «${_name(store, op.id)}»';
+      case OpKind.rejectRequest:
+        final r = store.requestById(op.id);
+        if (r == null) return 'رفض طلب';
+        return 'رفض طلب: ${r.kind == RequestKind.add ? _adding(store, r.payload) : 'تعديل «${_name(store, r.personId)}»'}';
+      case OpKind.postEvent:
+        return 'نشر إشعار «${f['title']}»';
+      case OpKind.deleteEvent:
+        return 'حذف الإشعار «${store.eventById(op.id)?.title ?? '—'}»';
+      case OpKind.createUser:
+        return 'إنشاء حساب «${f['name']}»';
+      case OpKind.updateUser:
+        return 'تعديل حساب «${store.userById(op.id)?.name ?? f['name'] ?? '—'}»';
+      case OpKind.setPrivacy:
+        return f['hide_sensitive_for_members'] == true
+            ? 'إخفاء البيانات الحساسة عن الأعضاء'
+            : 'إتاحة البيانات الحساسة للأعضاء';
+      case OpKind.changePassword:
+        return 'تغيير كلمة المرور';
+      case OpKind.uploadImage:
+        return 'رفع صورة مصدر «${f['title']}» إلى ${_name(store, op.personId)}';
+      case OpKind.deleteImage:
+        return 'حذف صورة مصدر من ${_name(store, op.personId)}';
+      case OpKind.uploadNarration:
+        return 'رفع مروية «${f['title']}» إلى ${_name(store, op.id)}';
+      case OpKind.deleteNarration:
+        return 'حذف مروية ${_name(store, op.id)}';
     }
   }
+
+  /// What an edit of an account touches, by name only.
+  static const _accountFields = {
+    'name': 'الاسم',
+    'phone': 'الهاتف',
+    'role': 'الدور',
+    'branch_root_person_id': 'الفرع',
+    'linked_person_id': 'الشخص المرتبط',
+    'is_active': 'الحالة',
+    'password': 'كلمة المرور',
+  };
 
   static String _show(FamilyStore store, String field, Object? v) {
     if (v == null || v == '') return '—';
@@ -103,7 +147,8 @@ class _UnsentTile extends StatelessWidget {
     final store = context.watch<FamilyStore>();
     const small = TextStyle(color: AppColors.ink500, fontSize: 13);
     final conflict = op.current != null;
-    final edit = op.kind == OpKind.updatePerson || op.kind == OpKind.updateMarriage;
+    final edit = op.kind.versioned || op.kind == OpKind.approveEdit;
+    final account = op.kind == OpKind.updateUser ? [for (final k in op.fields.keys) ?_accountFields[k]] : const <String>[];
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -126,6 +171,8 @@ class _UnsentTile extends StatelessWidget {
           ),
           if (op.review && !op.refused)
             const Padding(padding: EdgeInsets.only(top: 4), child: Text('يُرسل للمراجعة المركزية.', style: small)),
+          if (account.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text('تغيير: ${account.join('، ')}', style: small)),
           if (edit)
             for (final e in op.fields.entries)
               Padding(
@@ -147,7 +194,7 @@ class _UnsentTile extends StatelessWidget {
           Wrap(
             spacing: 8,
             children: [
-              if (op.refused)
+              if (op.refused && FamilyStore.canRetry(op))
                 TextButton(
                   onPressed: () => store.retryUnsent(op.key),
                   child: Text(conflict ? 'حفظ تعديلي' : 'إعادة المحاولة'),

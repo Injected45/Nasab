@@ -45,17 +45,21 @@ void main() {
   }
 
   testWidgets('a person page opens offline without an error, and can be edited', (tester) async {
-    final store = await pumpThenLoseConnection(tester, size: const Size(430, 1900));
+    final store = await pumpThenLoseConnection(tester, size: const Size(430, 2800));
     await openCard(tester, 7);
     expect(find.text(ApiException.connection), findsNothing);
-    expect(find.textContaining('بلا اتصال: رقم الهاتف'), findsOneWidget);
-    expect(find.text('محجوب حسب الصلاحية'), findsNothing, reason: 'not hidden from him, only not on the device');
+    expect(find.textContaining('بلا اتصال'), findsNothing, reason: 'nothing is missing');
+    expect(find.text(repo.persons[7]!.phone!), findsOneWidget);
+    expect(find.text(repo.persons[7]!.audioTitle!), findsOneWidget);
+    expect(find.text('رفع صورة'), findsOneWidget);
+    expect(find.text('لا توجد تغييرات مسجلة.'), findsOneWidget);
 
     await tester.tap(find.text('تعديل'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, 'الاسم الأول الرسمي *').first, 'المهدي الجديد');
     await tester.ensureVisible(find.text('رقم الهاتف (بيانات حساسة)'));
-    expect(find.text('يظهر ويُعدَّل عند عودة الاتصال.'), findsWidgets);
+    expect(find.text('يظهر ويُعدَّل عند عودة الاتصال.'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextFormField, 'رقم الهاتف (بيانات حساسة)').first, '+218915550188');
     await tester.ensureVisible(find.text('حفظ مباشرة في الشجرة'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('حفظ مباشرة في الشجرة'));
@@ -64,6 +68,7 @@ void main() {
     expect(find.text(kSavedOnDevice), findsOneWidget);
     expect(find.text('لم يُرسل بعد'), findsOneWidget);
     expect(find.text('المهدي الجديد'), findsWidgets);
+    expect(find.text('+218915550188'), findsOneWidget);
     expect(store.unsentCount, 1);
 
     // The connection returns by itself: nobody touches anything.
@@ -74,7 +79,32 @@ void main() {
     expect(repo.persons[7]!.firstName, 'المهدي الجديد');
     expect(find.text('لم يُرسل بعد'), findsNothing);
     expect(find.textContaining('بلا اتصال'), findsNothing);
-    expect(find.text(repo.persons[7]!.phone!), findsOneWidget);
+    expect(repo.persons[7]!.phone, '+218915550188');
+    expect(find.text('+218915550188'), findsOneWidget);
+  });
+
+  // A phone updated from an older build and opened before it has synced.
+  testWidgets('a device that never got the private fields says so', (tester) async {
+    final store = FamilyStore(repo: repo, cache: MemorySnapshotCache());
+    final me = Me.fromJson(meFor('super_admin'));
+    store.attachMe(me);
+    await store.start(owner: me.cacheOwner);
+    await store.cache.named('pack').clear();
+    await store.vault.named('pack').clear();
+    repo.offline = true;
+    tester.view.physicalSize = const Size(430, 1900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final old = FamilyStore(repo: repo, cache: store.cache, vault: store.vault);
+    await tester.pumpWidget(NasabApp(auth: await signedInAuth(me: meFor('super_admin')), store: old));
+    await tester.pumpAndSettle();
+    await openCard(tester, 7);
+    expect(find.textContaining('بلا اتصال: رقم الهاتف'), findsOneWidget);
+    expect(find.text('محجوب حسب الصلاحية'), findsNothing, reason: 'not hidden from him, only not on the device');
+    await tester.tap(find.text('تعديل'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('رقم الهاتف (بيانات حساسة)'));
+    expect(find.text('يظهر ويُعدَّل عند عودة الاتصال.'), findsWidgets);
   });
 
   testWidgets('a page that finds the connection gone turns to the device by itself', (tester) async {

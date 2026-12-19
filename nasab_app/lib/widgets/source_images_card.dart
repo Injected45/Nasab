@@ -1,11 +1,10 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../core/api_exception.dart';
-import '../data/repositories/family_repository.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -64,22 +63,17 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
     if (title == null || title.isEmpty || !mounted) return;
 
     setState(() => _uploadProgress = 0);
-    try {
-      await context.read<FamilyRepository>().uploadImage(
-        widget.person.id,
-        bytes,
-        name,
-        title,
-        onProgress: (v) => mounted ? setState(() => _uploadProgress = v) : null,
-      );
-      if (mounted) showToast(context, 'تم رفع الصورة.');
-      await widget.onChanged();
-      if (mounted) await context.read<FamilyStore>().refresh();
-    } on ApiException catch (e) {
-      if (mounted) showToast(context, e.fieldError('file') ?? e.fieldError('title') ?? e.message);
-    } finally {
-      if (mounted) setState(() => _uploadProgress = null);
-    }
+    final r = await context.read<FamilyStore>().uploadImage(
+      widget.person.id,
+      bytes,
+      name,
+      title,
+      onProgress: (v) => mounted ? setState(() => _uploadProgress = v) : null,
+    );
+    if (!mounted) return;
+    setState(() => _uploadProgress = null);
+    showToast(context, r.message);
+    if (r.ok) await widget.onChanged();
   }
 
   Future<void> _open(SourceImage image) async {
@@ -90,14 +84,10 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
       ),
     );
     if (delete != true || !mounted) return;
-    try {
-      await context.read<FamilyRepository>().deleteImage(widget.person.id, image.id);
-      if (mounted) showToast(context, 'تم حذف الصورة.');
-      await widget.onChanged();
-      if (mounted) await context.read<FamilyStore>().refresh();
-    } on ApiException catch (e) {
-      if (mounted) showToast(context, e.message);
-    }
+    final messenger = ScaffoldMessenger.of(context);
+    final r = await context.read<FamilyStore>().deleteImage(widget.person.id, image.id);
+    showToastOn(messenger, r.message);
+    if (r.ok) await widget.onChanged();
   }
 
   @override
@@ -171,6 +161,38 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
   }
 }
 
+/// [image] from the device's own copy when there is one, else from the server.
+/// [onMissing] is called for a link that failed (it may have expired); with
+/// neither a copy nor a link there is nothing to load again.
+class _Picture extends StatelessWidget {
+  const _Picture(this.image, {required this.fit, required this.missing, required this.onMissing, this.cacheWidth});
+  final SourceImage image;
+  final BoxFit fit;
+  final Widget missing;
+  final VoidCallback onMissing;
+  final int? cacheWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = image.path, url = image.url;
+    Widget online() => url == null
+        ? missing
+        : Image.network(
+            url,
+            fit: fit,
+            cacheWidth: cacheWidth,
+            loadingBuilder: (_, child, progress) =>
+                progress == null ? child : const Center(child: CircularProgressIndicator()),
+            errorBuilder: (_, _, _) {
+              onMissing();
+              return missing;
+            },
+          );
+    if (path == null) return online();
+    return Image.file(File(path), fit: fit, cacheWidth: cacheWidth, errorBuilder: (_, _, _) => online());
+  }
+}
+
 class _Thumbnail extends StatelessWidget {
   const _Thumbnail({super.key, required this.image, required this.onTap, required this.onError});
   final SourceImage image;
@@ -193,14 +215,12 @@ class _Thumbnail extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.gold500),
             ),
-            child: Image.network(
-              image.url,
+            child: _Picture(
+              image,
               fit: BoxFit.cover,
               cacheWidth: 300,
-              errorBuilder: (_, _, _) {
-                onError();
-                return const Icon(Icons.broken_image_outlined, color: AppColors.gold400);
-              },
+              onMissing: onError,
+              missing: const Icon(Icons.broken_image_outlined, color: AppColors.gold400),
             ),
           ),
           const SizedBox(height: 4),
@@ -262,17 +282,13 @@ class SourceImageScreen extends StatelessWidget {
     body: InteractiveViewer(
       maxScale: 8,
       child: SizedBox.expand(
-        child: Image.network(
-          image.url,
+        child: _Picture(
+          image,
           fit: BoxFit.contain,
-          loadingBuilder: (_, child, progress) =>
-              progress == null ? child : const Center(child: CircularProgressIndicator()),
-          errorBuilder: (_, _, _) {
-            onError();
-            return const Center(
-              child: Text('تعذّر تحميل الصورة. ارجع وافتحها من جديد.', style: TextStyle(color: Colors.white)),
-            );
-          },
+          onMissing: onError,
+          missing: const Center(
+            child: Text('تعذّر تحميل الصورة. ارجع وافتحها من جديد.', style: TextStyle(color: Colors.white)),
+          ),
         ),
       ),
     ),

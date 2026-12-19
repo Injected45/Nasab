@@ -21,7 +21,7 @@ Future<FamilyStore> pumpApp(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final store = FamilyStore(repo: repo ?? FakeFamilyRepository(), cache: MemorySnapshotCache());
+  final store = FamilyStore(repo: (repo ?? FakeFamilyRepository())..role = role, cache: MemorySnapshotCache());
   final auth = await signedInAuth(me: {...meFor(role), 'linked_person_id': 7});
   TreeScreen.defaultAnchor = 'baras';
   await tester.pumpWidget(NasabApp(auth: auth, store: store));
@@ -48,6 +48,7 @@ FamilyStore memoryStore({
 /// The app signed in as [role] (default super admin) over [store]; the
 /// store's intended selection becomes the account's linked person.
 Future<Widget> testApp(FamilyStore store, {String role = 'super_admin'}) async {
+  fakeOf(store).role = role;
   final auth = await signedInAuth(
     me: {...meFor(role), 'linked_person_id': _intendedSelection[store]},
   );

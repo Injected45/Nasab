@@ -122,7 +122,7 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
 
 `TreeVersion::bump()` row-locks the `settings.tree_version` counter until commit, so versions become visible in order. That ordering is what makes delta sync safe. Merges soft-delete the duplicate and set `merged_into_id`; nothing is hard-deleted.
 
-**Source pictures** (`person_images`: pages of a book or magazine about a person, several per person) sit on the `narrations` disk under `persons/{id}/images`, so backups and storage settings cover them. Direct writers upload and delete; everyone who can open the card reads them through signed URLs that expire after 30 minutes.
+**Source pictures** (`person_images`: pages of a book or magazine about a person, several per person) sit on the `narrations` disk under `persons/{id}/images`, so backups and storage settings cover them. Direct writers upload and delete; everyone who can open the card reads them through signed URLs that expire after 30 minutes, or (the app, to keep a copy) through `GET /person-images/{id}/file` and `GET /persons/{id}/narration/file` under its own sign-in.
 
 ### Sync protocol (app ⇄ API)
 The app holds the whole tree on the device:
@@ -137,21 +137,26 @@ Changing a user's role or branch revokes their tokens, so devices reload under t
 - A delta only re-sends rows that changed, so a device holding older rows never fills a new field. Whenever the fields of a row change, raise `FamilyStore.cacheFormat`: the next start shows the old cache at once, then reloads the whole tree.
 
 ### Offline work
-The app opens, shows everything and takes additions and edits of persons and marriages without a connection. Delete, merge, "add father", approvals, users, exports, uploads and posting events need one, and so does the first sign-in on a device.
+Everything works without a connection: viewing (also phones, pictures, recordings, requests, accounts and history) and every write, uploads and the password included. Only these need one: signing in (the first time on a device, and after a sign-out) and app updates. The web version is the exception: its page needs the internet to open, and a browser keeps no pictures, recordings, phones or accounts (`SecureSnapshotCache.named`), because its "secure storage" has the key beside the data.
+- **What is kept:** beside the tree, `GET /offline` (`OfflinePack` on both sides) gives in sections what the rows leave out, each filtered for the viewer by the server and re-sent only when its hash changed. A new screen that reads from the server needs its data there (and in `SensitiveDataLeakTest`), or it stays empty offline. Pictures and recordings are files in `MediaStore`.
+- **Private data:** phones, national ids, accounts, requests and passwords waiting to be sent lie only in the device's secure storage (the `vault`: `SecureSnapshotCache`), never in a plain file (an outbox of Build 38 held them in the open; the first start moves them). `PendingOp._private` lists the fields of a write that go there. Android backups are off for the same reason. A sign-out, a 401 or another account wipes everything but the unsent writes (`AuthGate` calls `FamilyStore.clear()`). An export made offline (`domain/exporters.dart`, which must give the same file as the server's exporters) is a plain file until the next start deletes it (`data/shared_exports.dart`).
 - **Outbox (`state/outbox.dart`):** a write the server could not be reached for is kept in its own file per account (`outbox_<user id>`, beside the tree cache) and laid over the server's rows, so the store has base rows (from the server) and view rows (base + outbox). It survives a restart and a sign-out; only sending or the user discards it.
 - **Sending:** in order, on the next `refresh()`. A write that was sent but not answered (`attempted`) is settled before the tree is read, or the person would show twice. `SessionScope` also tries every 15 s while something can be sent. A refused write stays, with the server's message, in `unsent_screen.dart` until the user tries again or discards it (with whatever depends on it).
 - **Local ids:** a person or marriage added offline has an id from `kLocalIdBase` (1e12) up. When it is sent, the outbox, the selection and open screens move to the real id (`Genealogy.aliases`). Never send a local id to the API, and check `isLocalId` before asking the server about a person.
-- **Never twice:** every create/update carries an `Idempotency-Key` (a UUID made once per write and repeated on every retry). The `Idempotency` middleware stores the key with the answer in the same transaction as the write and replays that answer for a repeated key. A refused write (4xx/5xx) keeps no key. A new write endpoint the app may call offline has to pass the key too.
-- **Conflicts:** an offline edit of a person someone else changed meanwhile is sent again on the new version when the two touched different fields; on the same field it waits for the user.
-- **Private data:** `phone` and `national_id` are still never cached from the server. One typed offline stays in the outbox file until it is sent.
+- **A new kind of write** is an `OpKind`: say which record it is about, check it in `FamilyStore._checkOffline` by the server's rules and with its messages, send it in `_send`, and show it in `FamilyView.apply`. What an approval will do is shown at once; a member's proposal is not.
+- **Files apart:** uploads and deletions of pictures and recordings (`OpKind.media`) are sent after the rest, one at a time, so that a large file on a bad line never holds back the names.
+- **Never twice:** every write carries an `Idempotency-Key` (a UUID made once per write and repeated on every retry). The `Idempotency` middleware stores the key with the answer in the same transaction as the write and replays that answer for a repeated key. It runs before route model binding, so a repeated delete gets its first answer and not a 404. A refused write (4xx/5xx) keeps no key. Because the transaction ends after the controller, delete stored files only in `DB::afterCommit`.
+- **Conflicts:** an offline edit of a person someone else changed meanwhile is sent again on the new version when the two touched different fields; on the same field it waits for the user. A deletion carries the branch as the user saw it (`known`): if someone was added to it since, the server answers 409 and nothing is deleted. A request that got the same decision from someone else counts as done.
 - **Session:** `AuthStore.bootstrap()` opens with the saved profile and checks `/me` behind it. Only a 401 signs out.
 
 ### App layers (`nasab_app/lib/`)
 - `core/`: `ApiClient` (Dio; maps errors to `ApiException` with the Arabic message and field errors; a 401 triggers `AuthStore.onUnauthorized`) and `TokenStore` (secure storage for the token and the last `/me`, so the app can open offline).
-- `data/repositories/`: `FamilyRepository` interface, with one method per endpoint; `ApiFamilyRepository`; `SnapshotCache` (a file, or shared_preferences on web).
+- `data/repositories/`: `FamilyRepository` interface, with one method per endpoint; `ApiFamilyRepository`; `SnapshotCache` (a file, or shared_preferences on web) and `SecureSnapshotCache` (secure storage).
+- `data/`: `OfflinePack` and `MediaStore` (see Offline work).
 - `state/`:
   - `AuthStore`: session status.
-  - `FamilyStore`: cache first, then delta sync, offline flag, server-first writes followed by `refresh()`, or kept in the outbox when the server cannot be reached (see Offline work). The cache is tagged with an owner (`Me.cacheOwner`) and discarded for another account. `SessionScope` clears the store on any sign-out.
+  - `FamilyStore`: cache first, then delta sync, offline flag, server-first writes followed by `refresh()`, or kept in the outbox when the server cannot be reached (see Offline work). Screens read the lists (requests, accounts, activity, history) and write through it, not through the repository. The cache is tagged with an owner (`Me.cacheOwner`) and discarded for another account.
+  - `FamilyView`: the server's data with the waiting writes laid over it.
 - `domain/`: pure client-side queries over the cached tree (`Genealogy`: ancestors, batns, kinship, search) and `arabic_normalizer.dart`. That file must stay identical to `backend/app/Support/ArabicNormalizer.php`; tests on both sides pin the same cases.
 - `screens/`:
   - The home shell has 4 tabs (dashboard, tree, kinship, admin). The tree tab includes the large `person_chart.dart`.
@@ -179,7 +184,7 @@ The app opens, shows everything and takes additions and edits of persons and mar
   - `memoryStore(persons:, …)` and `await testApp(store)` start the app from specific records.
   - `fakeOf(store)` reaches the fake API, e.g. `maskedOnCard` to simulate server masking.
   - The fake sends snapshot and delta rows through `Person.toApiLite()`, like the server. A store therefore never holds `phone`, `national_id` or narration data: read those through `person()` (the card), and assert on the fake's own records (`fakeOf(store).persons[id]`) when checking what was saved.
-  - Offline: `fakeOf(store).offline = true` cuts the connection and `loseNextAnswer` does the write but loses its answer. See `test/state/offline_writes_test.dart`.
+  - Offline: `fakeOf(store).offline = true` cuts the connection and `loseNextAnswer` does the write but loses its answer. Every write of the fake goes through `_once`, which checks both and the key. Set `role` on it when the test is not about a super admin. See `test/state/offline_writes_test.dart` and `offline_everything_test.dart`.
 - **Tests over the real tree:** read the backend seed through `test/fixtures/real_tree.dart` (`RealTree.load()`).
 - **No Dio in widget tests:** never use Dio inside `testWidgets`; its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
 - **`setState`:** never use an arrow closure that returns an assigned `Future` (`setState(() => _f = repo.x())`). Debug builds reject it and the screen silently never refreshes.

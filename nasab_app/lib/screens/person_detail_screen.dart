@@ -27,10 +27,9 @@ void openPerson(BuildContext context, int id) {
   );
 }
 
-/// The person card. Tree data renders at once; the full record (private
-/// fields filtered by the server, permissions in `can`) fills in after. Without
-/// a connection the card is made from what is on the device and can still be
-/// edited ([FamilyStore.deviceCard]).
+/// The person card, at once from what is on the device
+/// ([FamilyStore.deviceCard]); the server's own record takes its place when it
+/// arrives, unless something done here has not been sent yet.
 class PersonDetailScreen extends StatefulWidget {
   const PersonDetailScreen({super.key, required this.personId});
   final int personId;
@@ -76,7 +75,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
 
   Future<void> _load() async {
     final id = personId;
-    if (isLocalId(id)) return;
+    if (!mounted || isLocalId(id)) return;
     try {
       final p = await context.read<FamilyRepository>().person(id);
       if (!mounted) return;
@@ -108,8 +107,12 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     // Also gone when a sync removed it (merged/deleted) while this card was open.
     final removed = lite == null && !store.isEmpty;
     final unsent = store.isUnsent(personId);
-    final onDevice = unsent || (_full == null && store.offline);
-    final full = onDevice ? store.deviceCard(personId) : _full;
+    // A device that has not synced since it began to keep the private fields
+    // and the pictures does not have them, which is not the same as none.
+    final lacking = store.cardIncomplete;
+    final onDevice = unsent || (_full == null && (store.offline || !lacking));
+    final unknown = onDevice && lacking;
+    final full = onDevice ? store.deviceCard(personId) : (_full == null ? null : store.withFiles(_full!));
     final p = removed ? null : (full ?? lite);
     if (_gone || p == null) {
       return Scaffold(
@@ -243,7 +246,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             sliver: SliverList.list(
               children: [
                 if (full == null && _error == null) const LinearProgressIndicator(minHeight: 2),
-                if (onDevice && store.offline && !isLocalId(p.id))
+                if (unknown && store.offline && !isLocalId(p.id))
                   const EmptyHint(
                     'بلا اتصال: رقم الهاتف والمروية وصور المصادر تظهر عند عودة الاتصال.',
                     icon: Icons.cloud_off_rounded,
@@ -354,14 +357,14 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                           label: 'المدفن',
                           value: p.burialPlace!,
                         ),
-                      if (full != null && !(onDevice && p.isMasked('phone')))
+                      if (full != null && !(unknown && p.isMasked('phone')))
                         InfoRow(
                           icon: Icons.phone_outlined,
                           label: 'الهاتف',
                           value: p.phone ?? '—',
                           masked: p.isMasked('phone'),
                         ),
-                      if (p.nationalId != null || (!onDevice && p.isMasked('national_id')))
+                      if (p.nationalId != null || (!unknown && p.isMasked('national_id')))
                         InfoRow(
                           icon: Icons.credit_card_outlined,
                           label: 'الرقم الوطني',
@@ -395,11 +398,11 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                     ),
                   ),
                 ],
-                if (!onDevice && full != null && (p.narrationUrl != null || (can?.direct ?? false))) ...[
+                if (full != null && (full.audioTitle != null || (can?.direct ?? false))) ...[
                   const SizedBox(height: 12),
                   _NarrationCard(person: full, canManage: can?.direct ?? false, onChanged: _load),
                 ],
-                if (!onDevice && full != null && (full.images.isNotEmpty || (can?.direct ?? false))) ...[
+                if (full != null && (full.images.isNotEmpty || (can?.direct ?? false))) ...[
                   const SizedBox(height: 12),
                   SourceImagesCard(person: full, canManage: can?.direct ?? false, onChanged: _load),
                 ],
@@ -431,9 +434,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                   const SizedBox(height: 12),
                   EmptyHint(can.reason!, icon: Icons.lock_outline_rounded),
                 ],
-                if (store.role == AppRole.superAdmin && !onDevice) ...[
+                if (store.role == AppRole.superAdmin && store.hasLists) ...[
                   const SizedBox(height: 12),
-                  _HistoryCard(personId: p.id),
+                  _HistoryCard(store.historyOf(p.id)),
                 ],
               ],
             ),
@@ -507,8 +510,11 @@ Future<void> _confirmDelete(
     );
 }
 
-/// Oral-history narration: real playback from the signed URL, and
-/// upload/replace/delete for direct editors.
+/// The largest recording the server accepts (20 MB).
+const _maxNarrationBytes = 20 * 1024 * 1024;
+
+/// Oral-history narration: playback from the device's copy, or else from the
+/// signed URL, and upload/replace/delete for direct editors.
 class _NarrationCard extends StatefulWidget {
   const _NarrationCard({required this.person, required this.canManage, required this.onChanged});
   final Person person;
@@ -521,7 +527,7 @@ class _NarrationCard extends StatefulWidget {
 
 class _NarrationCardState extends State<_NarrationCard> {
   AudioPlayer? _player;
-  String? _loadedUrl;
+  String? _loaded;
   double? _uploadProgress;
 
   @override
@@ -531,25 +537,35 @@ class _NarrationCardState extends State<_NarrationCard> {
   }
 
   Future<void> _toggle() async {
-    final url = widget.person.narrationUrl;
-    if (url == null) return;
+    final path = widget.person.narrationPath;
+    final source = path ?? widget.person.narrationUrl;
+    if (source == null) {
+      showToast(context, 'لم تُحمّل المروية على هذا الجهاز بعد، وتُحمّل تلقائيًا عند الاتصال.');
+      return;
+    }
     final player = _player ??= AudioPlayer();
     try {
       if (player.playing) {
         await player.pause();
       } else {
-        if (_loadedUrl != url) {
-          await player.setUrl(url);
-          _loadedUrl = url;
+        if (_loaded != source) {
+          await (path == null ? player.setUrl(source) : player.setFilePath(path));
+          _loaded = source;
+        } else if (player.processingState == ProcessingState.completed) {
+          await player.seek(Duration.zero);
         }
-        player.play();
+        unawaited(player.play());
       }
-      setState(() {});
+      if (mounted) setState(() {});
     } catch (_) {
-      // Signed URLs expire after 30 minutes: reload the card for a fresh one.
       if (!mounted) return;
+      _loaded = null;
+      if (context.read<FamilyStore>().offline) {
+        showToast(context, ApiException.connection);
+        return;
+      }
+      // Signed URLs expire after 30 minutes: reload the card for a fresh one.
       showToast(context, 'انتهت صلاحية رابط المروية، جارٍ التحديث…');
-      _loadedUrl = null;
       await widget.onChanged();
     }
   }
@@ -560,26 +576,25 @@ class _NarrationCardState extends State<_NarrationCard> {
     if (file == null || !mounted) return;
     final bytes = await file.readAsBytes();
     if (!mounted) return;
+    if (bytes.length > _maxNarrationBytes) {
+      showToast(context, 'المروية أكبر من ٢٠ ميغابايت. اختر ملفًا أصغر.');
+      return;
+    }
     final title = await _askTitle(widget.person.audioTitle ?? '');
     if (title == null || title.isEmpty || !mounted) return;
 
     setState(() => _uploadProgress = 0);
-    try {
-      await context.read<FamilyRepository>().uploadNarration(
-            widget.person.id,
-            bytes,
-            file.name,
-            title,
-            onProgress: (v) => mounted ? setState(() => _uploadProgress = v) : null,
-          );
-      if (mounted) showToast(context, 'تم رفع المروية.');
-      await widget.onChanged();
-      if (mounted) await context.read<FamilyStore>().refresh();
-    } on ApiException catch (e) {
-      if (mounted) showToast(context, e.fieldError('file') ?? e.message);
-    } finally {
-      if (mounted) setState(() => _uploadProgress = null);
-    }
+    final r = await context.read<FamilyStore>().uploadNarration(
+      widget.person.id,
+      bytes,
+      file.name,
+      title,
+      onProgress: (v) => mounted ? setState(() => _uploadProgress = v) : null,
+    );
+    if (!mounted) return;
+    setState(() => _uploadProgress = null);
+    showToast(context, r.message);
+    if (r.ok) await widget.onChanged();
   }
 
   Future<String?> _askTitle(String initial) {
@@ -613,20 +628,19 @@ class _NarrationCardState extends State<_NarrationCard> {
       ),
     );
     if (ok != true || !mounted) return;
-    final repo = context.read<FamilyRepository>();
-    try {
-      await _player?.stop();
-      await repo.deleteNarration(widget.person.id);
-      await widget.onChanged();
-    } on ApiException catch (e) {
-      if (mounted) showToast(context, e.message);
-    }
+    final store = context.read<FamilyStore>();
+    await _player?.stop();
+    _loaded = null;
+    final r = await store.deleteNarration(widget.person.id);
+    if (!mounted) return;
+    showToast(context, r.message);
+    if (r.ok) await widget.onChanged();
   }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.person;
-    final has = p.narrationUrl != null;
+    final has = p.audioTitle != null;
     final player = _player;
     return Container(
       padding: const EdgeInsets.all(16),
@@ -710,7 +724,7 @@ class _NarrationCardState extends State<_NarrationCard> {
           ],
           if (widget.canManage && _uploadProgress == null) ...[
             const SizedBox(height: 10),
-            Row(
+            Wrap(
               children: [
                 TextButton.icon(
                   onPressed: _upload,
@@ -737,64 +751,33 @@ class _NarrationCardState extends State<_NarrationCard> {
 
 /// Change history (super admin): who changed what, newest first.
 class _HistoryCard extends StatelessWidget {
-  const _HistoryCard({required this.personId});
-  final int personId;
+  const _HistoryCard(this.items);
+  final List<AuditEntry> items;
 
   @override
   Widget build(BuildContext context) {
     return SectionCard(
       title: 'السجل',
       icon: Icons.history_rounded,
-      child: FutureBuilder<List<AuditEntry>>(
-        future: context.read<FamilyRepository>().auditLogs(personId: personId),
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) return const LinearProgressIndicator(minHeight: 2);
-          final items = snap.data ?? const <AuditEntry>[];
-          if (snap.hasError) return const EmptyHint('تعذر تحميل السجل.');
-          if (items.isEmpty) return const EmptyHint('لا توجد تغييرات مسجلة.');
-          return Column(
-            children: [
-              for (final e in items.take(20))
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.edit_note_rounded, color: AppColors.emerald700),
-                  title: Text('${e.actionLabel} — ${e.userName}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    [
-                      if (e.createdAt != null) '${e.createdAt!.year}/${e.createdAt!.month}/${e.createdAt!.day}',
-                      if (e.after != null && e.action == 'person.updated') _changedKeys(e),
-                    ].join(' • '),
+      child: items.isEmpty
+          ? const EmptyHint('لا توجد تغييرات مسجلة.')
+          : Column(
+              children: [
+                for (final e in items)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.edit_note_rounded, color: AppColors.emerald700),
+                    title: Text('${e.actionLabel} — ${e.userName}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(
+                      [
+                        if (e.createdAt != null) '${e.createdAt!.year}/${e.createdAt!.month}/${e.createdAt!.day}',
+                        if (e.changedLabels.isNotEmpty) 'تغيير: ${e.changedLabels.join('، ')}',
+                      ].join(' • '),
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
-      ),
+              ],
+            ),
     );
-  }
-
-  static const _fieldLabels = {
-    'first_name': 'الاسم',
-    'nickname': 'الكنية',
-    'father_id': 'الأب',
-    'marriage_id': 'البطن',
-    'birth_year': 'الميلاد',
-    'death_year': 'الوفاة',
-    'birth_place': 'مكان الميلاد',
-    'current_place': 'الإقامة',
-    'burial_place': 'المدفن',
-    'bio': 'النبذة',
-    'phone': 'الهاتف',
-    'verification': 'التوثيق',
-    'is_alive': 'الحالة',
-  };
-
-  static String _changedKeys(AuditEntry e) {
-    final keys = <String>[
-      for (final k in e.after!.keys)
-        if (_fieldLabels.containsKey(k) && e.before?[k] != e.after![k]) _fieldLabels[k]!,
-    ];
-    return keys.isEmpty ? '' : 'تغيير: ${keys.join('، ')}';
   }
 }

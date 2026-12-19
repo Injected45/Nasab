@@ -83,15 +83,11 @@ class _SessionScopeState extends State<SessionScope> {
     });
   }
 
-  /// Leaving the session for any reason (logout, 401, deactivation) must
-  /// not leave this account's tree in memory or on disk.
   @override
   void dispose() {
     _retry.cancel();
     _auth.removeListener(_onAuth);
     _lifecycle.dispose();
-    final store = _store;
-    WidgetsBinding.instance.addPostFrameCallback((_) => store.clear());
     super.dispose();
   }
 

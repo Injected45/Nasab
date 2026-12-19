@@ -14,10 +14,4 @@ class AuthApi {
   Future<Me> me() async => Me.fromJson((await api.get('/me')).json);
 
   Future<void> logout() async => api.post('/auth/logout');
-
-  Future<void> changePassword(String current, String next) async => api.put('/me/password', data: {
-        'current_password': current,
-        'password': next,
-        'password_confirmation': next,
-      });
 }

@@ -360,7 +360,7 @@ void main() {
     expect(cache.data, isNull);
   });
 
-  test('a person not sent yet is deleted here; one in the tree needs the connection', () async {
+  test('a person not sent yet is simply dropped', () async {
     final s = await openThenLoseConnection();
     await s.addPerson(const Person(id: 0, firstName: 'يوسف', fatherId: 7));
     final id = s.selectedId;
@@ -369,13 +369,10 @@ void main() {
     expect(r.message, 'تم حذف الاسم وذريته (2) وكل بياناتهم.');
     expect(s.unsent, isEmpty);
     expect(s.persons, hasLength(10));
-
-    final kept = await s.deletePerson(9);
-    expect(kept.ok, isFalse);
-    expect(kept.message, ApiException.connection);
   });
 
-  test('the phone is not on the device, and an edit offline cannot erase it', () async {
+  test('where the phone is not on the device, an edit offline cannot erase it', () async {
+    repo.maskedOnCard = ['phone', 'national_id'];
     final s = await openThenLoseConnection();
     expect(repo.persons[7]!.phone, isNotNull, reason: 'fixture sanity');
     final card = s.deviceCard(7)!;

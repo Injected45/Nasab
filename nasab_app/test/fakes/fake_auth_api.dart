@@ -42,9 +42,6 @@ class FakeAuthApi implements AuthApi {
 
   @override
   Future<void> logout() async {}
-
-  @override
-  Future<void> changePassword(String current, String next) async {}
 }
 
 /// A signed-in AuthStore with no I/O, for widget tests.

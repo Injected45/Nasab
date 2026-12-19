@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import 'api_exception.dart';
@@ -42,7 +45,11 @@ class ApiClient {
 
   Future<ApiResponse> put(String path, {Object? data, String? key}) => _send('PUT', path, data: data, key: key);
 
-  Future<ApiResponse> delete(String path) => _send('DELETE', path);
+  Future<ApiResponse> delete(String path, {Object? data, String? key}) => _send('DELETE', path, data: data, key: key);
+
+  /// The bytes of a file (a source picture or a recording).
+  Future<Uint8List> download(String path) async =>
+      Uint8List.fromList((await _send('GET', path, bytes: true)).data as List<int>);
 
   Future<ApiResponse> _send(
     String method,
@@ -52,6 +59,7 @@ class ApiClient {
     Map<String, String>? headers,
     void Function(int, int)? onSendProgress,
     String? key,
+    bool bytes = false,
   }) async {
     final token = await _tokens.read();
     final Response<dynamic> res;
@@ -63,9 +71,12 @@ class ApiClient {
         onSendProgress: onSendProgress,
         options: Options(
           method: method,
+          responseType: bytes ? ResponseType.bytes : null,
           // A keyed write that gets no answer is kept on the device and sent
           // again, so nobody has to watch a dead connection for a minute.
-          receiveTimeout: key == null ? null : const Duration(seconds: 20),
+          receiveTimeout: key == null || data is FormData ? null : const Duration(seconds: 20),
+          // A line that died in the middle of a file must not hold it forever.
+          sendTimeout: data is FormData ? const Duration(minutes: 10) : null,
           headers: {
             if (token != null) 'Authorization': 'Bearer $token',
             'Idempotency-Key': ?key,
@@ -81,18 +92,28 @@ class ApiClient {
   }
 
   /// Multipart upload with progress (narrations).
-  Future<ApiResponse> upload(String path, FormData form, {void Function(int sent, int total)? onProgress}) =>
-      _send('POST', path, data: form, onSendProgress: onProgress);
+  Future<ApiResponse> upload(
+    String path,
+    FormData form, {
+    void Function(int sent, int total)? onProgress,
+    String? key,
+  }) => _send('POST', path, data: form, onSendProgress: onProgress, key: key);
 
   Future<ApiResponse> _handle(Response<dynamic> res) async {
     final status = res.statusCode ?? 0;
     // The API always answers in JSON. A page in its place is a Wi-Fi sign-in
     // page, and 502-504 is a gateway whose server is down: not reached.
-    final page = status >= 200 && status < 400 && res.data is String && (res.data as String).trim().isNotEmpty;
+    final file = res.requestOptions.responseType == ResponseType.bytes;
+    final ok = status >= 200 && status < 400;
+    final page = ok &&
+        (file
+            ? (res.headers.value(Headers.contentTypeHeader) ?? '').contains('text/html')
+            : res.data is String && (res.data as String).trim().isNotEmpty);
     if (page || (status >= 502 && status <= 504)) throw const ApiException(0, ApiException.connection);
-    if (status >= 200 && status < 400) return ApiResponse(status, res.data);
+    if (ok) return ApiResponse(status, res.data);
 
-    final body = res.data is Map ? (res.data as Map).cast<String, dynamic>() : null;
+    final data = file ? _decode(res.data) : res.data;
+    final body = data is Map ? data.cast<String, dynamic>() : null;
     if (status == 401) {
       await _tokens.clear();
       _onUnauthorized?.call();
@@ -108,5 +129,14 @@ class ApiClient {
       fieldErrors: errors,
       body: body,
     );
+  }
+
+  /// The JSON of an error that answers a request for a file.
+  static dynamic _decode(dynamic bytes) {
+    try {
+      return jsonDecode(utf8.decode(bytes as List<int>));
+    } catch (_) {
+      return null;
+    }
   }
 }

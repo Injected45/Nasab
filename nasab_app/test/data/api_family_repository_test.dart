@@ -4,6 +4,7 @@ import 'package:http_mock_adapter/http_mock_adapter.dart';
 import 'package:nasab_app/core/api_client.dart';
 import 'package:nasab_app/core/api_exception.dart';
 import 'package:nasab_app/core/token_store.dart';
+import 'package:nasab_app/data/offline_pack.dart';
 import 'package:nasab_app/data/repositories/api_family_repository.dart';
 import 'package:nasab_app/data/repositories/family_repository.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
@@ -147,20 +148,64 @@ void main() {
     expect(await repo.pendingCount(), 2);
   });
 
-  test('approve returns the warning', () async {
+  test('approve returns the person who resulted and the warning', () async {
     server.onPost('/change-requests/5/approve', (s) => s.reply(200, {
           'id': 5,
           'type': 'edit',
           'status': 'approved',
           'person_id': 9,
+          'resulting_person_id': 9,
           'payload': {'bio': 'x'},
           'current': null,
           'requested_by': {'id': 2, 'name': 'عضو'},
           'warning': 'تم تعديل السجل بعد تقديم الطلب',
         }));
-    final (item, warning) = await repo.approve(5);
-    expect(item.status, RequestStatus.approved);
+    final (id, warning) = await repo.approve(5);
+    expect(id, 9);
     expect(warning, 'تم تعديل السجل بعد تقديم الطلب');
+  });
+
+  test('a deletion says whom the branch held, and a refusal keeps the body', () async {
+    server.onDelete('/persons/6', (s) => s.reply(200, {'message': 'تم'}), data: {'known': [6, 7]}, headers: {
+      'Idempotency-Key': 'k1',
+      'content-type': 'application/json',
+    });
+    expect(await repo.deletePerson(6, known: [6, 7], key: 'k1'), 'تم');
+    server.onPost('/change-requests/5/approve', (s) => s.reply(409, {
+          'message': 'تمت معالجة هذا الطلب مسبقاً.',
+          'status': 'approved',
+          'resulting_person_id': 9,
+        }));
+    await expectLater(
+      repo.approve(5),
+      throwsA(isA<ApiException>().having((e) => e.body?['resulting_person_id'], 'result', 9)),
+    );
+  });
+
+  test('the lists: the device says what it holds and keeps what did not change', () async {
+    server.onGet('/offline', (s) => s.reply(200, {
+          'sections': {
+            'private': {
+              'hash': 'a',
+              'data': [
+                {'id': 6, 'phone': '+218910000009', 'national_id': null},
+              ],
+            },
+            'users': {'hash': 'b', 'data': <Object>[]},
+          },
+        }));
+    final first = await repo.offlinePack(null);
+    expect(first.private[6]!['phone'], '+218910000009');
+    expect(first.hasUsers, isTrue);
+
+    server.onGet('/offline', (s) => s.reply(200, {
+          'sections': {
+            'private': {'hash': 'a'},
+          },
+        }), queryParameters: {'known': {'private': 'a', 'users': 'b'}});
+    final second = await repo.offlinePack(first);
+    expect(second.private[6]!['phone'], '+218910000009');
+    expect(second.hasUsers, isFalse, reason: 'no longer for this account');
   });
 
   test('memory snapshot cache round-trips and clears', () async {
@@ -188,8 +233,13 @@ void main() {
     expect(u.isActive, isTrue);
   });
 
-  test('a user\'s activity parses direct changes and proposed ones', () async {
-    server.onGet('/users/4/activity', (s) => s.reply(200, {
+  test('a user\'s activity parses direct changes and proposed ones', () {
+    final pack = OfflinePack({
+      'activity': {
+        'hash': 'a',
+        'data': [
+          {
+          'user_id': 4,
           'data': [
             {
               'action': 'request.edit',
@@ -204,8 +254,11 @@ void main() {
             {'action': 'event.posted', 'person_id': null, 'person_name': null, 'fields': [], 'status': null, 'note': null, 'detail': 'ملتقى', 'created_at': null},
           ],
           'meta': {'added': 3, 'edited': 1, 'pending': 0, 'truncated': true},
-        }));
-    final activity = await repo.userActivity(4);
+          },
+        ],
+      },
+    });
+    final activity = pack.activity[4]!;
     expect((activity.added, activity.edited, activity.pending, activity.truncated), (3, 1, 0, true));
     final items = activity.items;
     expect(items.first.actionLabel, 'طلب تعديل');

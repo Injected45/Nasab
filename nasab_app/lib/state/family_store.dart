@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../core/api_exception.dart';
+import '../data/media_store.dart';
+import '../data/offline_pack.dart';
 import '../data/repositories/family_repository.dart';
 import '../data/repositories/snapshot_cache.dart';
+import '../data/shared_exports.dart';
+import '../domain/exporters.dart';
 import '../domain/genealogy.dart';
 import '../domain/permissions.dart';
 import '../models/app_role.dart';
@@ -13,6 +18,7 @@ import '../models/marriage.dart';
 import '../models/me.dart';
 import '../models/person.dart';
 import '../models/stage.dart';
+import 'family_view.dart';
 import 'outbox.dart';
 
 enum LoadState { loading, ready, error }
@@ -35,14 +41,22 @@ class StoreResult {
 /// server by deltas. The server is the source of truth and enforces every
 /// permission; writes go through [repo] and are followed by a sync.
 ///
-/// Without a connection, adding and editing persons and wives still works: the
-/// write is kept in the [Outbox] on this device, shown in the tree at once, and
-/// sent by the next [refresh] that reaches the server.
+/// Without a connection everything still works: a write is kept in the [Outbox]
+/// on this device, shown at once, and sent by the next [refresh] that reaches
+/// the server. What the app shows beside the tree (private fields, pictures and
+/// recordings, requests, accounts, history) is kept too, as an [OfflinePack].
 class FamilyStore extends ChangeNotifier {
-  FamilyStore({required this.repo, required this.cache});
+  /// [vault] keeps what must not lie on the device in the open: the phones, the
+  /// accounts and the private values of unsent writes.
+  FamilyStore({required this.repo, required this.cache, SnapshotCache? vault, this.media = const NoMediaStore()})
+    : vault = vault ?? cache.named('vault');
 
   final FamilyRepository repo;
   final SnapshotCache cache;
+  final SnapshotCache vault;
+
+  /// The device's copies of the pictures and recordings.
+  final MediaStore media;
 
   LoadState _state = LoadState.loading;
   String? _error;
@@ -59,6 +73,12 @@ class FamilyStore extends ChangeNotifier {
   /// their own: signing out (a 401 does it too) must never lose them.
   final Outbox _outbox = Outbox();
   late SnapshotCache _outboxFile = cache.named('outbox_0');
+  late SnapshotCache _secretsFile = vault.named('secrets_0');
+  late MediaStore _unsentFiles = media.named('unsent_0');
+
+  /// Accepted by the server, but not in what was read from it yet. [rows] is
+  /// false once the tree has been read and only the lists beside it have not.
+  List<({PendingOp op, bool rows})> _recent = [];
 
   /// Local id → the id the server gave, for screens opened before the sending.
   final Map<int, int> _aliases = {};
@@ -68,9 +88,13 @@ class FamilyStore extends ChangeNotifier {
   Future<void>? _running;
   Future<void>? _queuedRun;
 
-  /// What the app shows: the server's rows under the waiting writes.
-  Map<int, Person> _persons = {};
-  Map<int, Marriage> _marriages = {};
+  /// What the app shows: the server's data under the waiting writes.
+  FamilyView _view = FamilyView(persons: const {}, marriages: const {});
+  Map<int, Person> get _persons => _view.persons;
+  Map<int, Marriage> get _marriages => _view.marriages;
+
+  /// The lists as the server last sent them.
+  OfflinePack? _pack;
   List<FamilyEvent> _events = const [];
   Map<String, int> _locations = const {};
   int _pendingCount = 0;
@@ -100,9 +124,27 @@ class FamilyStore extends ChangeNotifier {
   DateTime? get syncedAt => _syncedAt;
   List<Person> get persons => List.unmodifiable(_persons.values);
   List<Marriage> get marriages => List.unmodifiable(_marriages.values);
-  List<FamilyEvent> get events => _events;
+  List<FamilyEvent> get events => List.unmodifiable(_view.events);
   Map<String, int> get locations => _locations;
-  int get pendingCount => _pendingCount;
+
+  /// Without the requests decided here since they were counted.
+  int get pendingCount => _pendingCount - (_pack?.requests.length ?? 0) + _view.requests.length;
+
+  /// Whether the lists beside the tree are on this device (they come with the
+  /// first sync of an account).
+  bool get hasLists => _pack != null;
+
+  /// An approver: the requests waiting for a decision. Anyone else: his own.
+  List<ChangeRequestItem> get requests => List.unmodifiable(_view.requests);
+
+  /// The accounts (super admin).
+  List<UserAccount> get users => List.unmodifiable(_view.users);
+
+  /// What account [id] added and changed, as of the last sync.
+  UserActivity activityOf(int id) => _pack?.activity[id] ?? const UserActivity();
+
+  /// The newest changes of person [id] (super admin).
+  List<AuditEntry> historyOf(int id) => _pack?.history[_aliases[id] ?? id] ?? const [];
   bool get isEmpty => _persons.isEmpty;
   Genealogy get genealogy =>
       _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList(), aliases: _aliases);
@@ -117,10 +159,20 @@ class FamilyStore extends ChangeNotifier {
 
   /// Whether a connection alone would send one. Those that hang on a refused
   /// write wait for the user, so asking the server again is no use.
-  bool get canSendUnsent => _outbox.next != null;
+  bool get canSendUnsent => _outbox.next != null || _outbox.nextMedia != null;
 
   /// Whether person [id] shows something the server does not have yet.
   bool isUnsent(int id) => _outbox.touchesPerson(id);
+  bool isUnsentAccount(int id) =>
+      _outbox.ops.any((o) => o.kind.record == OpRecord.user && o.id == id && !o.refused);
+
+  /// What an unsent write is about, even when the write itself hides it: the
+  /// record as the server has it, or the name it was given here.
+  String? nameOf(int id) =>
+      (_persons[id] ?? _basePersons[id])?.firstName ?? _outbox.creationOf(id)?.fields['first_name'] as String?;
+  ChangeRequestItem? requestById(int id) => _pack?.requests.where((r) => r.id == id).firstOrNull;
+  FamilyEvent? eventById(int id) => [..._events, ..._view.events].where((e) => e.id == id).firstOrNull;
+  UserAccount? userById(int id) => [..._view.users, ...?_pack?.users].where((u) => u.id == id).firstOrNull;
 
   /// Places actually recorded («غير محدد» is the server's bucket for none).
   int get knownPlaceCount => _locations.keys.where((k) => k != unknownPlace).length;
@@ -130,12 +182,12 @@ class FamilyStore extends ChangeNotifier {
   Me? get me => _me;
   AppRole get role => _me?.role ?? AppRole.member;
   int? get branchRootId => _me?.branchRootPersonId;
-  bool get hideSensitiveForMembers => _hideSensitiveForMembers;
+  bool get hideSensitiveForMembers => _view.hideSensitive;
 
   /// Whether private fields are visible to this viewer. The server already
   /// strips what may not be seen; this only picks the right placeholder.
   bool get showSensitive =>
-      (_me?.capabilities.viewSensitive ?? false) || !_hideSensitiveForMembers;
+      (_me?.capabilities.viewSensitive ?? false) || !hideSensitiveForMembers;
 
   int get selectedId => _selectedId ?? (_persons.isEmpty ? 0 : _persons.keys.first);
   Person? get selected =>
@@ -154,22 +206,36 @@ class FamilyStore extends ChangeNotifier {
     final epoch = _epoch;
     _owner = owner;
     // By account alone: a new role must not hide what was saved under the old.
-    _outboxFile = cache.named('outbox_${owner?.split(':').first ?? '0'}');
+    final account = owner?.split(':').first ?? '0';
+    _outboxFile = cache.named('outbox_$account');
+    _secretsFile = vault.named('secrets_$account');
+    _unsentFiles = media.named('unsent_$account');
     final unsent = await _outboxFile.read();
+    final secrets = unsent == null ? null : await _quietly(_secretsFile.read);
+    final pack = await _readPack(owner);
+    await _quietly(media.open);
+    await _quietly(_unsentFiles.open);
     var cached = await cache.read();
     if (epoch != _epoch) return;
     if (cached != null && cached['owner'] != owner) {
-      await cache.clear();
+      await _wipe();
+      if (epoch != _epoch) return;
       cached = null;
     }
-    _outbox.restore(unsent);
+    _outbox.restore(unsent, secrets);
+    _savedSecrets = secrets ?? const {};
     if (cached != null) {
+      _pack = pack;
       _restore(cached);
       _needsFullReload = cached['format'] != cacheFormat;
       _state = LoadState.ready;
       notifyListeners();
     }
     _selectedId ??= preferredSelectedId;
+    if (Outbox.holdsPrivate(unsent)) {
+      await _quietly(_saveOutbox);
+      if (epoch != _epoch) return;
+    }
     await refresh();
   }
 
@@ -211,6 +277,7 @@ class FamilyStore extends ChangeNotifier {
         await _syncTree(epoch);
       }
       if (epoch != _epoch) return;
+      final accepted = [for (final r in _recent) r.op.key];
       final results = await Future.wait([
         repo.events(),
         repo.locations(),
@@ -227,7 +294,10 @@ class FamilyStore extends ChangeNotifier {
       _error = null;
       _syncedAt = DateTime.now();
       _state = LoadState.ready;
+      _rebuild();
       await _persist();
+      await _syncPack(epoch, accepted);
+      unawaited(_syncMedia());
     } on ApiException catch (e) {
       if (epoch != _epoch) return;
       if (_version != null && e.isNetwork) {
@@ -256,22 +326,223 @@ class FamilyStore extends ChangeNotifier {
 
   Future<void> _syncTree(int epoch) async {
     if (epoch != _epoch) return;
+    final accepted = {for (final r in _recent) r.op.key};
     if (_version != null && !_needsFullReload) {
       try {
         final delta = await repo.changes(_version!);
-        if (epoch == _epoch) _applyDelta(delta);
+        if (epoch != _epoch) return;
+        _treeHas(accepted);
+        _applyDelta(delta);
         return;
       } on ApiException catch (e) {
         if (!e.isGone) rethrow;
+        if (epoch != _epoch) return;
+        // What this account may see changed: nothing read before it may stay.
+        _pack = null;
+        await _clearPack();
+        if (epoch != _epoch) return;
       }
     }
     final snap = await repo.snapshot();
     if (epoch != _epoch) return;
+    _treeHas(accepted);
     _basePersons = {for (final p in snap.persons) p.id: p};
     _baseMarriages = {for (final m in snap.marriages) m.id: m};
     _version = snap.version;
     _needsFullReload = false;
     _rebuild();
+  }
+
+  /// The tree was read after the writes with these [keys] were accepted.
+  void _treeHas(Set<String> keys) =>
+      _recent = [for (final r in _recent) (op: r.op, rows: r.rows && !keys.contains(r.op.key))];
+
+  // ---- The lists beside the tree ----
+
+  bool _packDue = true;
+  int? _packVersion;
+  int? _packPending;
+  DateTime? _packAt;
+
+  /// Reads the lists again when something may have changed them. Their failure
+  /// is not the tree's: what the device has stays, and the next sync tries.
+  /// [accepted]: the writes the server had taken before this sync read it.
+  Future<void> _syncPack(int epoch, List<String> accepted) async {
+    final old = _packAt == null || DateTime.now().difference(_packAt!) > const Duration(minutes: 10);
+    if (!_packDue && _pack != null && !old && _packVersion == _version && _packPending == _pendingCount) return;
+    final version = _version, pending = _pendingCount;
+    _packDue = false;
+    final OfflinePack pack;
+    try {
+      pack = await repo.offlinePack(_pack);
+    } on ApiException {
+      _packDue = true;
+      return;
+    }
+    if (epoch != _epoch) return;
+    final changed = !mapEquals(pack.hashes, _pack?.hashes);
+    _pack = pack;
+    _packVersion = version;
+    _packPending = pending;
+    _packAt = DateTime.now();
+    _recent.removeWhere((r) => accepted.contains(r.op.key));
+    _rebuild();
+    if (changed) await _savePack();
+  }
+
+  /// Brings the lists up to date, for a screen that has just been opened.
+  Future<void> refreshLists() {
+    _packDue = true;
+    return refresh();
+  }
+
+  Future<OfflinePack?> _readPack(String? owner) async {
+    Map<String, dynamic> part(Map<String, dynamic>? j) =>
+        j == null || j['owner'] != owner ? const {} : (j['sections'] as Map).cast<String, dynamic>();
+    try {
+      final sections = {
+        ...part(await cache.named('pack').read()),
+        ...part(await _quietly(() => vault.named('pack').read())),
+      };
+      return sections.isEmpty ? null : OfflinePack(sections);
+    } catch (_) {
+      return null; // Read again from the server.
+    }
+  }
+
+  Future<void> _savePack() async {
+    final pack = _pack;
+    if (pack == null) return;
+    Map<String, dynamic> part({required bool secret}) => {'owner': _owner, 'sections': pack.toJson(secret: secret)};
+    final plain = part(secret: false), secret = part(secret: true);
+    await _quietly(() => cache.named('pack').write(plain));
+    await _quietly(() => vault.named('pack').write(secret));
+  }
+
+  Future<void> _clearPack() async {
+    _packDue = true;
+    await _quietly(cache.named('pack').clear);
+    await _quietly(vault.named('pack').clear);
+  }
+
+  /// Everything read from the server goes; the unsent writes stay.
+  Future<void> _wipe() async {
+    await cache.clear();
+    await _clearPack();
+    await _quietly(() async {
+      await media.open();
+      await media.keepOnly(const {});
+    });
+  }
+
+  /// The device's secure storage and disk may fail: the app then works with
+  /// what it has in memory.
+  static Future<T?> _quietly<T>(Future<T?> Function() action) async {
+    try {
+      return await action();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---- Pictures and recordings: apart from the rest, one at a time ----
+
+  Future<void>? _mediaRun;
+
+  /// Sends the files that wait here, then fetches the ones the device lacks.
+  Future<void> _syncMedia() {
+    final running = _mediaRun;
+    if (running != null) return running;
+    late final Future<void> run;
+    run = _runMedia(_epoch).whenComplete(() {
+      if (identical(_mediaRun, run)) _mediaRun = null;
+    });
+    return _mediaRun = run;
+  }
+
+  /// Completes when the files have been sent and fetched.
+  @visibleForTesting
+  Future<void> mediaSettled() async {
+    while (_mediaRun != null) {
+      await _mediaRun;
+    }
+  }
+
+  Future<void> _runMedia(int epoch) async {
+    var sent = false;
+    for (var op = _outbox.nextMedia; op != null; op = _outbox.nextMedia) {
+      if (!op.attempted) {
+        _outbox.replace(op.copyWith(attempted: true));
+        await _saveOutbox();
+        if (epoch != _epoch) return;
+        if (_outbox.byKey(op.key) == null) continue;
+      }
+      final file = op.fields['file'] as String?;
+      try {
+        final bytes = file == null ? null : await _quietly(() => _unsentFiles.read(file));
+        if (epoch != _epoch) return;
+        if (op.kind.uploads && bytes == null) throw const ApiException(422, 'الملف لم يعد على هذا الجهاز.');
+        final answer = await _send(op, bytes: bytes);
+        if (epoch != _epoch) return;
+        _settle(op, answer);
+        sent = true;
+        if (op.kind == OpKind.uploadImage) {
+          final name = SourceImage(id: answer.id!, title: '').fileName;
+          await _quietly(() => media.save(name, bytes!));
+        }
+        await _removeFiles([op]);
+      } on ApiException catch (e) {
+        if (epoch != _epoch) return;
+        if (_comeBackLater(e)) {
+          if (e.isNetwork) noteOffline();
+          return;
+        }
+        if (_alreadyDone(op, e)) {
+          _settle(op, const _Answer());
+        } else {
+          _outbox.replace(op.copyWith(attempted: false, error: () => _firstError(e)));
+          _rebuild();
+        }
+      }
+      await _saveOutbox();
+      if (epoch != _epoch) return;
+      notifyListeners();
+    }
+    if (sent) await refresh();
+    if (epoch == _epoch) await _fetchFiles(epoch);
+  }
+
+  Future<void> _fetchFiles(int epoch) async {
+    final pack = _pack;
+    if (!media.available || pack == null) return;
+    final files = pack.files;
+    await _quietly(() => media.keepOnly(files.keys.toSet()));
+    for (final MapEntry(key: name, value: file) in files.entries) {
+      if (media.pathOf(name) != null) continue;
+      try {
+        final bytes = await repo.file(file);
+        if (epoch != _epoch) return;
+        await media.save(name, bytes);
+        if (epoch != _epoch) {
+          // Signed out while it was being written.
+          await media.remove(name);
+          return;
+        }
+        notifyListeners();
+      } on ApiException catch (e) {
+        if (_comeBackLater(e) || epoch != _epoch) return;
+      } catch (_) {
+        return; // A full disk: the picture is still read from the server.
+      }
+    }
+  }
+
+  Future<void> _removeFiles(Iterable<PendingOp> ops) async {
+    final store = _unsentFiles;
+    for (final op in ops) {
+      final file = op.fields['file'] as String?;
+      if (file != null) await _quietly(() => store.remove(file));
+    }
   }
 
   void _applyDelta(TreeDelta d) {
@@ -291,13 +562,27 @@ class FamilyStore extends ChangeNotifier {
     _rebuild();
   }
 
-  /// Lays the waiting writes over the server's rows. A selected person who is
-  /// no longer there falls back to the parent he had on the screen.
+  /// Lays the waiting writes over the server's data. Refused ones, proposals
+  /// and whatever hangs on them are left out: the app shows what is accepted or
+  /// still on its way there. A selected person who is no longer there falls
+  /// back to the parent he had on the screen.
   void _rebuild() {
     final current = _selectedId == null ? null : _persons[_selectedId];
-    final (persons, marriages) = _outbox.overlay(_basePersons, _baseMarriages);
-    _persons = persons;
-    _marriages = marriages;
+    final view = FamilyView(
+      persons: _basePersons,
+      marriages: _baseMarriages,
+      events: _events,
+      pack: _pack,
+      hideSensitive: _hideSensitiveForMembers,
+      author: _me?.name,
+    );
+    for (final r in _recent) {
+      view.apply(r.op, rows: r.rows);
+    }
+    for (final op in _outbox.ops) {
+      if (!op.refused && !op.review) view.apply(op);
+    }
+    _view = view;
     _genealogy = null;
     _fixSelection(current?.fatherId ?? current?.motherId);
   }
@@ -331,19 +616,7 @@ class FamilyStore extends ChangeNotifier {
 
   /// Ids of [id] and every descendant beneath it (through fathers, and
   /// through mothers for children recorded under their mother alone).
-  Set<int> branchIds(int id) {
-    final ids = <int>{id};
-    var grew = true;
-    while (grew) {
-      grew = false;
-      for (final p in _persons.values) {
-        final under = (p.fatherId != null && ids.contains(p.fatherId)) ||
-            (p.fatherId == null && p.motherId != null && ids.contains(p.motherId));
-        if (under && ids.add(p.id)) grew = true;
-      }
-    }
-    return ids;
-  }
+  Set<int> branchIds(int id) => _view.branchIds(id);
 
   /// Logout: never leave another account's tree on the device. The writes not
   /// sent yet stay in their own file, for when the same account signs in again.
@@ -353,12 +626,17 @@ class FamilyStore extends ChangeNotifier {
     _queuedRun = null;
     _syncing = false;
     _error = null;
+    _mediaRun = null;
     _outbox.restore(null);
+    _savedSecrets = const {};
+    _recent = [];
     _aliases.clear();
     _basePersons = {};
     _baseMarriages = {};
-    _persons = {};
-    _marriages = {};
+    _pack = null;
+    _packDue = true;
+    _hideSensitiveForMembers = true;
+    _view = FamilyView(persons: const {}, marriages: const {});
     _events = const [];
     _locations = const {};
     _version = null;
@@ -372,7 +650,7 @@ class FamilyStore extends ChangeNotifier {
     _offline = false;
     _pendingCount = 0;
     _state = LoadState.loading;
-    await cache.clear();
+    await _wipe();
     notifyListeners();
   }
 
@@ -407,34 +685,45 @@ class FamilyStore extends ChangeNotifier {
   }
 
   /// Sends a write now, or keeps it on the device when there is no connection.
-  /// While others wait it joins them, so they arrive in the order they were made.
+  /// While others wait it joins them, so they arrive in the order they were
+  /// made. [request]: the proposal an approval is about. [bytes]: the file of an
+  /// upload, kept beside the write until both are sent.
   Future<_Answer> _submit(
     OpKind kind, {
     int? id,
     required Map<String, dynamic> fields,
     Map<String, dynamic> before = const {},
     int version = 1,
+    int? request,
+    List<int>? bytes,
+    void Function(double progress)? onProgress,
   }) async {
     // A form opened before its record was sent still holds the local ids.
     final real = _aliases[id];
-    if (real != null) version = (kind.isPerson ? _persons[real]?.version : _marriages[real]?.version) ?? version;
+    if (real != null) {
+      version = (kind.record == OpRecord.marriage ? _marriages[real]?.version : _persons[real]?.version) ?? version;
+    }
     Map<String, dynamic> resolved(Map<String, dynamic> m) => {
       for (final e in m.entries) e.key: _aliases[e.value] ?? e.value,
     };
+    final key = PendingOp.newKey();
+    final ext = RegExp(r'\.[A-Za-z0-9]{1,5}$').stringMatch(fields['filename'] as String? ?? '') ?? '';
     var op = PendingOp(
-      key: PendingOp.newKey(),
+      key: key,
       kind: kind,
-      id: real ?? id ?? _outbox.allocateId(),
-      fields: resolved(fields),
+      id: real ?? id ?? (kind.creates ? _outbox.allocateId() : 0),
+      fields: {...resolved(fields), if (bytes != null) 'file': '$key${ext.toLowerCase()}'},
       before: resolved(before),
       version: version,
+      request: request,
       createdAt: DateTime.now(),
     );
     final epoch = _epoch;
-    if (!_offline && _outbox.next == null && op.needs.isEmpty) {
+    final ahead = kind.media ? _outbox.nextMedia : _outbox.next;
+    if (!_offline && ahead == null && op.needs.isEmpty) {
       try {
-        final answer = await _send(op);
-        if (epoch == _epoch) _absorb(answer);
+        final answer = await _send(op, bytes: bytes, onProgress: onProgress);
+        if (epoch == _epoch) _settle(op, answer);
         return answer;
       } on ApiException catch (e) {
         if (!e.isNetwork || epoch != _epoch) rethrow;
@@ -443,39 +732,140 @@ class FamilyStore extends ChangeNotifier {
         _offline = true;
       }
     }
-    op = op.copyWith(review: _needsReview(op));
+    op = op.copyWith(review: _checkOffline(op));
+    const failed = ApiException(507, 'تعذر الحفظ على الجهاز.');
+    if (bytes != null) {
+      if (!media.available) throw const ApiException(0, ApiException.connection);
+      try {
+        await _unsentFiles.save(op.fields['file'] as String, bytes);
+      } catch (_) {
+        throw failed;
+      }
+      if (epoch != _epoch) throw const ApiException(401, 'يرجى تسجيل الدخول.');
+    }
+    final replaced = _outbox.discardWhere((o) => _replaces(op, o));
     _outbox.add(op);
     _rebuild();
     // Read before any wait: a sync under way may send it and renumber it.
     final kept = _Answer(
-      person: !kind.isPerson
-          ? null
-          : op.review
+      person: op.review
           ? const Queued(0, kProposalSavedOnDevice, local: true)
-          : Applied(_persons[op.id]!, kSavedOnDevice, local: true),
-      marriage: kind.isPerson ? null : _marriages[op.id],
+          : switch (kind) {
+              OpKind.createPerson || OpKind.updatePerson || OpKind.addFather =>
+                Applied(_persons[op.id]!, kSavedOnDevice, local: true),
+              _ => null,
+            },
+      marriage: kind.record == OpRecord.marriage ? _marriages[op.id] : null,
+      message: kSavedOnDevice,
       local: true,
     );
     try {
       await _saveOutbox();
     } catch (_) {
-      _outbox.discard(op.key);
+      await _removeFiles(_outbox.discard(op.key));
       _rebuild();
-      throw const ApiException(507, 'تعذر الحفظ على الجهاز.');
+      throw failed;
     }
+    await _removeFiles(replaced);
     notifyListeners();
     unawaited(refresh(quiet: true));
     return kept;
   }
 
+  /// Whether [op] leaves nothing for the earlier [o] to do. One that may have
+  /// reached the server already is never dropped.
+  static bool _replaces(PendingOp op, PendingOp o) =>
+      o.kind == op.kind &&
+      !o.attempted &&
+      switch (op.kind) {
+        OpKind.setPrivacy || OpKind.changePassword => true,
+        OpKind.uploadNarration => o.id == op.id,
+        _ => false,
+      };
+
   /// Whether [op] goes for review, by the rules the server will apply. Throws
   /// when the account may not make it at all, so that nobody works offline on
   /// something that will be refused.
-  bool _needsReview(PendingOp op) {
+  bool _checkOffline(PendingOp op) {
     const gone = ApiException(404, 'هذا السجل لم يعد موجوداً (ربما تم دمجه).');
     final g = genealogy;
     final EditDecision decision;
+    void adminOnly(String why) {
+      if (role != AppRole.superAdmin) throw ApiException(403, why);
+    }
+
     switch (op.kind) {
+      case OpKind.addFather:
+        adminOnly('إضافة الأب الأعلى من صلاحية المشرف العام فقط.');
+        final child = g.byId(op.fields['child_id'] as int?);
+        if (child == null) throw gone;
+        if (child.fatherId != null) throw const ApiException(422, 'لهذا الاسم أب مسجل بالفعل.');
+        return false;
+      case OpKind.deletePerson:
+        adminOnly('حذف الأسماء من صلاحية المشرف العام فقط.');
+        if (g.byId(op.id) == null) throw gone;
+        return false;
+      case OpKind.mergePerson:
+        adminOnly('غير مصرح لك بهذا الإجراء.');
+        final target = op.fields['target_id'] as int;
+        if (g.byId(op.id) == null || g.byId(target) == null) throw gone;
+        if (op.id == target) throw const ApiException(422, 'اختر سجلين مختلفين للدمج.');
+        if (g.isUnder(target, op.id)) {
+          throw const ApiException(422, 'لا يمكن الدمج في أحد أفراد ذرية السجل نفسه.');
+        }
+        return false;
+      case OpKind.approveAdd:
+        adminOnly('الاعتماد متاح للإدارة العليا فقط.');
+        if (g.byId(op.fields['father_id'] as int? ?? op.fields['mother_id'] as int?) == null) {
+          throw const ApiException(422, 'الأب لم يعد موجوداً في الشجرة.');
+        }
+        return false;
+      case OpKind.approveEdit:
+        adminOnly('الاعتماد متاح للإدارة العليا فقط.');
+        if (g.byId(op.id) == null) throw const ApiException(422, 'السجل لم يعد موجوداً (ربما تم دمجه).');
+        return false;
+      case OpKind.rejectRequest:
+        adminOnly('الاعتماد متاح للإدارة العليا فقط.');
+        return false;
+      case OpKind.setPrivacy:
+        adminOnly('تعديل الإعدادات متاح للإدارة العليا فقط.');
+        return false;
+      case OpKind.createUser || OpKind.updateUser:
+        adminOnly('إدارة المستخدمين متاحة للإدارة العليا فقط.');
+        _checkAccount(op);
+        return false;
+      case OpKind.changePassword:
+        _checkPassword(op.fields['password'] as String);
+        return false;
+      case OpKind.postEvent:
+        if (role == AppRole.member) throw const ApiException(403, 'نشر الإشعارات متاح للمشرفين والإدارة.');
+        if ((op.fields['title'] as String).isEmpty) throw const ApiException(422, 'يرجى كتابة عنوان للإشعار.');
+        return false;
+      case OpKind.deleteEvent:
+        return false;
+      case OpKind.uploadImage || OpKind.deleteImage || OpKind.uploadNarration || OpKind.deleteNarration:
+        final p = g.byId(op.personId);
+        if (p == null) throw gone;
+        final may = canModify(role, p, g, branchRootId: branchRootId);
+        if (!may.ok) throw ApiException(403, may.reason!);
+        if (!may.direct) {
+          throw ApiException(
+            403,
+            op.kind.record == OpRecord.image
+                ? 'رفع صور المصادر متاح للمشرفين والإدارة.'
+                : 'رفع المرويات متاح للمشرفين والإدارة.',
+          );
+        }
+        if (op.kind == OpKind.uploadImage) {
+          if ((_view.media[p.id]?.images.length ?? 0) >= 20) {
+            throw const ApiException(422, 'بلغ هذا السجل الحد الأقصى: ٢٠ صورة.');
+          }
+          final ext = (op.fields['filename'] as String).split('.').last.toLowerCase();
+          if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(ext)) {
+            throw const ApiException(422, 'نوع ملف الصورة غير مدعوم.');
+          }
+        }
+        return false;
       case OpKind.createPerson:
         final parent = g.byId(op.fields['father_id'] as int? ?? op.fields['mother_id'] as int?);
         if (parent == null) {
@@ -504,23 +894,133 @@ class FamilyStore extends ChangeNotifier {
     return !decision.direct;
   }
 
-  Future<_Answer> _send(PendingOp op) async {
-    final f = op.fields;
-    return switch (op.kind) {
-      OpKind.createPerson => _Answer(person: await repo.createPerson(f, key: op.key)),
-      OpKind.updatePerson => _Answer(person: await repo.updatePerson(op.id, f, op.version, key: op.key)),
-      OpKind.addMarriage => _Answer(
-        marriage: await repo.addMarriage(
-          f['husband_id'] as int,
-          f['wife_name'] as String,
-          inside: f['origin_type'] != 'outside',
-          wifeId: f['wife_id'] as int?,
-          key: op.key,
-        ),
-      ),
-      OpKind.updateMarriage => _Answer(marriage: await repo.updateMarriage(op.id, f, op.version, key: op.key)),
-    };
+  static void _checkPassword(String password) {
+    if (password.length >= 8) return;
+    const why = 'كلمة المرور يجب ألا تقل عن 8 أحرف.';
+    throw const ApiException(422, why, fieldErrors: {'password': [why]});
   }
+
+  void _checkAccount(PendingOp op) {
+    final f = op.fields;
+    final isNew = op.kind == OpKind.createUser;
+    Never refuse(String field, String why) => throw ApiException(422, why, fieldErrors: {field: [why]});
+    if ((isNew || f.containsKey('name')) && (f['name'] as String).isEmpty) refuse('name', 'يرجى إدخال الاسم.');
+    if (f['phone'] case final String phone) {
+      if (!RegExp(r'^\+?[0-9]{8,15}$').hasMatch(phone)) refuse('phone', 'رقم الهاتف غير صالح.');
+      if (_view.users.any((u) => u.phone == phone && u.id != op.id)) refuse('phone', 'رقم الهاتف مستخدم لحساب آخر.');
+    }
+    if (f['role'] == AppRole.branchSupervisor.apiValue && f['branch_root_person_id'] == null) {
+      refuse('branch_root_person_id', 'يجب تحديد الفرع للمشرف.');
+    }
+    if (isNew || f.containsKey('password')) _checkPassword(f['password'] as String? ?? '');
+    bool leads(UserAccount u) => u.role == AppRole.superAdmin && u.isActive;
+    final old = _view.users.where((u) => u.id == op.id).firstOrNull;
+    final leaves = old != null &&
+        leads(old) &&
+        ((f['role'] ?? AppRole.superAdmin.apiValue) != AppRole.superAdmin.apiValue || f['is_active'] == false);
+    if (leaves && !_view.users.any((u) => u.id != op.id && leads(u))) {
+      refuse('role', 'لا يمكن إزالة آخر مدير أعلى نشط.');
+    }
+  }
+
+  Future<_Answer> _send(PendingOp op, {List<int>? bytes, void Function(double progress)? onProgress}) async {
+    final f = op.fields;
+    final key = op.key;
+    switch (op.kind) {
+      case OpKind.createPerson:
+        return _Answer(person: await repo.createPerson(f, key: key));
+      case OpKind.updatePerson:
+        return _Answer(person: await repo.updatePerson(op.id, f, op.version, key: key));
+      case OpKind.addMarriage:
+        return _Answer(
+          marriage: await repo.addMarriage(
+            f['husband_id'] as int,
+            f['wife_name'] as String,
+            inside: f['origin_type'] != 'outside',
+            wifeId: f['wife_id'] as int?,
+            key: key,
+          ),
+        );
+      case OpKind.updateMarriage:
+        return _Answer(marriage: await repo.updateMarriage(op.id, f, op.version, key: key));
+      case OpKind.addFather:
+        return _Answer(
+          person: await repo.addFatherOf(
+            f['child_id'] as int,
+            f['first_name'] as String,
+            nickname: f['nickname'] as String?,
+            key: key,
+          ),
+        );
+      case OpKind.deletePerson:
+        final known = [for (final id in (f['known'] as List).cast<int>()) if (!isLocalId(id)) id];
+        return _Answer(message: await repo.deletePerson(op.id, known: known, key: key));
+      case OpKind.mergePerson:
+        await repo.merge(op.id, f['target_id'] as int, key: key);
+        return const _Answer(message: 'تم دمج السجل المكرر ونقل كافة التفرعات بنجاح.');
+      case OpKind.approveAdd || OpKind.approveEdit:
+        final (id, warning) = await repo.approve(op.request!, key: key);
+        return _Answer(id: id, message: warning ?? 'تم اعتماد الطلب وإضافته للشجرة.');
+      case OpKind.rejectRequest:
+        await repo.reject(op.id, note: f['note'] as String?, key: key);
+        return const _Answer(message: 'تم رفض الطلب.');
+      case OpKind.postEvent:
+        return _Answer(id: (await repo.postEvent(f, key: key)).id, message: 'تم إرسال إشعار لأعضاء العائلة.');
+      case OpKind.deleteEvent:
+        await repo.deleteEvent(op.id, key: key);
+        return const _Answer(message: 'تم حذف الإشعار.');
+      case OpKind.createUser:
+        return _Answer(
+          id: (await repo.createUser(f, key: key)).id,
+          message: 'تم إنشاء الحساب. شارك رقم الهاتف وكلمة المرور مع صاحبه.',
+        );
+      case OpKind.updateUser:
+        await repo.updateUser(op.id, f, key: key);
+        return const _Answer(message: 'تم حفظ الحساب.');
+      case OpKind.setPrivacy:
+        final hide = f['hide_sensitive_for_members'] as bool;
+        await repo.setHideSensitiveForMembers(hide, key: key);
+        return _Answer(message: hide ? 'تم إخفاء البيانات الحساسة.' : 'أصبحت البيانات الحساسة متاحة للأعضاء.');
+      case OpKind.changePassword:
+        await repo.changePassword(f['current_password'] as String, f['password'] as String, key: key);
+        return const _Answer(message: 'تم تغيير كلمة المرور.');
+      case OpKind.uploadImage:
+        final p = await repo.uploadImage(
+          op.personId!,
+          bytes!,
+          f['filename'] as String,
+          f['title'] as String,
+          onProgress: onProgress,
+          key: key,
+        );
+        return _Answer(id: p.images.last.id, message: 'تم رفع الصورة.');
+      case OpKind.deleteImage:
+        await repo.deleteImage(op.personId!, op.id, key: key);
+        return const _Answer(message: 'تم حذف الصورة.');
+      case OpKind.uploadNarration:
+        await repo.uploadNarration(
+          op.id,
+          bytes!,
+          f['filename'] as String,
+          f['title'] as String,
+          onProgress: onProgress,
+          key: key,
+        );
+        return const _Answer(message: 'تم رفع المروية.');
+      case OpKind.deleteNarration:
+        await repo.deleteNarration(op.id, key: key);
+        return const _Answer(message: 'تم حذف المروية.');
+    }
+  }
+
+  /// Nothing is left to do for [op]: what was to go is gone, or the request got
+  /// the same decision from someone else.
+  static bool _alreadyDone(PendingOp op, ApiException e) => switch (op.kind) {
+    OpKind.deletePerson || OpKind.deleteEvent || OpKind.deleteImage || OpKind.deleteNarration => e.isNotFound,
+    OpKind.approveAdd || OpKind.approveEdit => e.isConflict && e.body?['status'] == RequestStatus.approved.name,
+    OpKind.rejectRequest => e.isConflict && e.body?['status'] == RequestStatus.rejected.name,
+    _ => false,
+  };
 
   /// Puts the server's answer among its rows at once: a sync that fails right
   /// after a write must not hide it. Never over a newer row (a repeated answer
@@ -534,7 +1034,6 @@ class FamilyStore extends ChangeNotifier {
     } else if (marriage != null && (_baseMarriages[marriage.id]?.version ?? 0) <= marriage.version) {
       _baseMarriages[marriage.id] = marriage;
     }
-    _rebuild();
   }
 
   /// Sends the waiting writes in order. Stops at the first sign of no
@@ -558,16 +1057,24 @@ class FamilyStore extends ChangeNotifier {
       } on ApiException catch (e) {
         if (epoch != _epoch) return;
         if (_comeBackLater(e)) rethrow;
+        if (_alreadyDone(op, e)) {
+          _settle(op, _Answer(id: e.body?['resulting_person_id'] as int?));
+          await _saveOutbox();
+          if (epoch != _epoch) return;
+          notifyListeners();
+          continue;
+        }
         // Any other answer means it was never applied.
         op = op.copyWith(attempted: false);
+        final conflict = e.isConflict && op.kind.versioned;
         final tries = conflicts.update(op.key, (n) => n + 1, ifAbsent: () => 1);
-        if (e.isConflict && onlyAttempted) {
+        if (conflict && onlyAttempted) {
           // Settled after the sync, against what is there now.
           _outbox.replace(op);
           await _saveOutbox();
           return;
         }
-        if (e.isConflict && !op.kind.isCreate && tries <= 3) {
+        if (conflict && tries <= 3) {
           await _reconcile(op);
           if (epoch != _epoch) return;
         } else {
@@ -585,26 +1092,39 @@ class FamilyStore extends ChangeNotifier {
   /// renew, or too many requests at once.
   static bool _comeBackLater(ApiException e) => e.isNetwork || e.status == 401 || e.status == 429;
 
+  /// The server took [op]. Until the tree and the lists are read again it stays
+  /// laid over them ([_recent]), so that nothing it did flickers back.
   void _settle(PendingOp op, _Answer answer) {
-    final (id, version) = switch (answer) {
-      _Answer(person: Applied(:final person)) => (person.id, person.version),
-      _Answer(marriage: final Marriage m) => (m.id, m.version),
-      _ => (null, 0),
-    };
-    if (id == null) {
+    _packDue = true;
+    if (answer.person is Queued) {
       _outbox.sentForReview(op);
       _rebuild();
       return;
     }
+    final (id, version) = switch (answer) {
+      _Answer(person: Applied(:final person)) => (person.id, person.version),
+      _Answer(marriage: final Marriage m) => (m.id, m.version),
+      _ => (answer.id ?? op.id, null),
+    };
     // An answer lost earlier may describe a record changed or deleted since,
     // which a delta no longer mentions: read the whole tree after this one.
-    if (op.attempted) _needsFullReload = true;
+    if (op.attempted && (op.kind.record == OpRecord.person || op.kind.record == OpRecord.marriage)) {
+      _needsFullReload = true;
+    }
     if (op.id != id) {
       _aliases[op.id] = id;
       if (_selectedId == op.id) _selectedId = id;
     }
     _outbox.sent(op, id: id, version: version);
+    final answered = answer.marriage != null || (answer.person is Applied && op.kind != OpKind.addFather);
+    _recent.add((op: op.renumbered(op.id, id), rows: !answered));
+    if (op.kind == OpKind.deletePerson) {
+      // Their pictures have no one to belong to.
+      final gone = {op.id, ...(op.fields['known'] as List).cast<int>()};
+      unawaited(_removeFiles(_outbox.discardWhere((o) => o.kind.media && gone.contains(o.personId))));
+    }
     _absorb(answer);
+    _rebuild();
   }
 
   /// The record changed on the server since [op] was made. When the fields it
@@ -613,7 +1133,7 @@ class FamilyStore extends ChangeNotifier {
   Future<void> _reconcile(PendingOp op) async {
     final Map<String, dynamic> now;
     final int version;
-    if (op.kind.isPerson) {
+    if (op.kind.record == OpRecord.person) {
       final Person card;
       try {
         card = await repo.person(op.id);
@@ -643,22 +1163,60 @@ class FamilyStore extends ChangeNotifier {
 
   static String _firstError(ApiException e) => e.fieldErrors.values.firstOrNull?.firstOrNull ?? e.message;
 
-  Future<void> _saveOutbox() => _outbox.isEmpty ? _outboxFile.clear() : _outboxFile.write(_outbox.toJson());
+  Future<void> _saving = Future.value();
+
+  /// The private values already in the secure storage.
+  Map<String, dynamic> _savedSecrets = const {};
+
+  /// Writes the outbox as it is now, after any save before it. The private
+  /// values go in first and come out last, so that the file never names one
+  /// that is not there.
+  Future<void> _saveOutbox() {
+    final file = _outboxFile, vault = _secretsFile;
+    final plain = _outbox.isEmpty ? null : _outbox.toJson();
+    final secrets = _outbox.secrets();
+    final turn = _saving.then((_) async {
+      // Another account signed in meanwhile: what it holds is not known here.
+      final mine = identical(vault, _secretsFile);
+      final held = mine ? _savedSecrets : const <String, dynamic>{};
+      final fresh = secrets.entries.any((e) => jsonEncode(held[e.key]) != jsonEncode(e.value));
+      if (fresh) await vault.write({...held, ...secrets});
+      await (plain == null ? file.clear() : file.write(plain));
+      if (held.keys.any((k) => !secrets.containsKey(k))) {
+        await (secrets.isEmpty ? vault.clear() : vault.write(secrets));
+      }
+      if (mine && identical(vault, _secretsFile)) _savedSecrets = secrets;
+    });
+    _saving = turn.catchError((_) {});
+    return turn;
+  }
+
+  /// Whether sending a refused write again can end differently.
+  static bool canRetry(PendingOp op) => op.error != PendingOp.lostSecret && op.kind != OpKind.changePassword;
 
   /// Sends a refused write again. After a conflict this keeps the user's value
-  /// over the one shown as the current one.
+  /// over the one shown as the current one; a deletion takes in the branch as
+  /// it is now.
   Future<void> retryUnsent(String key) async {
     final op = _outbox.byKey(key);
-    if (op == null) return;
-    _outbox.replace(op.copyWith(error: () => null, current: () => null, before: op.current));
+    if (op == null || !canRetry(op)) return;
+    _outbox.replace(
+      op.copyWith(
+        error: () => null,
+        current: () => null,
+        before: op.current,
+        fields: op.kind == OpKind.deletePerson ? {'known': branchIds(op.id).toList()} : null,
+      ),
+    );
     await _outboxChanged();
     await refresh();
   }
 
   /// Drops a write that was never accepted, with everything that hangs on it.
   Future<void> discardUnsent(String key) async {
-    _outbox.discard(key);
+    final dropped = _outbox.discard(key);
     await _outboxChanged();
+    await _removeFiles(dropped);
   }
 
   /// How many writes [discardUnsent] would drop with [key] (itself included).
@@ -670,28 +1228,73 @@ class FamilyStore extends ChangeNotifier {
     await _saveOutbox();
   }
 
+  /// Whether [deviceCard] lacks something the server has and this account may
+  /// see (a device that has not synced since it began to keep it).
+  bool get cardIncomplete => _pack == null || (showSensitive && !_pack!.hasPrivate);
+
   /// The person card from what is on the device, for when the server cannot be
-  /// asked: the tree row, what was typed here, and the permissions by the
-  /// server's own rules. The phone and the national id are never cached, so
-  /// they count as masked and an edit cannot erase them.
+  /// asked: the tree row, the private fields, the pictures and the recording,
+  /// with what was done here and not sent, and the permissions by the server's
+  /// own rules. A private field that is not known counts as masked, so an edit
+  /// cannot erase it.
   Person? deviceCard(int id) {
     final g = genealogy;
     final p = g.byId(id);
     if (p == null) return null;
-    final typed = _outbox.typedFor(p.id);
-    final complete = _outbox.creationOf(p.id) != null;
+    final private = _view.private[p.id] ?? const {};
+    final known = (showSensitive && (_pack?.hasPrivate ?? false)) || _outbox.creationOf(p.id) != null;
     final update = canModify(role, p, g, branchRootId: branchRootId);
     final child = canAddChild(role, p, g, branchRootId: branchRootId);
-    return p.copyWith(
-      phone: typed['phone'],
-      nationalId: typed['national_id'],
-      masked: {
-        ...p.masked,
-        for (final f in const ['phone', 'national_id'])
-          if (!complete && !typed.containsKey(f)) f,
-      }.toList(),
-      can: PersonCan(update: update.ok, direct: update.direct, addChild: child.ok, reason: update.reason),
+    final files = _view.media[p.id];
+    final recording = files?.narration;
+    return withFiles(
+      p.copyWith(
+        phone: private['phone'],
+        nationalId: private['national_id'],
+        masked: {
+          ...p.masked,
+          for (final f in const ['phone', 'national_id'])
+            if (!known && !private.containsKey(f)) f,
+        }.toList(),
+        audioTitle: recording?.title,
+        audioDuration: recording == null ? null : Person.duration(recording.durationSec),
+        images: files?.images ?? const [],
+        can: PersonCan(update: update.ok, direct: update.direct, addChild: child.ok, reason: update.reason),
+      ),
     );
+  }
+
+  /// [card] with the paths of the files that are on this device, so that they
+  /// are read from here whether or not there is a connection.
+  Person withFiles(Person card) {
+    final n = _view.media[card.id]?.narration;
+    return card.copyWith(
+      narrationPath: switch (n) {
+        // Another title: it was replaced since, and the copy is the old one.
+        null => null,
+        _ when n.title != card.audioTitle => null,
+        NarrationInfo(file: final String file) => _unsentFiles.pathOf(file),
+        _ => media.pathOf(n.fileName(card.id)),
+      },
+      images: [
+        for (final i in card.images)
+          i.withPath(i.file == null ? media.pathOf(i.fileName) : _unsentFiles.pathOf(i.file!)),
+      ],
+    );
+  }
+
+  /// The export file made from what is on the device: its name and content, as
+  /// the server would make it for this account.
+  (String, String) exportFile(String format) {
+    if (cardIncomplete) throw const ApiException(0, ApiException.connection);
+    final now = DateTime.now();
+    String two(int n) => '$n'.padLeft(2, '0');
+    final name = '$kExportName${now.year}-${two(now.month)}-${two(now.day)}';
+    if (format == 'gedcom') {
+      return ('$name.ged', exportGedcom(_persons.values, _marriages.values, includeSensitive: showSensitive));
+    }
+    final people = [for (final p in _persons.values) p.copyWith(phone: _view.private[p.id]?['phone'])];
+    return ('$name.json', exportJson(people, includeSensitive: showSensitive, now: now));
   }
 
   /// After a write: the server has it, so sync; one kept on the device is
@@ -809,39 +1412,167 @@ class FamilyStore extends ChangeNotifier {
     return r;
   }
 
-  /// Adds a new father above [childId] (who has none). Super admin only, and
-  /// only with a connection.
+  /// Adds a new father above [childId] (who has none). Super admin only.
   Future<StoreResult> addFatherOf(int childId, String name, {String? nickname}) {
     if (name.trim().isEmpty) {
       return Future.value(const StoreResult(false, 'يرجى إدخال الاسم.'));
     }
-    childId = _aliases[childId] ?? childId;
-    if (isLocalId(childId)) return Future.value(const StoreResult(false, ApiException.connection));
     return _write(
-      () => repo.addFatherOf(childId, name.trim(), nickname: nickname),
+      () async => (await _submit(
+        OpKind.addFather,
+        fields: {'child_id': childId, 'first_name': name.trim(), 'nickname': nickname},
+      )).person!,
       selectNew: true,
     );
   }
 
-  /// Deletes [id] with its whole branch. Super admin only, and only with a
-  /// connection: the branch may have grown since the last sync. Someone added
-  /// here and not sent yet is simply dropped.
+  /// Like [_write], for what comes back with a message and no person.
+  Future<StoreResult> _do(Future<_Answer> Function() submit) async {
+    try {
+      final answer = await submit();
+      if (!answer.local) await refresh();
+      return StoreResult(true, answer.message!);
+    } on ApiException catch (e) {
+      return StoreResult(false, _firstError(e));
+    }
+  }
+
+  /// Deletes [id] with its whole branch. Super admin only. The server is told
+  /// whom the branch held here, and refuses when someone was added to it since.
+  /// People added here and never sent are simply dropped.
   Future<StoreResult> deletePerson(int id) async {
     id = _aliases[id] ?? id;
-    final creation = _outbox.creationOf(id);
-    if (creation != null) {
-      final keys = _outbox.withDependents(creation.key);
-      final n = _outbox.ops.where((o) => o.kind == OpKind.createPerson && keys.contains(o.key)).length;
-      await discardUnsent(creation.key);
+    final branch = branchIds(id);
+    final creations = [for (final p in branch) _outbox.creationOf(p)];
+    if (creations.every((o) => o != null && o.kind == OpKind.createPerson && !o.attempted)) {
+      await discardUnsent(creations.first!.key);
+      final n = branch.length;
       return StoreResult(true, n == 1 ? 'تم حذف الاسم وكل بياناته.' : 'تم حذف الاسم وذريته ($n) وكل بياناتهم.');
     }
-    try {
-      final message = await repo.deletePerson(id);
-      await refresh();
-      return StoreResult(true, message);
-    } on ApiException catch (e) {
-      return StoreResult(false, e.message);
+    return _do(() => _submit(OpKind.deletePerson, id: id, fields: {'known': branch.toList()}));
+  }
+
+  /// Folds [duplicateId] into [targetId]. Super admin only.
+  Future<StoreResult> mergePersons(int duplicateId, int targetId) async {
+    final dup = _aliases[duplicateId] ?? duplicateId;
+    if (_outbox.ops.any((o) => o.kind.media && o.personId == dup)) {
+      return const StoreResult(false, 'للسجل المكرر صور أو مروية لم تُرسل بعد. ادمجه بعد إرسالها.');
     }
+    return _do(() => _submit(OpKind.mergePerson, id: dup, fields: {'target_id': targetId}));
+  }
+
+  /// Accepts a member's proposal into the tree. Super admin only.
+  Future<StoreResult> approve(ChangeRequestItem r) => _do(
+    () => _submit(
+      r.kind == RequestKind.add ? OpKind.approveAdd : OpKind.approveEdit,
+      id: r.kind == RequestKind.add ? null : r.personId,
+      fields: r.payload,
+      request: r.id,
+    ),
+  );
+
+  Future<StoreResult> reject(ChangeRequestItem r, {String? note}) =>
+      _do(() => _submit(OpKind.rejectRequest, id: r.id, fields: {'note': note}));
+
+  /// Whether ordinary members see phones and where the living are. Super admin only.
+  Future<StoreResult> setHideSensitive(bool hide) =>
+      _do(() => _submit(OpKind.setPrivacy, fields: {'hide_sensitive_for_members': hide}));
+
+  /// Creates an account, or saves what [fields] changes in [account]. Throws
+  /// [ApiException] so that the form can show the error in place.
+  Future<String> saveAccount(UserAccount? account, Map<String, dynamic> fields) async {
+    if (account != null) {
+      final now = <String, dynamic>{
+        'name': account.name,
+        'phone': account.phone,
+        'role': account.role.apiValue,
+        'branch_root_person_id': account.branchRootPersonId,
+        'linked_person_id': account.linkedPersonId,
+        'is_active': account.isActive,
+      };
+      final changed = {
+        for (final e in fields.entries)
+          if (!now.containsKey(e.key) || now[e.key] != e.value) e.key: e.value,
+      };
+      if (changed.isEmpty) return 'لا توجد تغييرات للحفظ.';
+      // The server asks for the branch whenever it is told the role.
+      fields = {if (changed.containsKey('role')) 'branch_root_person_id': fields['branch_root_person_id'], ...changed};
+    }
+    final answer = await _submit(
+      account == null ? OpKind.createUser : OpKind.updateUser,
+      id: account?.id,
+      fields: fields,
+    );
+    if (!answer.local) await refresh();
+    return answer.message!;
+  }
+
+  /// Throws [ApiException] with field errors. Without a connection the present
+  /// password stays in use until the new one is sent.
+  Future<String> changePassword(String current, String next) async {
+    final answer = await _submit(OpKind.changePassword, fields: {'current_password': current, 'password': next});
+    return answer.local
+        ? 'حُفظت على الجهاز. تبقى كلمة المرور الحالية سارية حتى تُرسل الجديدة عند عودة الاتصال.'
+        : answer.message!;
+  }
+
+  /// Adds a source picture to [personId]; [onProgress] follows a direct upload.
+  Future<StoreResult> uploadImage(
+    int personId,
+    List<int> bytes,
+    String filename,
+    String title, {
+    void Function(double progress)? onProgress,
+  }) => _do(
+    () => _submit(
+      OpKind.uploadImage,
+      fields: {'person_id': personId, 'title': title, 'filename': filename},
+      bytes: bytes,
+      onProgress: onProgress,
+    ),
+  );
+
+  Future<StoreResult> deleteImage(int personId, int imageId) =>
+      _dropOr(imageId, 'تم حذف الصورة.', OpKind.deleteImage, {'person_id': personId});
+
+  /// Sets the recording of [personId], in place of any before it.
+  Future<StoreResult> uploadNarration(
+    int personId,
+    List<int> bytes,
+    String filename,
+    String title, {
+    void Function(double progress)? onProgress,
+  }) => _do(
+    () => _submit(
+      OpKind.uploadNarration,
+      id: personId,
+      fields: {'title': title, 'filename': filename},
+      bytes: bytes,
+      onProgress: onProgress,
+    ),
+  );
+
+  Future<StoreResult> deleteNarration(int personId) async {
+    final id = _aliases[personId] ?? personId;
+    final waiting = _outbox.ops
+        .where((o) => o.kind == OpKind.uploadNarration && o.id == id && !o.attempted && !o.refused)
+        .firstOrNull;
+    if (waiting != null) {
+      await discardUnsent(waiting.key);
+      // What is left is the one on the server, or nothing.
+      if (_view.media[id]?.narration == null) return const StoreResult(true, 'تم حذف المروية.');
+    }
+    return _do(() => _submit(OpKind.deleteNarration, id: id, fields: const {}));
+  }
+
+  /// Deletes the record [id]; one made here and never sent is simply dropped.
+  Future<StoreResult> _dropOr(int id, String done, OpKind kind, Map<String, dynamic> fields) async {
+    final creation = _outbox.creationOf(_aliases[id] ?? id);
+    if (creation != null && !creation.attempted) {
+      await discardUnsent(creation.key);
+      return StoreResult(true, done);
+    }
+    return _do(() => _submit(kind, id: id, fields: fields));
   }
 
   Future<Marriage> addMarriage({
@@ -952,26 +1683,22 @@ class FamilyStore extends ChangeNotifier {
     required String title,
     String details = '',
     DateTime? date,
-  }) => run(() async {
-    await repo.postEvent(type: type, title: title, details: details, date: date);
-    return 'تم إرسال إشعار لأعضاء العائلة.';
-  });
-
-  Future<StoreResult> removeEvent(int id) => run(() async {
-    await repo.deleteEvent(id);
-    return 'تم حذف الإشعار.';
-  });
-
-  /// Runs [action] and syncs; returns its message or the server's error.
-  Future<StoreResult> run(Future<String> Function() action) async {
-    try {
-      final msg = await action();
-      await refresh();
-      return StoreResult(true, msg);
-    } on ApiException catch (e) {
-      return StoreResult(false, e.message);
-    }
+  }) {
+    String two(int n) => '$n'.padLeft(2, '0');
+    return _do(
+      () => _submit(
+        OpKind.postEvent,
+        fields: {
+          'type': type.apiValue,
+          'title': title.trim(),
+          'details': details,
+          if (date != null) 'event_date': '${date.year}-${two(date.month)}-${two(date.day)}',
+        },
+      ),
+    );
   }
+
+  Future<StoreResult> removeEvent(int id) => _dropOr(id, 'تم حذف الإشعار.', OpKind.deleteEvent, const {});
 
   // ---- Cache ----
 
@@ -1018,11 +1745,14 @@ class FamilyStore extends ChangeNotifier {
   }
 }
 
-/// What a write came back with: a person's result, or a marriage.
+/// What a write came back with: a person's result, a marriage, or the id of
+/// another record it made, and what to tell the user.
 class _Answer {
-  const _Answer({this.person, this.marriage, this.local = false});
+  const _Answer({this.person, this.marriage, this.id, this.message, this.local = false});
   final WriteResult? person;
   final Marriage? marriage;
+  final int? id;
+  final String? message;
 
   /// Kept on the device instead of reaching the server.
   final bool local;

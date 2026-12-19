@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -9,63 +8,39 @@ import '../widgets/common.dart';
 import 'person_detail_screen.dart';
 
 /// Super admin: when one account signed in and last used the app, and what it
-/// added and changed.
-class UserActivityScreen extends StatefulWidget {
+/// added and changed, as of the last sync.
+class UserActivityScreen extends StatelessWidget {
   const UserActivityScreen({super.key, required this.user});
   final UserAccount user;
 
   @override
-  State<UserActivityScreen> createState() => _UserActivityScreenState();
-}
-
-class _UserActivityScreenState extends State<UserActivityScreen> {
-  late Future<UserActivity> _activity = context.read<FamilyRepository>().userActivity(widget.user.id);
-
-  Future<void> _reload() async {
-    final next = context.read<FamilyRepository>().userActivity(widget.user.id);
-    setState(() {
-      _activity = next;
-    });
-    await next.then((_) {}, onError: (_) {});
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final user = widget.user;
+    final store = context.watch<FamilyStore>();
+    final user = store.users.where((u) => u.id == this.user.id).firstOrNull ?? this.user;
+    final activity = store.activityOf(user.id);
+    final items = activity.items;
     return Scaffold(
       appBar: AppBar(title: Text(user.name)),
       body: RefreshIndicator(
-        onRefresh: _reload,
-        child: FutureBuilder<UserActivity>(
-          future: _activity,
-          builder: (context, snap) {
-            final done = snap.connectionState == ConnectionState.done;
-            final activity = snap.data ?? const UserActivity();
-            final items = activity.items;
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _Times(user),
-                const SizedBox(height: 14),
-                if (!done)
-                  const LinearProgressIndicator(minHeight: 2)
-                else if (snap.hasError)
-                  EmptyHint(snap.error is ApiException ? (snap.error as ApiException).message : 'تعذر تحميل النشاط.')
-                else if (items.isEmpty)
-                  const EmptyHint('لا توجد إضافات أو تعديلات بعد.')
-                else ...[
-                  Text(
-                    'الإضافات: ${activity.added} • التعديلات: ${activity.edited} • بانتظار المراجعة: ${activity.pending}',
-                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.emerald800),
-                  ),
-                  if (activity.truncated)
-                    Text('تظهر أحدث ${items.length} عملية فقط.', style: const TextStyle(fontSize: 12, color: AppColors.ink500)),
-                  const SizedBox(height: 8),
-                  for (final item in items) _ActivityTile(item),
-                ],
-              ],
-            );
-          },
+        onRefresh: store.refreshLists,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _Times(user),
+            const SizedBox(height: 14),
+            if (items.isEmpty)
+              const EmptyHint('لا توجد إضافات أو تعديلات بعد.')
+            else ...[
+              Text(
+                'الإضافات: ${activity.added} • التعديلات: ${activity.edited} • بانتظار المراجعة: ${activity.pending}',
+                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.emerald800),
+              ),
+              if (activity.truncated)
+                Text('تظهر أحدث ${items.length} عملية فقط.', style: const TextStyle(fontSize: 12, color: AppColors.ink500)),
+              const SizedBox(height: 8),
+              for (final item in items) _ActivityTile(item),
+            ],
+          ],
         ),
       ),
     );

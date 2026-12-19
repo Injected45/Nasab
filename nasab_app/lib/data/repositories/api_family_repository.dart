@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../../core/api_client.dart';
 import '../../models/family_event.dart';
 import '../../models/marriage.dart';
 import '../../models/person.dart';
+import '../offline_pack.dart';
 import 'family_repository.dart';
 
 /// [FamilyRepository] over the Laravel API (`/api/v1`).
@@ -36,6 +39,16 @@ class ApiFamilyRepository implements FamilyRepository {
       deletedMarriages: [for (final id in (deleted['marriages'] as List? ?? const [])) id as int],
     );
   }
+
+  @override
+  Future<OfflinePack> offlinePack(OfflinePack? held) async {
+    final j = (await api.get('/offline', query: {'known': ?held?.hashes})).json;
+    return (held ?? OfflinePack(const {})).updatedWith((j['sections'] as Map).cast<String, dynamic>());
+  }
+
+  @override
+  Future<Uint8List> file(MediaFile f) =>
+      api.download(f.isImage ? '/person-images/${f.id}/file' : '/persons/${f.id}/narration/file');
 
   @override
   Future<Person> person(int id) async => Person.fromApi((await api.get('/persons/$id')).json);
@@ -72,8 +85,8 @@ class ApiFamilyRepository implements FamilyRepository {
       Marriage.fromApi((await api.put('/marriages/$id', data: {...fields, 'version': version}, key: key)).json);
 
   @override
-  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname}) async {
-    final j = (await api.post('/persons/$childId/father', data: {
+  Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key}) async {
+    final j = (await api.post('/persons/$childId/father', key: key, data: {
       'first_name': name,
       'nickname': ?nickname,
     }))
@@ -82,12 +95,12 @@ class ApiFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<String> deletePerson(int id) async =>
-      (await api.delete('/persons/$id')).json['message'] as String;
+  Future<String> deletePerson(int id, {List<int>? known, String? key}) async =>
+      (await api.delete('/persons/$id', data: {'known': ?known}, key: key)).json['message'] as String;
 
   @override
   Future<Person> uploadNarration(int personId, List<int> bytes, String filename, String title,
-      {int? durationSec, void Function(double progress)? onProgress}) async {
+      {int? durationSec, void Function(double progress)? onProgress, String? key}) async {
     final form = FormData.fromMap({
       'file': MultipartFile.fromBytes(bytes, filename: filename),
       'title': title,
@@ -96,18 +109,19 @@ class ApiFamilyRepository implements FamilyRepository {
     final res = await api.upload(
       '/persons/$personId/narration',
       form,
+      key: key,
       onProgress: onProgress == null ? null : (sent, total) => onProgress(total <= 0 ? 0 : sent / total),
     );
     return Person.fromApi(res.json);
   }
 
   @override
-  Future<Person> deleteNarration(int personId) async =>
-      Person.fromApi((await api.delete('/persons/$personId/narration')).json);
+  Future<Person> deleteNarration(int personId, {String? key}) async =>
+      Person.fromApi((await api.delete('/persons/$personId/narration', key: key)).json);
 
   @override
   Future<Person> uploadImage(int personId, List<int> bytes, String filename, String title,
-      {void Function(double progress)? onProgress}) async {
+      {void Function(double progress)? onProgress, String? key}) async {
     final form = FormData.fromMap({
       'file': MultipartFile.fromBytes(bytes, filename: filename),
       'title': title,
@@ -115,38 +129,26 @@ class ApiFamilyRepository implements FamilyRepository {
     final res = await api.upload(
       '/persons/$personId/images',
       form,
+      key: key,
       onProgress: onProgress == null ? null : (sent, total) => onProgress(total <= 0 ? 0 : sent / total),
     );
     return Person.fromApi(res.json);
   }
 
   @override
-  Future<Person> deleteImage(int personId, int imageId) async =>
-      Person.fromApi((await api.delete('/persons/$personId/images/$imageId')).json);
-
-  @override
-  Future<List<AuditEntry>> auditLogs({int? personId}) async => _list(
-        (await api.get('/audit-logs', query: {'person_id': ?personId})).json['data'],
-      ).map(AuditEntry.fromApi).toList();
+  Future<Person> deleteImage(int personId, int imageId, {String? key}) async =>
+      Person.fromApi((await api.delete('/persons/$personId/images/$imageId', key: key)).json);
 
   @override
   Future<List<FamilyEvent>> events() async =>
       _list((await api.get('/events')).json['data']).map((e) => FamilyEvent.fromApi(e)).toList();
 
   @override
-  Future<FamilyEvent> postEvent({required EventType type, required String title, String? details, DateTime? date}) async =>
-      FamilyEvent.fromApi((await api.post('/events', data: {
-        'type': type.apiValue,
-        'title': title,
-        'details': details,
-        if (date != null) 'event_date': '${date.year}-${_two(date.month)}-${_two(date.day)}',
-      }))
-          .json);
-
-  static String _two(int n) => n.toString().padLeft(2, '0');
+  Future<FamilyEvent> postEvent(Map<String, dynamic> fields, {String? key}) async =>
+      FamilyEvent.fromApi((await api.post('/events', data: fields, key: key)).json);
 
   @override
-  Future<void> deleteEvent(int id) async => api.delete('/events/$id');
+  Future<void> deleteEvent(int id, {String? key}) async => api.delete('/events/$id', key: key);
 
   @override
   Future<Map<String, int>> locations() async => {
@@ -158,27 +160,18 @@ class ApiFamilyRepository implements FamilyRepository {
       (await api.get('/change-requests/count', query: {'status': 'pending'})).json['count'] as int;
 
   @override
-  Future<List<ChangeRequestItem>> changeRequests({RequestStatus? status, bool mine = false}) async => _list(
-        (await api.get('/change-requests', query: {
-          if (status != null) 'status': status.name,
-          if (mine) 'mine': 1,
-        }))
-            .json['data'],
-      ).map(ChangeRequestItem.fromApi).toList();
-
-  @override
-  Future<(ChangeRequestItem, String?)> approve(int id) async {
-    final j = (await api.post('/change-requests/$id/approve')).json;
-    return (ChangeRequestItem.fromApi(j), j['warning'] as String?);
+  Future<(int, String?)> approve(int id, {String? key}) async {
+    final j = (await api.post('/change-requests/$id/approve', key: key)).json;
+    return (j['resulting_person_id'] as int, j['warning'] as String?);
   }
 
   @override
-  Future<ChangeRequestItem> reject(int id, {String? note}) async =>
-      ChangeRequestItem.fromApi((await api.post('/change-requests/$id/reject', data: {'note': note})).json);
+  Future<void> reject(int id, {String? note, String? key}) async =>
+      api.post('/change-requests/$id/reject', data: {'note': note}, key: key);
 
   @override
-  Future<Person> merge(int duplicateId, int targetId) async => Person.fromApi(
-        ((await api.post('/persons/$duplicateId/merge', data: {'target_id': targetId})).json['target'] as Map)
+  Future<Person> merge(int duplicateId, int targetId, {String? key}) async => Person.fromApi(
+        ((await api.post('/persons/$duplicateId/merge', data: {'target_id': targetId}, key: key)).json['target'] as Map)
             .cast<String, dynamic>(),
       );
 
@@ -187,8 +180,9 @@ class ApiFamilyRepository implements FamilyRepository {
       (await api.get('/settings')).json['hide_sensitive_for_members'] as bool;
 
   @override
-  Future<bool> setHideSensitiveForMembers(bool hide) async =>
-      (await api.put('/settings', data: {'hide_sensitive_for_members': hide})).json['hide_sensitive_for_members'] as bool;
+  Future<bool> setHideSensitiveForMembers(bool hide, {String? key}) async =>
+      (await api.put('/settings', data: {'hide_sensitive_for_members': hide}, key: key))
+          .json['hide_sensitive_for_members'] as bool;
 
   @override
   Future<ExportJob> startExport(String format) async =>
@@ -198,18 +192,18 @@ class ApiFamilyRepository implements FamilyRepository {
   Future<ExportJob> exportStatus(int id) async => ExportJob.fromApi((await api.get('/exports/$id')).json);
 
   @override
-  Future<List<UserAccount>> users() async =>
-      _list((await api.get('/users')).json['data']).map(UserAccount.fromApi).toList();
+  Future<UserAccount> createUser(Map<String, dynamic> fields, {String? key}) async =>
+      UserAccount.fromApi((await api.post('/users', data: fields, key: key)).json);
 
   @override
-  Future<UserAccount> createUser(Map<String, dynamic> fields) async =>
-      UserAccount.fromApi((await api.post('/users', data: fields)).json);
+  Future<UserAccount> updateUser(int id, Map<String, dynamic> fields, {String? key}) async =>
+      UserAccount.fromApi((await api.put('/users/$id', data: fields, key: key)).json);
 
   @override
-  Future<UserAccount> updateUser(int id, Map<String, dynamic> fields) async =>
-      UserAccount.fromApi((await api.put('/users/$id', data: fields)).json);
-
-  @override
-  Future<UserActivity> userActivity(int userId) async =>
-      UserActivity.fromApi((await api.get('/users/$userId/activity')).json);
+  Future<void> changePassword(String current, String next, {String? key}) async =>
+      api.put('/me/password', key: key, data: {
+        'current_password': current,
+        'password': next,
+        'password_confirmation': next,
+      });
 }

@@ -65,6 +65,7 @@ class Person {
     this.version = 1,
     this.hasNarration = false,
     this.narrationUrl,
+    this.narrationPath,
     this.images = const [],
     this.masked = const [],
     this.can,
@@ -106,6 +107,9 @@ class Person {
 
   /// Signed, expiring audio URL (person card only).
   final String? narrationUrl;
+
+  /// The recording's copy on this device, when there is one.
+  final String? narrationPath;
 
   /// Source pictures with signed, expiring URLs (person card only).
   final List<SourceImage> images;
@@ -169,6 +173,7 @@ class Person {
     int? stage,
     int? version,
     bool? hasNarration,
+    String? narrationPath,
     List<SourceImage>? images,
     List<String>? masked,
     PersonCan? can,
@@ -200,13 +205,14 @@ class Person {
       version: version ?? this.version,
       hasNarration: hasNarration ?? this.hasNarration,
       narrationUrl: narrationUrl,
+      narrationPath: narrationPath ?? this.narrationPath,
       images: images ?? this.images,
       masked: masked ?? this.masked,
       can: can ?? this.can,
     );
   }
 
-  static String _duration(int? seconds) {
+  static String duration(int? seconds) {
     if (seconds == null) return '00:00';
     final m = (seconds ~/ 60).toString().padLeft(2, '0');
     final s = (seconds % 60).toString().padLeft(2, '0');
@@ -237,7 +243,7 @@ class Person {
       phone: j['phone'] as String?,
       nationalId: j['national_id'] as String?,
       audioTitle: narration?['title'] as String?,
-      audioDuration: narration == null ? null : _duration(narration['duration_sec'] as int?),
+      audioDuration: narration == null ? null : duration(narration['duration_sec'] as int?),
       narrationUrl: narration?['url'] as String?,
       images: [
         for (final i in (j['images'] as List? ?? const [])) SourceImage.fromApi((i as Map).cast<String, dynamic>()),
@@ -369,11 +375,24 @@ class Person {
 
 /// A picture kept as a source for a person (a page of a book or magazine).
 class SourceImage {
-  const SourceImage({required this.id, required this.title, required this.url});
+  const SourceImage({required this.id, required this.title, this.url, this.path, this.file});
   final int id;
   final String title;
-  final String url;
+
+  /// Signed and expiring (person card only).
+  final String? url;
+
+  /// The copy on this device, when there is one.
+  final String? path;
+
+  /// Waiting on this device to be sent: the name of its file there.
+  final String? file;
+
+  /// The name of the device's copy.
+  String get fileName => 'img_$id';
+
+  SourceImage withPath(String? path) => SourceImage(id: id, title: title, url: url, path: path, file: file);
 
   factory SourceImage.fromApi(Map<String, dynamic> j) =>
-      SourceImage(id: j['id'] as int, title: j['title'] as String, url: j['url'] as String);
+      SourceImage(id: j['id'] as int, title: j['title'] as String, url: j['url'] as String?);
 }

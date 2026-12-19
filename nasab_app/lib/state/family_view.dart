@@ -1,0 +1,247 @@
+import '../data/offline_pack.dart';
+import '../data/repositories/family_repository.dart';
+import '../models/app_role.dart';
+import '../models/family_event.dart';
+import '../models/marriage.dart';
+import '../models/person.dart';
+import 'outbox.dart';
+
+/// What the app shows: the server's rows and lists, with the writes that are
+/// still on this device laid over them ([apply]). Each rule does what the
+/// server will do with the same write, and doing it twice changes nothing.
+class FamilyView {
+  FamilyView({
+    required Map<int, Person> persons,
+    required Map<int, Marriage> marriages,
+    List<FamilyEvent> events = const [],
+    OfflinePack? pack,
+    this.hideSensitive = true,
+    this.author,
+  }) : persons = {...persons},
+       marriages = {...marriages},
+       events = [...events],
+       private = {...?pack?.private},
+       media = {...?pack?.media},
+       requests = [...?pack?.requests],
+       users = [...?pack?.users];
+
+  final Map<int, Person> persons;
+  final Map<int, Marriage> marriages;
+  final List<FamilyEvent> events;
+
+  /// Person id → the private fields known here. One that is missing is unknown.
+  final Map<int, Map<String, dynamic>> private;
+  final Map<int, PersonMedia> media;
+  final List<ChangeRequestItem> requests;
+  final List<UserAccount> users;
+  bool hideSensitive;
+
+  /// The signed-in account's name, for the events posted here.
+  final String? author;
+
+  /// Whether the local record [id] made here is on show: a write that hangs on
+  /// one that is not (refused, or a proposal) is not shown either.
+  bool _has(int id) =>
+      persons.containsKey(id) ||
+      marriages.containsKey(id) ||
+      events.any((e) => e.id == id) ||
+      users.any((u) => u.id == id) ||
+      media.values.any((m) => m.images.any((i) => i.id == id));
+
+  /// Ids of [id] and everyone beneath it (through fathers, and through mothers
+  /// for children recorded under their mother alone).
+  Set<int> branchIds(int id) {
+    final ids = <int>{id};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final p in persons.values) {
+        final under = (p.fatherId != null && ids.contains(p.fatherId)) ||
+            (p.fatherId == null && p.motherId != null && ids.contains(p.motherId));
+        if (under && ids.add(p.id)) grew = true;
+      }
+    }
+    return ids;
+  }
+
+  /// [rows]: false when the tree already comes from after the write, and only
+  /// the lists beside it do not.
+  void apply(PendingOp op, {bool rows = true}) {
+    if (!op.needs.every(_has)) return;
+    final f = op.fields;
+    switch (op.kind) {
+      case OpKind.createPerson || OpKind.approveAdd:
+        if (rows) persons[op.id] = _row({...f, 'id': op.id, 'version': op.version});
+        _typed(op);
+      case OpKind.updatePerson || OpKind.approveEdit:
+        final p = persons[op.id];
+        if (p == null) break;
+        if (rows) persons[op.id] = _row({...p.toApiLite(), ...f});
+        _typed(op);
+      case OpKind.addMarriage:
+        if (!rows) break;
+        final husband = f['husband_id'] as int;
+        final last = marriages.values.where((m) => m.husbandId == husband).fold(0, (n, m) => m.order > n ? m.order : n);
+        marriages[op.id] = Marriage.fromApi({...f, 'id': op.id, 'order': last + 1});
+      case OpKind.updateMarriage:
+        final m = marriages[op.id];
+        if (rows && m != null) marriages[op.id] = Marriage.fromApi({...m.toApi(), ...f});
+      case OpKind.addFather:
+        final child = persons[f['child_id']];
+        if (!rows || child == null || child.fatherId != null) break;
+        persons[op.id] ??= _row({
+          'id': op.id,
+          'first_name': f['first_name'],
+          'nickname': f['nickname'],
+          'is_alive': false,
+          'stage': child.stage,
+        });
+        persons[child.id] = child.copyWith(fatherId: op.id);
+      case OpKind.deletePerson:
+        _delete({...?(f['known'] as List?)?.cast<int>(), if (rows) ...branchIds(op.id)}, rows: rows);
+      case OpKind.mergePerson:
+        _merge(op.id, f['target_id'] as int, rows: rows);
+      case OpKind.postEvent:
+        if (_has(op.id)) break;
+        events.insert(
+          0,
+          FamilyEvent.fromApi({
+            ...f,
+            'id': op.id,
+            'author': author == null ? null : {'name': author},
+            'can_delete': true,
+            'created_at': op.createdAt.toIso8601String(),
+          }),
+        );
+      case OpKind.deleteEvent:
+        events.removeWhere((e) => e.id == op.id);
+      case OpKind.createUser || OpKind.updateUser:
+        final i = users.indexWhere((u) => u.id == op.id);
+        if (i < 0 && op.kind == OpKind.updateUser) break;
+        final account = _account(op.id, f, i < 0 ? null : users[i]);
+        i < 0 ? users.add(account) : users[i] = account;
+        users.sort((a, b) => a.name.compareTo(b.name));
+      case OpKind.setPrivacy:
+        hideSensitive = f['hide_sensitive_for_members'] as bool;
+      case OpKind.uploadImage:
+        final m = media[op.personId] ?? const PersonMedia();
+        if (_has(op.id) || !persons.containsKey(op.personId)) break;
+        media[op.personId!] = m.copyWith(
+          images: [...m.images, SourceImage(id: op.id, title: f['title'] as String, file: f['file'] as String?)],
+        );
+      case OpKind.deleteImage:
+        final m = media[op.personId];
+        if (m == null) break;
+        media[op.personId!] = m.copyWith(images: [for (final i in m.images) if (i.id != op.id) i]);
+      case OpKind.uploadNarration:
+        _narration(op.id, NarrationInfo(title: f['title'] as String, file: f['file'] as String?));
+      case OpKind.deleteNarration:
+        _narration(op.id, null);
+      case OpKind.rejectRequest || OpKind.changePassword:
+        break;
+    }
+    // Decided: it waits for nobody any more.
+    final decided = op.kind == OpKind.rejectRequest ? op.id : op.request;
+    if (decided != null) requests.removeWhere((r) => r.id == decided);
+  }
+
+  void _typed(PendingOp op) {
+    final typed = {
+      for (final k in const ['phone', 'national_id'])
+        if (op.fields.containsKey(k)) k: op.fields[k],
+    };
+    if (typed.isNotEmpty) private[op.id] = {...?private[op.id], ...typed};
+  }
+
+  void _narration(int personId, NarrationInfo? n) {
+    final p = persons[personId];
+    if (p == null) return;
+    persons[personId] = p.copyWith(hasNarration: n != null);
+    media[personId] = (media[personId] ?? const PersonMedia()).copyWith(narration: () => n);
+  }
+
+  /// Links into the branch from outside it are dropped, not followed.
+  void _delete(Set<int> ids, {required bool rows}) {
+    if (rows) {
+      persons.removeWhere((id, _) => ids.contains(id));
+      for (final p in persons.values.where((p) => ids.contains(p.motherId)).toList()) {
+        persons[p.id] = p.copyWith(motherId: null);
+      }
+      marriages.removeWhere((_, m) => ids.contains(m.husbandId));
+      for (final m in marriages.values.where((m) => ids.contains(m.wifeId)).toList()) {
+        marriages[m.id] = Marriage.fromApi({...m.toApi(), 'wife_id': null});
+      }
+    }
+    requests.removeWhere(
+      (r) => ids.contains(r.personId) || ids.contains(r.payload['father_id']) || ids.contains(r.payload['mother_id']),
+    );
+  }
+
+  void _merge(int dup, int target, {required bool rows}) {
+    if (rows && persons.containsKey(dup) && persons.containsKey(target)) {
+      for (final p in persons.values.where((p) => p.fatherId == dup || p.motherId == dup).toList()) {
+        persons[p.id] = p.copyWith(
+          fatherId: p.fatherId == dup ? target : p.fatherId,
+          motherId: p.motherId == dup ? target : p.motherId,
+        );
+      }
+      for (final m in marriages.values.where((m) => m.husbandId == dup || m.wifeId == dup).toList()) {
+        marriages[m.id] = Marriage.fromApi({
+          ...m.toApi(),
+          if (m.husbandId == dup) 'husband_id': target,
+          if (m.wifeId == dup) 'wife_id': target,
+        });
+      }
+      if (persons[dup]!.hasNarration) persons[target] = persons[target]!.copyWith(hasNarration: true);
+      persons.remove(dup);
+    }
+    final moved = media.remove(dup);
+    if (moved != null) {
+      final kept = media[target] ?? const PersonMedia();
+      media[target] = PersonMedia(narration: kept.narration ?? moved.narration, images: [...kept.images, ...moved.images]);
+    }
+    for (final (i, r) in requests.indexed) {
+      if (r.payload['father_id'] == dup) requests[i] = r.withPayload({...r.payload, 'father_id': target});
+    }
+    for (final (i, u) in users.indexed) {
+      if (u.branchRootPersonId != dup && u.linkedPersonId != dup) continue;
+      users[i] = _account(u.id, {
+        if (u.branchRootPersonId == dup) 'branch_root_person_id': target,
+        if (u.linkedPersonId == dup) 'linked_person_id': target,
+      }, u);
+    }
+  }
+
+  /// The account as the server will describe it.
+  UserAccount _account(int id, Map<String, dynamic> f, UserAccount? old) {
+    final role = f['role'] == null ? old!.role : AppRole.fromApi(f['role'] as String);
+    final branch = f.containsKey('branch_root_person_id') ? f['branch_root_person_id'] as int? : old?.branchRootPersonId;
+    final root = persons[branch];
+    return UserAccount(
+      id: id,
+      name: f['name'] as String? ?? old!.name,
+      phone: f['phone'] as String? ?? old!.phone,
+      role: role,
+      roleLabel: role.label,
+      scopeLabel: role != AppRole.branchSupervisor
+          ? role.scopeLabel
+          : root == null
+          ? 'لم يُحدد الفرع'
+          : 'فرع ${root.firstName}',
+      isActive: f['is_active'] as bool? ?? old?.isActive ?? true,
+      branchRootPersonId: branch,
+      linkedPersonId: f.containsKey('linked_person_id') ? f['linked_person_id'] as int? : old?.linkedPersonId,
+      lastLoginAt: old?.lastLoginAt,
+      lastSeenAt: old?.lastSeenAt,
+    );
+  }
+
+  /// A row like the server's: never the phone or the national id, and the
+  /// living have no death year or burial place.
+  static Person _row(Map<String, dynamic> j) => Person.fromApi({
+    ...j,
+    'phone': null,
+    'national_id': null,
+    if ((j['is_alive'] as bool?) ?? true) ...{'death_year': null, 'burial_place': null},
+  });
+}

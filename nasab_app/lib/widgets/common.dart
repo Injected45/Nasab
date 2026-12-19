@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../models/person.dart';
 import '../theme/app_theme.dart';
 
-void showToast(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
+void showToast(BuildContext context, String message) => showToastOn(ScaffoldMessenger.of(context), message);
+
+/// For a message about something whose own widget may be gone by then.
+void showToastOn(ScaffoldMessengerState messenger, String message) {
+  messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_exception.dart';
@@ -34,33 +36,16 @@ class AdminScreen extends StatefulWidget {
 class _AdminScreenState extends State<AdminScreen> {
   int? _dupId;
   int? _targetId;
-  late Future<List<ChangeRequestItem>> _requests;
-  late Future<bool> _hideSensitive;
-
-  FamilyRepository get _repo => context.read<FamilyRepository>();
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
 
   @override
   void didUpdateWidget(covariant AdminScreen old) {
     super.didUpdateWidget(old);
-    if (old.visit != widget.visit) setState(_reload);
-  }
-
-  void _reload() {
-    final me = context.read<AuthStore>().me;
-    final approver = me?.capabilities.approve ?? false;
-    _requests = _repo.changeRequests(status: approver ? RequestStatus.pending : null, mine: !approver);
-    _hideSensitive = _repo.hideSensitiveForMembers();
-  }
-
-  Future<void> _refresh() async {
-    setState(_reload);
-    await context.read<FamilyStore>().refresh();
+    if (old.visit == widget.visit) return;
+    final store = context.read<FamilyStore>();
+    // Not while the tree of widgets is being built: the store tells them.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) store.refreshLists();
+    });
   }
 
   @override
@@ -72,7 +57,7 @@ class _AdminScreenState extends State<AdminScreen> {
     final isAdmin = caps.approve;
 
     return RefreshIndicator(
-      onRefresh: _refresh,
+      onRefresh: store.refreshLists,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 40),
@@ -115,40 +100,21 @@ class _AdminScreenState extends State<AdminScreen> {
                 SectionCard(
                   title: 'الخصوصية',
                   icon: Icons.privacy_tip_outlined,
-                  child: FutureBuilder<bool>(
-                    future: _hideSensitive,
-                    builder: (context, snap) {
-                      if (!snap.hasData) {
-                        return snap.hasError ? const EmptyHint('تعذر تحميل الإعداد.') : const LinearProgressIndicator(minHeight: 2);
-                      }
-                      return SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('إخفاء الهواتف وأماكن إقامة الأحياء عن أعضاء العائلة', style: TextStyle(fontSize: 14)),
-                        subtitle: isAdmin ? null : const Text('يغيّره المدير الأعلى فقط', style: TextStyle(fontSize: 12)),
-                        value: snap.data!,
-                        onChanged: !isAdmin
-                            ? null
-                            : (v) async {
-                                final r = await store.run(() async {
-                                  await _repo.setHideSensitiveForMembers(v);
-                                  return v ? 'تم إخفاء البيانات الحساسة.' : 'أصبحت البيانات الحساسة متاحة للأعضاء.';
-                                });
-                                if (!context.mounted) return;
-                                showToast(context, r.message);
-                                setState(() {
-                                  _hideSensitive = _repo.hideSensitiveForMembers();
-                                });
-                              },
-                      );
-                    },
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('إخفاء الهواتف وأماكن إقامة الأحياء عن أعضاء العائلة', style: TextStyle(fontSize: 14)),
+                    subtitle: isAdmin ? null : const Text('يغيّره المدير الأعلى فقط', style: TextStyle(fontSize: 12)),
+                    value: store.hideSensitiveForMembers,
+                    onChanged: !isAdmin
+                        ? null
+                        : (v) async {
+                            final r = await store.setHideSensitive(v);
+                            if (context.mounted) showToast(context, r.message);
+                          },
                   ),
                 ),
                 const SizedBox(height: 12),
-                _RequestsCard(
-                  future: _requests,
-                  approver: isAdmin,
-                  onChanged: _refresh,
-                ),
+                _RequestsCard(store: store, approver: isAdmin),
                 if (caps.merge) ...[
                   const SizedBox(height: 12),
                   _mergeCard(store),
@@ -274,19 +240,38 @@ class _AdminScreenState extends State<AdminScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final dup = _dupId!;
-    final target = _targetId!;
-    final r = await store.run(() async {
-      await _repo.merge(dup, target);
-      return 'تم دمج السجل المكرر ونقل كافة التفرعات بنجاح.';
-    });
+    final r = await store.mergePersons(_dupId!, _targetId!);
     if (!mounted) return;
     showToast(context, r.message);
     if (r.ok) setState(() => _dupId = null);
   }
 
+  /// Without a connection the file is made here from what is on the device,
+  /// the same file the server would make, and handed to the share sheet.
+  Future<void> _exportHere(String format) async {
+    String? message;
+    try {
+      final (name, text) = context.read<FamilyStore>().exportFile(format);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(utf8.encode(text), mimeType: 'application/octet-stream', name: name)],
+          fileNameOverrides: [name],
+        ),
+      );
+    } on ApiException catch (e) {
+      message = e.message;
+    } catch (_) {
+      message = 'تعذر إنشاء الملف، حاول مرة أخرى.';
+    }
+    if (mounted && message != null) showToast(context, message);
+  }
+
   /// Queues a server export, polls until ready (≤ 60 s), then opens it.
   Future<void> _export(String format) async {
+    final store = context.read<FamilyStore>();
+    if (store.offline) return _exportHere(format);
+    final repo = context.read<FamilyRepository>();
+    var here = false;
     final progress = ValueNotifier<String>('جارٍ تجهيز الملف…');
     showDialog<void>(
       context: context,
@@ -301,12 +286,12 @@ class _AdminScreenState extends State<AdminScreen> {
         ),
       ),
     );
-    String message;
+    var message = '';
     try {
-      var job = await _repo.startExport(format);
+      var job = await repo.startExport(format);
       for (var i = 0; i < 30 && !job.done && !job.failed; i++) {
         await Future<void>.delayed(const Duration(seconds: 2));
-        job = await _repo.exportStatus(job.id);
+        job = await repo.exportStatus(job.id);
       }
       if (job.done && job.downloadUrl != null) {
         progress.value = 'جارٍ فتح الملف…';
@@ -316,11 +301,14 @@ class _AdminScreenState extends State<AdminScreen> {
         message = job.error ?? 'استغرق التجهيز وقتاً أطول من المتوقع، حاول لاحقاً.';
       }
     } on ApiException catch (e) {
+      here = e.isNetwork;
       message = e.message;
     }
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pop();
-    showToast(context, message);
+    if (!here) return showToast(context, message);
+    store.noteOffline();
+    await _exportHere(format);
   }
 }
 
@@ -431,8 +419,8 @@ class _AccountCard extends StatelessWidget {
     );
     if (ok != true || !context.mounted) return;
     try {
-      await context.read<AuthStore>().changePassword(current.text, next.text);
-      if (context.mounted) showToast(context, 'تم تغيير كلمة المرور.');
+      final done = await context.read<FamilyStore>().changePassword(current.text, next.text);
+      if (context.mounted) showToast(context, done);
     } on ApiException catch (e) {
       if (context.mounted) {
         showToast(context, e.fieldError('current_password') ?? e.fieldError('password') ?? e.message);
@@ -444,41 +432,34 @@ class _AccountCard extends StatelessWidget {
 /// Approvers: the pending queue with approve/reject and a field diff.
 /// Everyone else: their own requests and their status.
 class _RequestsCard extends StatelessWidget {
-  const _RequestsCard({required this.future, required this.approver, required this.onChanged});
-  final Future<List<ChangeRequestItem>> future;
+  const _RequestsCard({required this.store, required this.approver});
+  final FamilyStore store;
   final bool approver;
-  final Future<void> Function() onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<ChangeRequestItem>>(
-      future: future,
-      builder: (context, snap) {
-        final items = snap.data ?? const <ChangeRequestItem>[];
-        return SectionCard(
-          title: approver ? 'طلبات بانتظار الاعتماد المركزي' : 'طلباتي',
-          icon: Icons.pending_actions_rounded,
-          trailing: snap.hasData
-              ? PillBadge('${items.length}', tone: items.isEmpty ? BadgeTone.neutral : BadgeTone.danger)
-              : null,
-          child: switch (snap.connectionState) {
-            ConnectionState.done when snap.hasError => const EmptyHint('تعذر تحميل الطلبات.', icon: Icons.cloud_off_rounded),
-            ConnectionState.done when items.isEmpty =>
-              EmptyHint(approver ? 'لا توجد طلبات معلقة.' : 'لم تقدّم أي طلبات بعد.', icon: Icons.inbox_outlined),
-            ConnectionState.done => Column(children: [for (final r in items) _RequestTile(r, approver: approver, onChanged: onChanged)]),
-            _ => const LinearProgressIndicator(minHeight: 2),
-          },
-        );
-      },
+    final items = store.requests;
+    return SectionCard(
+      title: approver ? 'طلبات بانتظار الاعتماد المركزي' : 'طلباتي',
+      icon: Icons.pending_actions_rounded,
+      trailing: store.hasLists
+          ? PillBadge('${items.length}', tone: items.isEmpty ? BadgeTone.neutral : BadgeTone.danger)
+          : null,
+      child: !store.hasLists
+          ? (store.syncing
+                ? const LinearProgressIndicator(minHeight: 2)
+                : const EmptyHint('تعذر تحميل الطلبات.', icon: Icons.cloud_off_rounded))
+          : items.isEmpty
+          ? EmptyHint(approver ? 'لا توجد طلبات معلقة.' : 'لم تقدّم أي طلبات بعد.', icon: Icons.inbox_outlined)
+          : Column(children: [for (final r in items) _RequestTile(r, approver: approver, key: ValueKey(r.id))]),
     );
   }
 }
 
 class _RequestTile extends StatelessWidget {
-  const _RequestTile(this.r, {required this.approver, required this.onChanged});
+  const _RequestTile(this.r, {super.key, required this.approver});
   final ChangeRequestItem r;
   final bool approver;
-  final Future<void> Function() onChanged;
 
   static const _labels = {
     'first_name': 'الاسم',
@@ -577,14 +558,12 @@ class _RequestTile extends StatelessWidget {
     );
   }
 
+  // The tile is gone once the request is decided, so the messenger is taken
+  // before.
   Future<void> _approve(BuildContext context) async {
-    try {
-      final (_, warning) = await context.read<FamilyRepository>().approve(r.id);
-      if (context.mounted) showToast(context, warning ?? 'تم اعتماد الطلب وإضافته للشجرة.');
-      await onChanged();
-    } on ApiException catch (e) {
-      if (context.mounted) showToast(context, e.fieldErrors.values.firstOrNull?.firstOrNull ?? e.message);
-    }
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await context.read<FamilyStore>().approve(r);
+    showToastOn(messenger, result.message);
   }
 
   Future<void> _reject(BuildContext context) async {
@@ -601,13 +580,10 @@ class _RequestTile extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    try {
-      await context.read<FamilyRepository>().reject(r.id, note: note.text.trim().isEmpty ? null : note.text.trim());
-      if (context.mounted) showToast(context, 'تم رفض الطلب.');
-      await onChanged();
-    } on ApiException catch (e) {
-      if (context.mounted) showToast(context, e.message);
-    }
+    final messenger = ScaffoldMessenger.of(context);
+    final why = note.text.trim();
+    final result = await context.read<FamilyStore>().reject(r, note: why.isEmpty ? null : why);
+    showToastOn(messenger, result.message);
   }
 }
 
