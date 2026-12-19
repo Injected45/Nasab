@@ -1,0 +1,19 @@
+{
+    "build":  38,
+    "versionName":  "1.0.38",
+    "notes":  "التطبيق يعمل الآن بلا إنترنت:\n• الشجرة والقرابة وبطاقة الأسرة تفتح دون اتصال.\n• أضف الأبناء والزوجات وعدّل البيانات دون اتصال، فتُحفظ على الهاتف وتُرسل وحدها عند عودة الاتصال.\n• يظهر أعلى الشاشة عدد التعديلات التي لم تُرسل بعد، واضغط عليه لتراها.\n• الحذف والدمج واعتماد الطلبات ورفع الصور تحتاج اتصالاً.",
+    "mandatory":  true,
+    "publishedAt":  "2026-12-19T12:03:43.0998052+02:00",
+    "assets":  {
+                   "arm64-v8a":  {
+                                     "url":  "https://raw.githubusercontent.com/Injected45/Nasab/4792fe0c15e030b2b2ed59b0d41c89b453792bb6/Nasab-64-1.0.38.apk",
+                                     "sha256":  "657c7d064ed7cd4b5b7a7c22e3dbd2d1c11b42d0a0eb327c43240fc76075d8ab",
+                                     "size":  10662062
+                                 },
+                   "armeabi-v7a":  {
+                                       "url":  "https://raw.githubusercontent.com/Injected45/Nasab/4792fe0c15e030b2b2ed59b0d41c89b453792bb6/Nasab-32-1.0.38.apk",
+                                       "sha256":  "a6f0d4fd113b0b6b1e159a9520fa26693ae458c748cfa1b01251e24233969e38",
+                                       "size":  10229098
+                                   }
+               }
+}
