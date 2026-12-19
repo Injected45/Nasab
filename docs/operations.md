@@ -44,7 +44,7 @@ sudo chown -R www-data:www-data storage bootstrap/cache
 
 - **Nginx:** copy `deploy/nginx.conf` to `/etc/nginx/sites-available/nasab`, set the domain, enable it, then run `certbot --nginx -d api.<domain>`.
 - **Queue:** copy `deploy/supervisor-queue.conf` to `/etc/supervisor/conf.d/`, then run `supervisorctl reread && supervisorctl update`.
-- **Scheduler** (runs `exports:prune` hourly and `sanctum:prune-expired` daily): add `* * * * * cd /var/www/nasab/backend && php artisan schedule:run >> /dev/null 2>&1` to the www-data crontab.
+- **Scheduler** (runs `exports:prune` hourly, and `sanctum:prune-expired` and the cleanup of old idempotency keys daily): add `* * * * * cd /var/www/nasab/backend && php artisan schedule:run >> /dev/null 2>&1` to the www-data crontab.
 
 **Verify:**
 - `curl https://api.<domain>/api/v1/health` returns `{"status":"ok"}`.

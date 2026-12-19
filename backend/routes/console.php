@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 
 \Illuminate\Support\Facades\Schedule::command('exports:prune')->hourly();
 \Illuminate\Support\Facades\Schedule::command('sanctum:prune-expired --hours=24')->daily();
+\Illuminate\Support\Facades\Schedule::call(fn () => \App\Http\Middleware\Idempotency::prune())->daily()->name('idempotency:prune');
