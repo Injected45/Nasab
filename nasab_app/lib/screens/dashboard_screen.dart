@@ -288,8 +288,8 @@ class _SelectedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
     final p = store.selected!;
-    final chain = store.genealogy.ancestorsOf(p.id);
-    final nasab = store.genealogy.nasabOf(p.id, limit: 5);
+    final chain = store.genealogy.ancestorsUpToKaab(p.id);
+    final nasab = store.genealogy.shownNasabOf(p.id, limit: 5);
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(

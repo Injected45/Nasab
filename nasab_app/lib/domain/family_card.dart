@@ -122,7 +122,8 @@ abstract final class LivingBranches {
 /// البطاقة إلى أكثر من عبدالمولى والشوبكي»). Someone of الشوبكي's line (130)
 /// ends at الشوبكي; someone of the line of عبدالمولى بن عبدالمولى (129) ends at
 /// «عبدالمولى عبدالمولى» (129, then his father 128). Anyone else: the first
-/// seven names, as before. The person page keeps the full chain.
+/// seven names, and none above كعب (owner, 2026-12-19). The person page keeps
+/// the full chain.
 abstract final class CardNasab {
   /// A line's head → the last ancestor the card names.
   static const stops = {130: 130, 129: 128};
@@ -136,7 +137,7 @@ abstract final class CardNasab {
       final j = chain.indexWhere((a) => a.id == end, i);
       if (j >= 0) return g.nasabOf(p.id, limit: j + 1);
     }
-    return g.nasabOf(p.id, limit: otherLimit);
+    return g.shownNasabOf(p.id, limit: otherLimit);
   }
 }
 

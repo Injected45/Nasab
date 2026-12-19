@@ -290,7 +290,7 @@ class PersonChartView extends StatelessWidget {
       children: [
         _RootBox(
           name: g.nameOf(p),
-          nasab: g.nasabOf(p.id, limit: 5).substring(g.nameOf(p).length).trim(),
+          nasab: g.shownNasabOf(p.id, limit: 5).substring(g.nameOf(p).length).trim(),
           nickname: p.nickname,
           onOpen: () => openPerson(context, p.id),
         ),

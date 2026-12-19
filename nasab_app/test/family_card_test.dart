@@ -263,8 +263,22 @@ void main() {
           expect(nasab, endsWith('عبدالمولى عبدالمولى'), reason: '${p.id} is of the line of عبدالمولى (129)');
           expect(nasab, isNot(endsWith('عبدالمولى عبدالمولى عبدالمولى')), reason: '${p.id}: one عبدالمولى too many');
         } else {
-          expect(nasab, g.nasabOf(p.id, limit: 7), reason: '${p.id} is outside both lines: unchanged');
+          final line = g.ancestorsUpToKaab(p.id).length;
+          expect(nasab, g.nasabOf(p.id, limit: line < 7 ? line : 7), reason: '${p.id} is outside both lines');
         }
+      }
+    });
+
+    test('near كعب it ends at him, with no name above (owner, 2026-12-19)', () {
+      Person named(String name) => g.ancestorsOf(205).firstWhere((p) => p.firstName == name);
+      expect(CardNasab.of(g, named('هاشم')), 'هاشم عبد مناف قصي حكيم مرة كعب');
+      expect(CardNasab.of(g, named('عبدالمطلب')), 'عبدالمطلب هاشم عبد مناف قصي حكيم مرة كعب');
+      expect(CardNasab.of(g, g.kaab!), 'كعب');
+      for (final p in g.persons) {
+        if (g.isAboveKaab(p.id)) continue;
+        final shown = g.ancestorsUpToKaab(p.id);
+        if (shown.last.id != g.kaab!.id) continue; // a line that does not reach him
+        expect(CardNasab.of(g, p), isNot(contains('لؤي')), reason: '${p.id}');
       }
     });
 

@@ -9,13 +9,15 @@ import '../theme/app_theme.dart';
 import 'common.dart';
 import 'digits.dart';
 
-/// Opens a searchable bottom sheet and returns the chosen person's id.
+/// Opens a searchable bottom sheet and returns the chosen person's id. The names
+/// above كعب are not offered (owner, 2026-12-19).
 Future<int?> pickPerson(
   BuildContext context, {
   required List<Person> persons,
   String title = 'اختر شخصاً',
   int? excludeId,
 }) {
+  final g = context.read<FamilyStore>().genealogy;
   return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
@@ -26,7 +28,7 @@ Future<int?> pickPerson(
     ),
     builder: (_) => _PickerSheet(
       title: title,
-      persons: persons.where((p) => p.id != excludeId).toList(),
+      persons: persons.where((p) => p.id != excludeId && !g.isAboveKaab(p.id)).toList(),
     ),
   );
 }
@@ -53,7 +55,7 @@ class _PickerSheetState extends State<_PickerSheet> {
                 (p) =>
                     p.firstName.contains(_q) ||
                     (p.nickname?.contains(_q) ?? false) ||
-                    g.nasabOf(p.id, limit: 6).contains(_q),
+                    g.shownNasabOf(p.id, limit: 6).contains(_q),
               )
               .toList();
     return DraggableScrollableSheet(
@@ -133,9 +135,9 @@ class _PickerSheetState extends State<_PickerSheet> {
 }
 
 /// «فلان فلان فلان» (the fathers, and the nickname): what tells two people of the
-/// same first name apart.
+/// same first name apart. It ends at كعب.
 String personLineage(Genealogy g, Person p) {
-  final full = g.nasabOf(p.id, limit: 5);
+  final full = g.shownNasabOf(p.id, limit: 5);
   final own = g.nameOf(p);
   final rest = full.length > own.length
       ? full.substring(own.length).trim()

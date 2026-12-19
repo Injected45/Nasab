@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'arabic_normalizer.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
@@ -293,6 +295,11 @@ class Genealogy {
     }
     return b.toString();
   }
+
+  /// [nasabOf] for showing beside a name: at most [limit] names, and none above
+  /// كعب (owner, 2026-12-19). A line that does not pass through him is as recorded.
+  String shownNasabOf(int id, {required int limit}) =>
+      nasabOf(id, limit: math.min(limit, ancestorsUpToKaab(id).length));
 
   /// The line of [person] from كعب (or the first ancestor of a line that does
   /// not pass through him) down to him, the way the

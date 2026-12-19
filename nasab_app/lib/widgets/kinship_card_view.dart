@@ -68,7 +68,7 @@ class _KinshipHeader extends StatelessWidget {
 
   /// Three names, and none above كعب (owner, 2026-12-19): his son is written
   /// with him alone. A line that does not pass through him is as recorded.
-  String _nasab(Person p) => g.nasabOf(p.id, limit: math.min(3, g.ancestorsUpToKaab(p.id).length));
+  String _nasab(Person p) => g.shownNasabOf(p.id, limit: 3);
 
   @override
   Widget build(BuildContext context) {

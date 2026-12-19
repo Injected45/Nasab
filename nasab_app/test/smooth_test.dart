@@ -129,6 +129,9 @@ void main() {
 
     final last = find.text('#${found.last.id}');
     await tester.scrollUntilVisible(last, 500, scrollable: find.byType(Scrollable).first, maxScrolls: 100);
+    // scrollUntilVisible moves the row out from under the bottom bar only in the
+    // next frame.
+    await tester.pumpAndSettle();
     await tester.tap(last);
     await tester.pumpAndSettle();
     expect(store.selectedId, found.last.id);

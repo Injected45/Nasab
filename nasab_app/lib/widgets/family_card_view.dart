@@ -1040,10 +1040,11 @@ class _TreeLayout {
   /// His father (or, for a child recorded under his mother alone, his mother)
   /// in a small box above him, so a tap goes up to the family he was born in
   /// (owner, 2026-12-10: «اجعل بطاقة الأسرة تعرض الأب لأصعد إليه بالضغط»).
+  /// No box for a name above كعب (owner, 2026-12-19).
   void _parentOnTop() {
     final m = card.main;
     final up = g.byId(m.fatherId) ?? g.byId(m.motherId);
-    if (up == null) return;
+    if (up == null || g.isAboveKaab(up.id)) return;
     final width = w;
     final mainRect = items.firstWhere((it) => it.who?.id == m.id).rect;
     final h = 30.0 * math.min(k, 1.3);
