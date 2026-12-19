@@ -106,6 +106,8 @@ void main() {
   }
 
   // The longest and the most uneven ties found over all the pairs of the tree.
+  // (118, 187) and (3, 110) go above كعب, so the app offers no card of them: they
+  // stay here as the longest lines the layout can be given.
   const extremes = [
     (118, 187), (3, 110), (190, 301), (191, 305), (64, 305), (29, 123), (44, 303), (30, 47), (26, 301), (216, 4), (66, 4),
   ];
@@ -170,6 +172,25 @@ void main() {
       expect(find.text('${g.nasabOf(son.id, limit: son.id == kaab.id ? 1 : 2)} هو'), findsOneWidget);
       expect(find.textContaining(g.nameOf(above)), findsNothing);
     }
+  });
+
+  test('no card has a name above كعب on it, chosen or passed through', () {
+    final kaab = g.kaab!, child = g.kidsOf(kaab).first;
+    bool card(Genealogy g, int x, int y) =>
+        hasKinshipCard(g, g.byId(x)!, g.byId(y)!, g.kinshipReport(x, y).closest!);
+    expect(card(g, kaab.id, 4), isTrue);
+    expect(card(g, 66, 4), isTrue);
+    final above = g.ancestorsOf(kaab.id).skip(1).toList();
+    expect(above.length, greaterThan(30));
+    for (final p in above) {
+      expect(card(g, p.id, 4), isFalse, reason: p.firstName);
+      expect(card(g, 4, p.id), isFalse, reason: p.firstName);
+    }
+    // a brother of كعب: neither he nor the other is above, but they meet at لؤي
+    final brother = Person(id: 9001, firstName: 'أخوه', fatherId: kaab.fatherId);
+    final wider = Genealogy([...g.persons, brother], g.marriages);
+    expect(card(wider, brother.id, child.id), isFalse);
+    expect(card(wider, kaab.id, child.id), isTrue);
   });
 
   testWidgets('full brothers and sisters meet at their father and mother, not at a grandfather', (tester) async {
@@ -263,6 +284,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('نفس الشخص', findRichText: true), findsOneWidget);
       expect(find.text('عرض بطاقة القرابة'), findsNothing);
+    });
+
+    testWidgets('a name above كعب: the calculator answers, with no card', (tester) async {
+      tester.view.physicalSize = const Size(430, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        await testApp(memoryStore(persons: g.persons, marriages: g.marriages, selectedId: 66)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('القرابة'));
+      await tester.pumpAndSettle();
+      final button = find.text('عرض بطاقة القرابة');
+      expect(button, findsWidgets);
+      for (final (id, offered) in [(g.kaab!.fatherId!, false), (g.kaab!.id, true), (g.ancestorsOf(g.kaab!.id).last.id, false)]) {
+        tester.widget<PersonField>(find.byType(PersonField).first).onChanged(id);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('بالنسبة إلى', findRichText: true), findsWidgets);
+        expect(button, offered ? findsWidgets : findsNothing);
+      }
     });
 
     testWidgets('the card follows the tree: a name changed meanwhile, a person deleted', (tester) async {

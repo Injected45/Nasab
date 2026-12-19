@@ -113,6 +113,8 @@ class Genealogy {
     if (kaab != null) ...ancestorsOf(kaab!.id).skip(1).map((p) => p.id),
   };
 
+  bool isAboveKaab(int id) => _aboveKaab.contains(id);
+
   /// The deepest generation; the names above كعب are not counted.
   late final int maxDepth = persons.where((p) => !_aboveKaab.contains(p.id)).fold(0, (m, p) {
     final d = generationDepth(p.id);

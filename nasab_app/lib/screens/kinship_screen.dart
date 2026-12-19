@@ -289,8 +289,9 @@ class _KinshipResultView extends StatelessWidget {
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
           // The result as an image the size of a phone screen, to look at and to
-          // share (owner, 2026-12-19). There is no card of a person and himself.
-          if (a.id != b.id) ...[
+          // share (owner, 2026-12-19). There is none of a person and himself, nor
+          // of a tie that names someone above كعب.
+          if (hasKinshipCard(g, a, b, result)) ...[
             const SizedBox(height: 10),
             FilledButton.icon(
               onPressed: () => openKinshipCard(context, a.id, b.id, result),
