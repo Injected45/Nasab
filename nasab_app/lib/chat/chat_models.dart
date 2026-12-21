@@ -293,6 +293,8 @@ class ChatMarks {
     : board = board ?? {},
       direct = direct ?? {};
 
+  /// Seen up to: raised when المحادثات is open on the screen and when any room
+  /// is read. The tab counts from it ([ChatUnread.count]).
   int read;
   int hall;
   final Map<int, int> board;
@@ -353,7 +355,9 @@ class ChatUnread {
     this.direct = const {},
   });
 
-  /// In all rooms, at most 100 (shown «٩٩+» above 99).
+  /// What came, in all rooms, after [ChatMarks.read]: since المحادثات was last
+  /// open. The tab's circle shows it, at most 100 («٩٩+» above 99); the rooms
+  /// inside keep their own counts until each is read.
   final int count;
 
   /// The newest message waiting, for the notification.
@@ -364,11 +368,6 @@ class ChatUnread {
   final Map<int, int> direct;
 
   int get private => [...board.values, ...direct.values].fold(0, (a, b) => a + b);
-
-  /// What the tab shows: the rooms' own counts, so it agrees with them. [count]
-  /// runs from one mark for all rooms, which reading one room moves past an
-  /// older message of another; it only tells the chime that something arrived.
-  int get shown => hall + private;
 
   factory ChatUnread.fromApi(Map<String, dynamic> j) => ChatUnread(
     count: _int(j['count']),

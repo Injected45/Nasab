@@ -156,8 +156,9 @@ void main() {
     expect(chat.unread.hall, 0);
     expect(chat.unread.private, 2);
     expect(chat.marks.hall, chat.messagesOf(hall).last.id);
-    // Reading المجلس, newer than both private ones, leaves them on the tab.
-    expect(chat.unread.shown, 2);
+    // Reading المجلس sees what came before it: the tab's circle goes, and the
+    // private section keeps its own count until they are read.
+    expect(chat.unread.count, 0);
   });
 
   test('polling an open room brings only what is new, and a sweep sees a deletion or a cleared thread', () async {

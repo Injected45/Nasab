@@ -190,6 +190,8 @@ Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Ara
 - **Polling:**
   - An open room reads from its last id every 1.5 s, and every 4 s after 60 s of quiet. Every 8th read re-reads the last 40 messages, so deletions show.
   - The bell (`ChatSession`) asks `/chat/unread` every 6 s while the app is in front, with the read marks the device keeps.
+  - The tab's red circle counts only what came since «المحادثات» was last open on the screen (`ChatMarks.read`, raised by `ChatStore.markSeen`), so opening it takes the circle off (owner, 2026-12-21). Inside, each section and conversation keeps its own count until it is read.
+  - A count the server made against marks that have risen since is dropped and asked again (`_marksRev`), or it would bring back what was just read.
   - The chime rings only when the count rises, never on the first count and never with the chat open.
   - Nothing polls in the background.
 - **Tab:** «المحادثات» is tab 3 of the home shell, and «الإدارة» moved to 4.

@@ -497,6 +497,13 @@ class _ChatScreenState extends State<ChatScreen> {
     final inbox = _room == _Room.private && _thread == null && _peer == null;
     final key = _key;
 
+    // Open on the screen: whatever has come is seen, and the tab's circle goes.
+    if (_shown && u.newestId > _chat.marks.read) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _shown) _chat.markSeen();
+      });
+    }
+
     if (key != null) {
       final rows = _chat.messagesOf(key);
       final newest = rows.lastWhere((m) => !m.pending, orElse: () => const ChatMessage(id: 0, room: '', authorName: '', body: '')).id;

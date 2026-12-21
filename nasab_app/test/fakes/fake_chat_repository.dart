@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:nasab_app/chat/chat_models.dart';
@@ -282,6 +283,18 @@ class FakeChatRepository implements ChatRepository {
   Future<ChatUnread> unread(ChatMarks marks) async {
     _online();
     reads++;
+    // Counted now, against the marks as sent; [holdUnread] keeps the answer on
+    // its way, while the device's marks may rise.
+    final answer = _count(ChatMarks.fromJson(marks.toJson()));
+    final hold = holdUnread;
+    if (hold != null) await hold.future;
+    return answer;
+  }
+
+  /// While set, a count waits for it: an answer still on its way.
+  Completer<void>? holdUnread;
+
+  ChatUnread _count(ChatMarks marks) {
     final waiting = [for (final r in _rows) if (_sees(r) && !r.deleted && r.author != me) r];
     final board = <int, int>{};
     final direct = <int, int>{};

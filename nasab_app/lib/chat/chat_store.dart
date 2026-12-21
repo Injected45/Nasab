@@ -233,6 +233,8 @@ class ChatStore extends ChangeNotifier {
 
   void _reset() {
     _marks = ChatMarks();
+    _marksRev++;
+    _again = false;
     _unread = const ChatUnread();
     _seenCount = null;
     _offline = false;
@@ -261,8 +263,15 @@ class ChatStore extends ChangeNotifier {
     try {
       if (hasUnsent) await flush();
       if (epoch != _epoch) return;
+      final rev = _marksRev;
       final u = await r.unread(_marks);
       if (epoch != _epoch) return;
+      // Counted against marks that have risen since: it would bring back what
+      // was just read. Ask again instead.
+      if (rev != _marksRev) {
+        _again = true;
+        return;
+      }
       final before = _seenCount;
       _seenCount = u.count;
       if (chime.shouldRing(before, u.count, suppressed: screenOpen)) unawaited(chime.play());
@@ -284,7 +293,31 @@ class ChatStore extends ChangeNotifier {
       // A bad answer is not a reason to stop the bell.
     } finally {
       _polling = false;
+      if (_again && epoch == _epoch) {
+        _again = false;
+        unawaited(poll());
+      }
     }
+  }
+
+  /// Raised whenever a mark moves, so that a count asked for before it is not
+  /// laid over the newer one.
+  int _marksRev = 0;
+  bool _again = false;
+
+  /// المحادثات was opened: the tab's circle goes (owner, 2026-12-21: «اريدك ان
+  /// تجعلها تختفي عن الشخص الذي يفتح المحادثات»). It counts again only what
+  /// comes after; each room keeps its own count until it is read.
+  void markSeen() {
+    final newest = _unread.newestId;
+    if (_account == null || newest <= _marks.read) return;
+    _marks.read = newest;
+    _marksRev++;
+    unawaited(_quietly(() => _marksFile.write(_marks.toJson())));
+    final u = _unread;
+    _unread = ChatUnread(newestId: u.newestId, hall: u.hall, board: u.board, direct: u.direct);
+    _seenCount = 0;
+    notifyListeners();
   }
 
   static String _sig(ChatUnread u) => '${u.count}|${u.hall}|${u.newestId}|${u.board}|${u.direct}';
@@ -293,6 +326,7 @@ class ChatStore extends ChangeNotifier {
   void markRoomRead(ChatRoomKey room, int newest) {
     if (newest <= 0 || _account == null || newest >= kPendingIdBase) return;
     if (!_marks.mark(room, newest)) return;
+    _marksRev++;
     unawaited(_quietly(() => _marksFile.write(_marks.toJson())));
     final u = _unread;
     final board = {...u.board};

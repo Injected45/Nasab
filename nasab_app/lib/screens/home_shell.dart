@@ -51,7 +51,8 @@ class _HomeShellState extends State<HomeShell> {
     final pending = context.select<FamilyStore, int>((s) => s.pendingCount);
     final isEmpty = context.select<FamilyStore, bool>((s) => s.isEmpty);
     if (isEmpty) return const _EmptyTree();
-    final unread = context.select<ChatStore, int>((c) => c.unread.shown);
+    // What came since المحادثات was last open; each room inside keeps its own.
+    final unread = context.select<ChatStore, int>((c) => c.unread.count);
     final pages = [_dashboard, _tree, _kinship, _chat, _admin];
     return PopScope(
       canPop: _index == 0,
