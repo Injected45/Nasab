@@ -10,9 +10,11 @@ use Illuminate\Support\Facades\DB;
 /**
  * Which part of the tree an account may see (owner, 2026-12-21): everything,
  * or its own line from the linked person up to a chosen ancestor (the
- * ceiling) and the linked person's descendants. Nothing beside them: no
- * brothers, uncles or cousins, and no wives of an ancestor but the one the
- * line passes through.
+ * ceiling) and the whole offspring of one of that line (view_branch_person_id,
+ * owner 2026-12-22): his own by default, his father's to open his brothers and
+ * their branches, his grandfather's for his uncles and theirs, and so on up to
+ * the ceiling. Nothing beside them, and no wives of an ancestor above that
+ * branch but the one the line passes through.
  *
  * Every read path filters through here. Whatever is missing (no linked
  * person, a deleted one, a ceiling no longer above him) narrows the view,
@@ -50,15 +52,21 @@ class TreeScope
         $at = array_search($user->view_root_person_id, $full, true);
         $line = $at === false ? [$self] : array_slice($full, 0, $at + 1);
 
-        // His descendants, through the father or a mother recorded alone.
+        // The branch he sees whole: his own, or that of one of his line up to
+        // the ceiling (his father: his brothers and theirs; his grandfather:
+        // his uncles and theirs). One not on that line leaves him his own.
+        $wide = array_search($user->view_branch_person_id, $line, true);
+        $root = $wide === false ? $self : $line[$wide];
+
+        // Its descendants, through the father or a mother recorded alone.
         $children = [];
         foreach ($rows as $p) {
             if (($up = $p->father_id ?? $p->mother_id) !== null) {
                 $children[$up][] = $p->id;
             }
         }
-        $own = [$self => true];
-        for ($queue = [$self]; $queue !== [];) {
+        $own = [$root => true];
+        for ($queue = [$root]; $queue !== [];) {
             foreach ($children[array_pop($queue)] ?? [] as $c) {
                 if (! isset($own[$c])) {
                     $own[$c] = true;
@@ -76,7 +84,8 @@ class TreeScope
         $lineSet = array_fill_keys($line, true) + ($at === false || $line === [$self] ? [] : array_fill_keys(array_slice($drawn, 0, $at + 1), true));
 
         $persons = $own + $lineSet;
-        // All the marriages of his own; of an ancestor only the one his line
+        // All the marriages in the branch he sees whole (so a half-brother
+        // keeps his mother); of an ancestor above it only the one his line
         // comes through (his own marriage, whose husband is in the line too).
         $marriages = [];
         foreach ($couples as $id => $m) {

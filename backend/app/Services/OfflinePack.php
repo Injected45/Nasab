@@ -120,7 +120,7 @@ class OfflinePack
 
     private function users(Request $request): array
     {
-        return User::query()->with('branchRoot')->orderBy('name')->get()
+        return User::query()->with(['branchRoot', 'viewRoot', 'viewBranch'])->orderBy('name')->get()
             ->map(fn (User $u) => (new UserResource($u))->toArray($request))
             ->all();
     }

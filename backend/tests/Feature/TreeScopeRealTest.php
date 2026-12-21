@@ -15,7 +15,7 @@ beforeEach(function () {
     app(FamilyImporter::class)->import(json_decode(file_get_contents(database_path('data/prophet_family.json')), true));
 });
 
-function mahdiUpTo(int $ceiling): User
+function mahdiUpTo(int $ceiling, ?int $branch = null): User
 {
     return User::factory()->create([
         'role' => 'member',
@@ -23,6 +23,7 @@ function mahdiUpTo(int $ceiling): User
         'branch_root_person_id' => 219,
         'view_scope' => 'line',
         'view_root_person_id' => $ceiling,
+        'view_branch_person_id' => $branch,
     ]);
 }
 
@@ -67,4 +68,43 @@ it('offers the ceiling along the fathers only: فاطمة and the Prophet ﷺ ar
     }
     $id = $post(2, '+218911114445')->assertCreated()->json('id');
     expect(app(TreeScope::class)->for(User::find($id))->hasPerson(4))->toBeTrue('the Prophet ﷺ, under عبدالمطلب');
+});
+
+// Owner, 2026-12-22, step by step: his father's branch opens his brothers
+// (يعقوب 217 among them), أبوفراج's his father's uncles (علي 197); nothing
+// beside his line (مسعود 120, a son of محمد 66) while the ceiling is above.
+it('opens his brothers, then the branches of أبوفراج, and nothing beside them', function () {
+    $scope = app(TreeScope::class)->for(mahdiUpTo(66, 205));
+    expect($scope->hasPerson(217))->toBeTrue('his brother')
+        ->and($scope->hasPerson(306))->toBeTrue('another brother')
+        ->and($scope->hasPerson(197))->toBeFalse('a brother of his grandfather')
+        ->and($scope->topId)->toBe(66);
+
+    $scope = app(TreeScope::class)->for(mahdiUpTo(66, 152));
+    foreach ([217, 197, 199, 193] as $id) {
+        expect($scope->hasPerson($id))->toBeTrue("$id");
+    }
+    expect($scope->hasPerson(120))->toBeFalse('a son of محمد (66), beside his line')
+        ->and($scope->hasPerson(119))->toBeTrue('حسين, of his line')
+        ->and($scope->hasPerson(66))->toBeTrue('the ceiling');
+});
+
+// What the server sends is what the users form counts (scoped_view_test pins
+// the same 52 with seenPart), and no row links outside it.
+it('sends 52 names up to محمد (66) with the branches of أبوفراج, every link inside', function () {
+    $snap = $this->actingAs(mahdiUpTo(66, 152), 'sanctum')->getJson('/api/v1/tree/snapshot')->assertOk();
+    $persons = collect($snap->json('persons'));
+    $ids = $persons->pluck('id')->all();
+    $marriages = collect($snap->json('marriages'))->pluck('id')->all();
+    expect($ids)->toHaveCount(52);
+    foreach ($persons as $p) {
+        foreach (['father_id', 'mother_id'] as $link) {
+            if ($p[$link] !== null) {
+                expect($ids)->toContain($p[$link]);
+            }
+        }
+        if ($p['marriage_id'] !== null) {
+            expect($marriages)->toContain($p['marriage_id']);
+        }
+    }
 });

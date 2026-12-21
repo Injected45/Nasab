@@ -128,6 +128,7 @@ class _UnsentTile extends StatelessWidget {
     'linked_person_id': 'اسمه في الشجرة',
     'view_scope': 'ما يراه',
     'view_root_person_id': 'ما يراه',
+    'view_branch_person_id': 'ما يراه',
     'is_active': 'الحالة',
     'password': 'كلمة المرور',
   };

@@ -206,12 +206,13 @@ class FamilyView {
     }
     // The merge moves the columns as they are (MergeService), not through the form.
     for (final (i, u) in users.indexed) {
-      final links = [u.branchRootPersonId, u.linkedPersonId, u.viewRootPersonId];
+      final links = [u.branchRootPersonId, u.linkedPersonId, u.viewRootPersonId, u.viewBranchPersonId];
       if (!links.contains(dup)) continue;
       users[i] = _account(u.id, {
         if (u.branchRootPersonId == dup) 'branch_root_person_id': target,
         if (u.linkedPersonId == dup) 'linked_person_id': target,
         if (u.viewRootPersonId == dup) 'view_root_person_id': target,
+        if (u.viewBranchPersonId == dup) 'view_branch_person_id': target,
       }, u, placed: false);
     }
   }
@@ -224,10 +225,12 @@ class FamilyView {
     final linked = pick<int?>('linked_person_id', old?.linkedPersonId);
     var scope = pick<String?>('view_scope', old?.viewScope) ?? 'all';
     var ceiling = pick<int?>('view_root_person_id', old?.viewRootPersonId);
+    var wide = pick<int?>('view_branch_person_id', old?.viewBranchPersonId);
     var branch = pick<int?>('branch_root_person_id', old?.branchRootPersonId);
     if (placed && (old == null || AccountRules.fields.any(f.containsKey))) {
       if (role == AppRole.superAdmin) scope = 'all';
       if (scope != 'line') ceiling = null;
+      wide = AccountRules.branchFor(viewScope: scope, linked: linked, ceiling: ceiling, branch: wide, byId: (id) => persons[id]);
       // He adds in his own branch: him and his descendants.
       branch = role == AppRole.superAdmin || role == AppRole.viewer ? null : linked;
     }
@@ -242,6 +245,7 @@ class FamilyView {
         viewScope: scope,
         linked: linked,
         viewRoot: ceiling,
+        viewBranch: wide,
         branch: branch,
         byId: (id) => persons[id],
       ),
@@ -250,6 +254,7 @@ class FamilyView {
       linkedPersonId: linked,
       viewScope: scope,
       viewRootPersonId: ceiling,
+      viewBranchPersonId: wide,
       lastLoginAt: old?.lastLoginAt,
       lastSeenAt: old?.lastSeenAt,
     );

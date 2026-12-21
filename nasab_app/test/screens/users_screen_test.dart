@@ -29,7 +29,7 @@ void main() {
         reason: 'his name comes from the tree');
     await tester.enterText(find.widgetWithText(TextField, 'رقم الواتساب'), '0915550124');
     // Up to his grandfather سالم, and he adds nothing.
-    await tester.tap(find.byType(DropdownButtonFormField<int?>));
+    await tester.tap(find.byType(DropdownButtonFormField<int?>).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('سالم (أبو سالم)').last);
     await tester.pumpAndSettle();
@@ -43,6 +43,57 @@ void main() {
         ('+218915550124', AppRole.viewer, 7, 'line', 4));
     expect(find.textContaining('يرى نسبه حتى سالم وذريته'), findsOneWidget, reason: 'list reloaded');
     expect(find.text('0915550124'), findsOneWidget, reason: 'the number as people write it');
+  });
+
+// Owner, 2026-12-22: «يسمح له برؤية إخوته وفروعهم … أعمامه وفروعهم وهكذا».
+  // المهدي (7): 7 → عبدالله 6 → سالم 4 → برعاص 3 → عدنان 2 → آدم 1.
+  testWidgets('a subscriber sees wider step by step, with the names counted, never above his ceiling', (tester) async {
+    final repo = FakeFamilyRepository();
+    await pumpApp(tester, repo: repo, size: const Size(430, 1400));
+    final ctx = tester.element(find.byType(Scaffold).first);
+    Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
+    await tester.pumpAndSettle();
+    Future<void> choose(Finder field, String item) async {
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item).last);
+      await tester.pumpAndSettle();
+    }
+
+    final reach = find.byType(DropdownButtonFormField<int?>).first;
+    final branches = find.widgetWithText(DropdownButtonFormField<int?>, 'ويرى من الفروع');
+    String seen() => tester.widget<Text>(find.byKey(const ValueKey('seen-count'))).data!;
+
+    await tester.tap(find.text('تسجيل مشترك'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('اسمه في الشجرة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#7'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'رقم الواتساب'), '0915550125');
+    await choose(reach, 'برعاص (الجد الجامع للفرع)');
+    expect(seen(), 'الأسماء التي يراها: 4 من 10', reason: 'his line up to برعاص and his own');
+
+    // His father's grandfather's branch: برعاص and all under him.
+    await choose(branches, 'أعمام أبيه وفروعهم');
+    expect(seen(), 'الأسماء التي يراها: 8 من 10');
+    await tester.tap(find.text('تسجيل'));
+    await tester.pumpAndSettle();
+    var made = repo.accounts.single;
+    expect((made.viewRootPersonId, made.viewBranchPersonId), (3, 3));
+    expect(find.textContaining('يرى نسبه حتى برعاص وأعمام أبيه وفروعهم'), findsOneWidget);
+
+    // A lower ceiling takes the branches above it back to his own.
+    await tester.tap(find.text(made.name));
+    await tester.pumpAndSettle();
+    await choose(reach, 'سالم (أبو سالم)');
+    expect(seen(), 'الأسماء التي يراها: 3 من 10');
+    await choose(branches, 'إخوته وفروعهم');
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    made = repo.accounts.single;
+    expect((made.viewRootPersonId, made.viewBranchPersonId), (4, 6));
+    expect(find.textContaining('يرى نسبه حتى سالم وإخوته وفروعهم'), findsOneWidget);
   });
 
   testWidgets('each account says when it last signed in, or that it never has', (tester) async {

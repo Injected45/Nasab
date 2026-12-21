@@ -249,6 +249,7 @@ class FakeFamilyRepository implements FamilyRepository {
               'linked_person_id': u.linkedPersonId,
               'view_scope': u.viewScope,
               'view_root_person_id': u.viewRootPersonId,
+              'view_branch_person_id': u.viewBranchPersonId,
               'last_login_at': _iso(u.lastLoginAt),
               'last_seen_at': _iso(u.lastSeenAt),
             },
@@ -621,6 +622,7 @@ class FakeFamilyRepository implements FamilyRepository {
     final linked = pick<int?>('linked_person_id', old?.linkedPersonId);
     var scope = pick<String?>('view_scope', old?.viewScope) ?? 'all';
     var ceiling = pick<int?>('view_root_person_id', old?.viewRootPersonId);
+    var wide = pick<int?>('view_branch_person_id', old?.viewBranchPersonId);
     var branch = old?.branchRootPersonId;
     if (old == null || AccountRules.fields.any(f.containsKey)) {
       final refusal = AccountRules.refusal(
@@ -628,11 +630,14 @@ class FakeFamilyRepository implements FamilyRepository {
         linked: linked,
         viewScope: scope,
         ceiling: ceiling,
+        branch: wide,
+        branchSent: f.containsKey('view_branch_person_id'),
         g: Genealogy(persons.values.toList(), marriages.values.toList()),
       );
       if (refusal case (final field, final why)) throw ApiException(422, why, fieldErrors: {field: [why]});
       if (role == AppRole.superAdmin) scope = 'all';
       if (scope != 'line') ceiling = null;
+      wide = AccountRules.branchFor(viewScope: scope, linked: linked, ceiling: ceiling, branch: wide, byId: (id) => persons[id]);
       branch = role == AppRole.superAdmin || role == AppRole.viewer ? null : linked;
     }
     return UserAccount(
@@ -646,6 +651,7 @@ class FakeFamilyRepository implements FamilyRepository {
         viewScope: scope,
         linked: linked,
         viewRoot: ceiling,
+        viewBranch: wide,
         branch: branch,
         byId: (id) => persons[id],
       ),
@@ -654,6 +660,7 @@ class FakeFamilyRepository implements FamilyRepository {
       linkedPersonId: linked,
       viewScope: scope,
       viewRootPersonId: ceiling,
+      viewBranchPersonId: wide,
     );
   }
 

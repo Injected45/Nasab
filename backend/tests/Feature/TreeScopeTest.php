@@ -24,8 +24,8 @@ beforeEach(function () {
     $this->viewer = scoped('viewer', 6, 3);
 });
 
-/** An account of person $linked that sees up to $ceiling. */
-function scoped(string $role, int $linked, ?int $ceiling): User
+/** An account of person $linked that sees up to $ceiling, and the whole offspring of $branch. */
+function scoped(string $role, int $linked, ?int $ceiling, ?int $branch = null): User
 {
     return User::factory()->create([
         'role' => $role,
@@ -33,6 +33,7 @@ function scoped(string $role, int $linked, ?int $ceiling): User
         'branch_root_person_id' => $role === 'viewer' ? null : $linked,
         'view_scope' => $ceiling === null ? 'all' : 'line',
         'view_root_person_id' => $ceiling,
+        'view_branch_person_id' => $branch,
     ]);
 }
 
@@ -67,6 +68,53 @@ it('sends the whole tree to a super admin and to an account that sees it all', f
         ->assertOk()->assertJsonCount(10, 'persons')->assertJsonPath('scope', null);
     $this->actingAs(scoped('member', 6, null), 'sanctum')->getJson('/api/v1/tree/snapshot')
         ->assertOk()->assertJsonCount(10, 'persons');
+});
+
+// Owner, 2026-12-22: «يسمح له برؤية إخوته وفروعهم … أعمامه وفروعهم وهكذا».
+it('opens his brothers, then his uncles, with their branches, up to the ceiling and no further', function () {
+    $admin = fn () => $this->actingAs($this->admin, 'sanctum');
+    // A half-brother of عبدالله (6): سالم (4) by a second wife, and his son.
+    $second = $admin()->postJson('/api/v1/persons/4/marriages', ['wife_name' => 'زوجة ثانية', 'origin_type' => 'outside'])->assertCreated()->json('id');
+    $brother = $admin()->postJson('/api/v1/persons', ['first_name' => 'حمد', 'gender' => 'male', 'father_id' => 4, 'marriage_id' => $second])->assertCreated()->json('id');
+    $nephew = $admin()->postJson('/api/v1/persons', ['first_name' => 'راشد', 'gender' => 'male', 'father_id' => $brother])->assertCreated()->json('id');
+    $seen = fn (?int $branch, int $ceiling = 3) => $this->actingAs(scoped('viewer', 6, $ceiling, $branch), 'sanctum')->getJson('/api/v1/tree/snapshot')->assertOk();
+
+    // His own, as before.
+    expect(ids($seen(null)->json('persons')))->toBe([3, 4, 6, 7]);
+
+    // His father's: his brother and his brother's son, the brother with his mother.
+    $snap = $seen(4);
+    expect(ids($snap->json('persons')))->toBe([3, 4, 6, 7, $brother, $nephew])
+        ->and(ids($snap->json('marriages')))->toBe([101, 103, $second])
+        ->and(collect($snap->json('persons'))->firstWhere('id', $brother)['marriage_id'])->toBe($second)
+        ->and($snap->json('scope.top_id'))->toBe(3);
+    foreach (HIDDEN as $word) {
+        expect(readable($snap->getContent()))->not->toContain($word);
+    }
+
+    // His grandfather's (the ceiling here): his uncles and their branches too.
+    $snap = $seen(3);
+    expect(ids($snap->json('persons')))->toBe([3, 4, 5, 6, 7, 8, 9, 10, $brother, $nephew])
+        ->and(ids($snap->json('marriages')))->toBe([101, 102, 103, 104, $second])
+        ->and(readable($snap->getContent()))->not->toContain('عدنان');
+
+    // One beside his line, or above the ceiling, leaves him his own: never more.
+    expect(ids($seen(5)->json('persons')))->toBe([3, 4, 6, 7])
+        ->and(ids($seen(3, 4)->json('persons')))->toBe([4, 6, 7]);
+});
+
+// Seeing wider gives no more to add to: he adds in his own branch alone.
+it('adds in his own branch only, however wide he sees', function () {
+    $supervisor = scoped('branch_supervisor', 6, 3, 3);
+    $member = scoped('member', 6, 3, 3);
+    $child = fn (int $father) => ['first_name' => 'ولد', 'gender' => 'male', 'father_id' => $father];
+
+    $this->actingAs($supervisor, 'sanctum')->getJson('/api/v1/persons/8')->assertOk()
+        ->assertJsonPath('can.update', false)->assertJsonPath('can.add_child', false);
+    $this->actingAs($supervisor, 'sanctum')->postJson('/api/v1/persons', $child(8))->assertStatus(403);
+    $this->actingAs($member, 'sanctum')->postJson('/api/v1/persons', $child(8))->assertStatus(403);
+    $this->actingAs($supervisor, 'sanctum')->putJson('/api/v1/persons/8', ['bio' => 'x', 'version' => 1])->assertStatus(403);
+    $this->actingAs($supervisor, 'sanctum')->postJson('/api/v1/persons', $child(7))->assertCreated();
 });
 
 it('sees nothing when his person or his ceiling is gone, never everything', function () {
@@ -150,13 +198,23 @@ it('gives no card, file, search result or count of what he may not see', functio
 
 // Every GET a signed-in account can reach, with ids he may see: none may name
 // someone he may not. A new endpoint is walked here by itself.
-it('leaks no hidden name through any read endpoint', function () {
+it('leaks no hidden name through any read endpoint', function (?int $branch) {
+    // Wider (owner, 2026-12-22): his father's branch with a half-brother in
+    // it; his uncle's branch beside it stays as hidden.
+    $viewer = $this->viewer;
+    $seen = 4;
+    if ($branch !== null) {
+        $second = $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/persons/4/marriages', ['wife_name' => 'زوجة ثانية', 'origin_type' => 'outside'])->json('id');
+        $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/persons', ['first_name' => 'حمد', 'gender' => 'male', 'father_id' => 4, 'marriage_id' => $second])->assertCreated();
+        $viewer = scoped('viewer', 6, 3, $branch);
+        $seen = 5;
+    }
     Storage::fake('exports');
-    $export = $this->actingAs($this->viewer, 'sanctum')->postJson('/api/v1/exports', ['format' => 'json'])->assertStatus(202)->json('id');
+    $export = $this->actingAs($viewer, 'sanctum')->postJson('/api/v1/exports', ['format' => 'json'])->assertStatus(202)->json('id');
     $image = PersonImage::query()->create(['person_id' => 7, 'path' => 'persons/7/images/a.jpg', 'title' => 'صورة']);
     Storage::disk('narrations')->put('persons/7/images/a.jpg', 'x');
-    $message = \App\Models\ChatMessage::query()->create(['author_user_id' => $this->viewer->id, 'author_name' => 'x', 'body' => 'مرحبا']);
-    $params = ['id' => 7, 'person' => 7, 'image' => $image->id, 'export' => $export, 'user' => $this->viewer->id, 'message' => $message->id];
+    $message = \App\Models\ChatMessage::query()->create(['author_user_id' => $viewer->id, 'author_name' => 'x', 'body' => 'مرحبا']);
+    $params = ['id' => 7, 'person' => 7, 'image' => $image->id, 'export' => $export, 'user' => $viewer->id, 'message' => $message->id];
 
     $walked = 0;
     foreach (Route::getRoutes() as $route) {
@@ -166,7 +224,7 @@ it('leaks no hidden name through any read endpoint', function () {
         }
         $uri = preg_replace_callback('/\{(\w+)\}/', fn ($m) => $params[$m[1]], $route->uri());
         $query = str_contains($uri, 'tree/changes') ? '?since=0&scope=x' : (str_contains($uri, 'search') ? '?q=ا' : '');
-        $body = readable($this->actingAs($this->viewer, 'sanctum')->get('/'.$uri.$query, ['Accept' => 'application/json'])->getContent());
+        $body = readable($this->actingAs($viewer, 'sanctum')->get('/'.$uri.$query, ['Accept' => 'application/json'])->getContent());
         foreach (HIDDEN as $word) {
             expect(str_contains($body, $word))->toBeFalse("GET /$uri names $word");
         }
@@ -178,11 +236,11 @@ it('leaks no hidden name through any read endpoint', function () {
 
     // The export file itself.
     $content = Storage::disk('exports')->get(\App\Models\Export::find($export)->path);
-    expect(json_decode($content, true)['totalPersons'])->toBe(4);
+    expect(json_decode($content, true)['totalPersons'])->toBe($seen);
     foreach (HIDDEN as $word) {
         expect($content)->not->toContain($word);
     }
-});
+})->with(['his own' => [null], 'his father branch' => [4]]);
 
 // The one deliberate exception: المحادثات names every subscriber's account
 // by the name the super admin typed (often four parts), never his person
@@ -224,9 +282,9 @@ it('adds in his own branch only, directly or through review', function () {
         ->assertStatus(403);
 });
 
-it('keeps the ceiling when it is merged into another record', function () {
+it('keeps the ceiling and the branch when they are merged into another record', function () {
     $u = scoped('viewer', 6, 4);
-    $u->update(['view_root_person_id' => 10]);
+    $u->update(['view_root_person_id' => 10, 'view_branch_person_id' => 10]);
     $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/persons/10/merge', ['target_id' => 4])->assertOk();
-    expect($u->fresh()->view_root_person_id)->toBe(4);
+    expect($u->fresh()->view_root_person_id)->toBe(4)->and($u->fresh()->view_branch_person_id)->toBe(4);
 });

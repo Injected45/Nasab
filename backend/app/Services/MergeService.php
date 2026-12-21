@@ -79,6 +79,7 @@ class MergeService
             User::query()->where('branch_root_person_id', $dup->id)->update(['branch_root_person_id' => $keep->id]);
             User::query()->where('linked_person_id', $dup->id)->update(['linked_person_id' => $keep->id]);
             User::query()->where('view_root_person_id', $dup->id)->update(['view_root_person_id' => $keep->id]);
+            User::query()->where('view_branch_person_id', $dup->id)->update(['view_branch_person_id' => $keep->id]);
             // Pending additions and edits that name the duplicate as father now
             // name the kept record. (Edits OF the duplicate fail at approval.)
             ChangeRequest::query()

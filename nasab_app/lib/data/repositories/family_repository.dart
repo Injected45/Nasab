@@ -150,6 +150,7 @@ class UserAccount {
     this.linkedPersonId,
     this.viewScope = 'all',
     this.viewRootPersonId,
+    this.viewBranchPersonId,
     this.lastLoginAt,
     this.lastSeenAt,
   });
@@ -164,9 +165,11 @@ class UserAccount {
   final int? branchRootPersonId;
   final int? linkedPersonId;
 
-  /// 'all', or 'line': his line up to [viewRootPersonId] and his descendants.
+  /// 'all', or 'line': his line up to [viewRootPersonId] and the whole
+  /// offspring of [viewBranchPersonId], one of that line (null: his own).
   final String viewScope;
   final int? viewRootPersonId;
+  final int? viewBranchPersonId;
   final DateTime? lastLoginAt;
 
   /// When the account last used the app (the sign-in may be weeks older).
@@ -184,6 +187,7 @@ class UserAccount {
         linkedPersonId: j['linked_person_id'] as int?,
         viewScope: j['view_scope'] as String? ?? 'all',
         viewRootPersonId: j['view_root_person_id'] as int?,
+        viewBranchPersonId: j['view_branch_person_id'] as int?,
         lastLoginAt: j['last_login_at'] == null ? null : DateTime.parse(j['last_login_at'] as String).toLocal(),
         lastSeenAt: j['last_seen_at'] == null ? null : DateTime.parse(j['last_seen_at'] as String).toLocal(),
       );

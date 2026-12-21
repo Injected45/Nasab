@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
+import '../domain/accounts.dart';
 import '../domain/genealogy.dart';
 import '../domain/phone.dart';
+import '../domain/tree_cut.dart';
 import '../models/app_role.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
@@ -147,8 +149,9 @@ class _UserForm extends StatefulWidget {
 }
 
 /// A subscriber is a person of the tree: what he sees (his line up to one of
-/// his ancestors, and his descendants) and whether he adds in his own branch
-/// are set here, in a few taps (owner, 2026-12-21).
+/// his ancestors, and the branches of one of that line: his own, his
+/// brothers', his uncles' and so on) and whether he adds in his own branch
+/// are set here, in a few taps (owner, 2026-12-21 and 2026-12-22).
 class _UserFormState extends State<_UserForm> {
   late final _name = TextEditingController(text: widget.user?.name);
   late final _phone = TextEditingController(text: widget.user == null ? null : localPhone(widget.user!.phone));
@@ -163,6 +166,9 @@ class _UserFormState extends State<_UserForm> {
 
   /// The ancestor his view reaches; null: the whole tree.
   late int? _ceiling = widget.user?.viewScope == 'line' ? widget.user!.viewRootPersonId : null;
+
+  /// The one of his line whose whole offspring he sees; null: his own.
+  late int? _wide = widget.user?.viewScope == 'line' ? widget.user!.viewBranchPersonId : null;
   late bool _active = widget.user?.isActive ?? true;
   Map<String, List<String>> _errors = const {};
   bool _saving = false;
@@ -191,7 +197,17 @@ class _UserFormState extends State<_UserForm> {
     } else if (_ceiling != null && !g.isUnder(id, _ceiling!)) {
       _ceiling = _top(g, id);
     }
+    _narrow(g);
   });
+
+  /// A branch above the new ceiling, or off his new line, goes back to his own.
+  void _narrow(Genealogy g) => _wide = AccountRules.branchFor(
+    viewScope: _ceiling == null ? 'all' : 'line',
+    linked: _linked,
+    ceiling: _ceiling,
+    branch: _wide,
+    byId: g.byId,
+  );
 
   Future<void> _save() async {
     setState(() {
@@ -206,6 +222,7 @@ class _UserFormState extends State<_UserForm> {
       if (!_admin) ...{
         'view_scope': _ceiling == null ? 'all' : 'line',
         'view_root_person_id': _ceiling,
+        'view_branch_person_id': _ceiling == null ? null : _wide,
       },
       if (!_isNew) 'is_active': _active,
     };
@@ -275,11 +292,27 @@ class _UserFormState extends State<_UserForm> {
               ),
             ),
             if (!_admin) ...[
-              const SizedBox(height: 14),
-              _Reach(g: g, linked: linked, value: _ceiling, onChanged: (v) => setState(() => _ceiling = v)),
+              const SizedBox(height: 18),
+              _Heading('ما يراه'),
+              const SizedBox(height: 8),
+              _Reach(
+                g: g,
+                linked: linked,
+                value: _ceiling,
+                onChanged: (v) => setState(() {
+                  _ceiling = v;
+                  _narrow(g);
+                }),
+              ),
               _error('view_root_person_id'),
-              const SizedBox(height: 14),
-              Text('الإضافة في ذريته', style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+              if (linked != null && _ceiling != null && _ceiling != linked.id) ...[
+                const SizedBox(height: 10),
+                _Branches(g: g, linked: linked, ceiling: _ceiling!, value: _wide, onChanged: (v) => setState(() => _wide = v)),
+                _error('view_branch_person_id'),
+              ],
+              if (linked != null) _Seen(g: g, linked: linked.id, ceiling: _ceiling, wide: _wide),
+              const SizedBox(height: 18),
+              _Heading('الإضافة في ذريته'),
               const SizedBox(height: 6),
               SegmentedButton<AppRole>(
                 showSelectedIcon: false,
@@ -291,8 +324,15 @@ class _UserFormState extends State<_UserForm> {
                 selected: {_adds},
                 onSelectionChanged: (s) => setState(() => _adds = s.first),
               ),
+              // Seeing wider gives no more to add to (owner, 2026-12-22: by default).
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('في ذريته وحدها، مهما اتسع ما يراه.', style: TextStyle(fontSize: 12, color: AppColors.ink500)),
+              ),
             ],
             _error('role'),
+            const SizedBox(height: 18),
+            _Heading('الحساب'),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('الإدارة العليا'),
@@ -356,6 +396,85 @@ class _Reach extends StatelessWidget {
         if (extra != null) DropdownMenuItem(value: extra.id, child: name(extra, extraDegree)),
       ],
       onChanged: linked == null ? null : onChanged,
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(text, style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800));
+}
+
+/// «ويرى من الفروع»: the whole offspring of one of his line, from his own up
+/// to the ceiling: his brothers' (his father's), his uncles' (his
+/// grandfather's), and so on (owner, 2026-12-22).
+class _Branches extends StatelessWidget {
+  const _Branches({required this.g, required this.linked, required this.ceiling, required this.value, required this.onChanged});
+  final Genealogy g;
+  final Person linked;
+  final int ceiling;
+  final int? value;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final up = AccountRules.lineOf(linked.id, g.byId);
+    final top = up.indexOf(ceiling);
+    final line = top < 0 ? [linked.id] : up.sublist(0, top + 1);
+    Widget item(int degree) {
+      final p = g.byId(line[degree]);
+      final name = p?.firstName;
+      // Far up, by name as «يرى نسبه حتى» shows it: a line can repeat a name
+      // (عبدالمولى بن عبدالمولى), and the number tells them apart.
+      final words = switch (degree) {
+        0 => 'ذريته فقط',
+        <= 4 => AccountRules.branchWords(degree, name),
+        _ => 'كل ذرية ${p == null ? '؟' : g.nameOf(p)}${(p?.nickname ?? '').isEmpty ? '' : ' (${p!.nickname})'}',
+      };
+      return Row(
+        children: [
+          Expanded(child: Text(words, overflow: TextOverflow.ellipsis)),
+          if (degree > 0)
+            Text(degree <= 4 ? 'ذرية ${name ?? '؟'}' : '$degree', style: const TextStyle(fontSize: 12, color: AppColors.ink500)),
+        ],
+      );
+    }
+
+    return DropdownButtonFormField<int?>(
+      key: ValueKey('branches-${linked.id}-$ceiling'),
+      initialValue: line.skip(1).contains(value) ? value : null,
+      isExpanded: true,
+      menuMaxHeight: 420,
+      decoration: const InputDecoration(labelText: 'ويرى من الفروع'),
+      items: [for (final (i, id) in line.indexed) DropdownMenuItem(value: i == 0 ? null : id, child: item(i))],
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// How many of the tree's names he will see, counted by the server's rules.
+class _Seen extends StatelessWidget {
+  const _Seen({required this.g, required this.linked, required this.ceiling, required this.wide});
+  final Genealogy g;
+  final int linked;
+  final int? ceiling;
+  final int? wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = g.persons.length;
+    final seen = ceiling == null ? all : seenPart(g.persons, g.marriages, self: linked, ceiling: ceiling!, branch: wide).persons.length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        'الأسماء التي يراها: $seen من $all',
+        key: const ValueKey('seen-count'),
+        style: const TextStyle(fontSize: 12, color: AppColors.emerald800, fontWeight: FontWeight.w700),
+      ),
     );
   }
 }

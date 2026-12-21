@@ -13,7 +13,7 @@ it('lists users for the admin only', function () {
     User::factory()->member()->create();
     $this->actingAs($this->admin, 'sanctum')->getJson('/api/v1/users')
         ->assertOk()->assertJsonCount(2, 'data')
-        ->assertJsonStructure(['data' => [['id', 'name', 'phone', 'role', 'role_label', 'scope_label', 'is_active', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'last_login_at', 'last_seen_at']]]);
+        ->assertJsonStructure(['data' => [['id', 'name', 'phone', 'role', 'role_label', 'scope_label', 'is_active', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id', 'last_login_at', 'last_seen_at']]]);
     $this->actingAs(User::factory()->supervisor(4)->create(), 'sanctum')->getJson('/api/v1/users')->assertStatus(403);
 });
 
@@ -61,6 +61,48 @@ it('takes a ceiling that is one of his own ancestors', function () {
         ->assertJsonPath('branch_root_person_id', null)
         ->assertJsonPath('role_label', 'عرض فقط')
         ->assertJsonPath('scope_label', 'يرى نسبه حتى برعاص وذريته');
+});
+
+// Owner, 2026-12-22: wider, step by step: his brothers, his uncles, and so on.
+it('opens the branches of one of his line up to the ceiling, step by step', function () {
+    $phone = 20;
+    $post = function (array $f) use (&$phone) {
+        return $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/users', [
+            'name' => 'المهدي', 'phone' => '+2189111144'.($phone++), 'role' => 'viewer', 'linked_person_id' => 7,
+            'view_scope' => 'line', 'view_root_person_id' => 3, ...$f,
+        ]);
+    };
+    // 7 → 6 → 4 → 3.
+    $post(['view_branch_person_id' => 6])->assertCreated()
+        ->assertJsonPath('view_branch_person_id', 6)
+        ->assertJsonPath('scope_label', 'يرى نسبه حتى برعاص وإخوته وفروعهم');
+    $post(['view_branch_person_id' => 4])->assertCreated()->assertJsonPath('scope_label', 'يرى نسبه حتى برعاص وأعمامه وفروعهم');
+    $post(['view_branch_person_id' => 3])->assertCreated()->assertJsonPath('scope_label', 'يرى نسبه حتى برعاص وأعمام أبيه وفروعهم');
+    // Himself is his own: kept as none.
+    $post(['view_branch_person_id' => 7])->assertCreated()->assertJsonPath('view_branch_person_id', null)
+        ->assertJsonPath('scope_label', 'يرى نسبه حتى برعاص وذريته');
+    // Not of his line, or above the ceiling.
+    $post(['view_branch_person_id' => 5])->assertStatus(422)->assertJsonPath('errors.view_branch_person_id.0', 'هذا الاسم ليس من أجداده.');
+    $post(['view_root_person_id' => 4, 'view_branch_person_id' => 3])->assertStatus(422)
+        ->assertJsonPath('errors.view_branch_person_id.0', 'الفروع التي يراها لا تعلو الجد الذي يرى نسبه حتى يبلغه.');
+    // The whole tree has no branch.
+    $post(['view_scope' => 'all', 'view_branch_person_id' => 3])->assertCreated()->assertJsonPath('view_branch_person_id', null);
+});
+
+// An app of Build 52 or older changes the ceiling without knowing the branch:
+// a branch left above it goes back to his own, and is never refused or kept.
+it('narrows a branch the ceiling no longer covers', function () {
+    $u = User::factory()->create(['role' => 'viewer', 'linked_person_id' => 7, 'view_scope' => 'line', 'view_root_person_id' => 3, 'view_branch_person_id' => 3]);
+    $u->createToken('phone');
+    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['view_root_person_id' => 4])->assertOk()
+        ->assertJsonPath('view_branch_person_id', null);
+    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['view_branch_person_id' => 6])->assertOk()
+        ->assertJsonPath('view_branch_person_id', 6);
+    // What he sees changed each time: his devices reload.
+    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(0);
+    $u->createToken('phone');
+    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['view_branch_person_id' => 4])->assertOk();
+    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(0);
 });
 
 it('rejects duplicate phones, in any form', function () {

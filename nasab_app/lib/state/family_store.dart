@@ -961,6 +961,8 @@ class FamilyStore extends ChangeNotifier {
         linked: pick<int?>('linked_person_id', old?.linkedPersonId),
         viewScope: pick<String?>('view_scope', old?.viewScope) ?? 'all',
         ceiling: pick<int?>('view_root_person_id', old?.viewRootPersonId),
+        branch: pick<int?>('view_branch_person_id', old?.viewBranchPersonId),
+        branchSent: f.containsKey('view_branch_person_id'),
         g: genealogy,
       );
       if (refusal case (final field, final why)) refuse(field, why);
@@ -1536,6 +1538,7 @@ class FamilyStore extends ChangeNotifier {
         'linked_person_id': account.linkedPersonId,
         'view_scope': account.viewScope,
         'view_root_person_id': account.viewRootPersonId,
+        'view_branch_person_id': account.viewBranchPersonId,
         'is_active': account.isActive,
       };
       fields = {

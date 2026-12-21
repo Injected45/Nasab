@@ -21,8 +21,10 @@ use Illuminate\Validation\ValidationException;
  * Accounts (super admin). A subscriber is registered by name and phone, and
  * signs in with that phone alone. Anyone but a super admin is a person of the
  * tree (linked_person_id), sees the whole tree or his own line up to a chosen
- * ancestor with his descendants (view_scope, view_root_person_id), and adds
- * in his own branch directly, through review, or not at all (role).
+ * ancestor (view_scope, view_root_person_id) with the whole offspring of one
+ * of that line: his own, his father's (his brothers), his grandfather's (his
+ * uncles) and so on (view_branch_person_id), and adds in his own branch
+ * directly, through review, or not at all (role).
  */
 class UserController extends Controller
 {
@@ -32,7 +34,7 @@ class UserController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        return UserResource::collection(User::query()->with(['branchRoot', 'viewRoot'])->orderBy('name')->paginate(100));
+        return UserResource::collection(User::query()->with(['branchRoot', 'viewRoot', 'viewBranch'])->orderBy('name')->paginate(100));
     }
 
     public function activity(Request $request, User $user, UserActivity $activity): JsonResponse
@@ -51,7 +53,7 @@ class UserController extends Controller
         $user = User::query()->create($data)->fresh();
         $this->audit->log($request->user(), 'user.created', $user, after: $user->attributesToArray());
 
-        return (new UserResource($user->load(['branchRoot', 'viewRoot'])))->response()->setStatusCode(201);
+        return (new UserResource($user->load(['branchRoot', 'viewRoot', 'viewBranch'])))->response()->setStatusCode(201);
     }
 
     public function update(Request $request, User $user): UserResource
@@ -69,7 +71,7 @@ class UserController extends Controller
                 throw ValidationException::withMessages(['role' => 'لا يمكن إزالة آخر مدير أعلى نشط.']);
             }
             // A change of what the account is (role, person, view) is checked as a whole.
-            if (array_intersect_key($data, array_flip(['role', 'linked_person_id', 'view_scope', 'view_root_person_id'])) !== []) {
+            if (array_intersect_key($data, array_flip(['role', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id'])) !== []) {
                 $data = $this->place($data, $user);
             }
 
@@ -77,7 +79,7 @@ class UserController extends Controller
             $user->fill($data);
             // What this account may see or change is different: end its
             // sessions so devices reload the tree under the new scope.
-            $scopeChanged = $user->isDirty(['role', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id']);
+            $scopeChanged = $user->isDirty(['role', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id']);
             $user->save();
             if ($user->is_active === false || $scopeChanged) {
                 $user->tokens()->delete();
@@ -85,7 +87,7 @@ class UserController extends Controller
             $this->audit->log($request->user(), 'user.updated', $user, before: $before, after: $user->attributesToArray());
         });
 
-        return new UserResource($user->fresh()->load(['branchRoot', 'viewRoot']));
+        return new UserResource($user->fresh()->load(['branchRoot', 'viewRoot', 'viewBranch']));
     }
 
     private function validated(Request $request, ?User $user): array
@@ -104,6 +106,7 @@ class UserController extends Controller
             'linked_person_id' => ['nullable', 'integer', $personExists],
             'view_scope' => ['sometimes', Rule::in(['all', 'line'])],
             'view_root_person_id' => ['nullable', 'integer', $personExists],
+            'view_branch_person_id' => ['nullable', 'integer', $personExists],
             'is_active' => ['sometimes', 'boolean'],
         ], [
             'phone.regex' => 'رقم الهاتف غير صالح.',
@@ -114,7 +117,8 @@ class UserController extends Controller
     /**
      * The whole account after this change, checked as one: a person of the
      * tree for anyone but a super admin, a ceiling that is one of his own
-     * ancestors, and the branch he adds in is his own.
+     * ancestors, a branch he sees whole that is one of his line up to that
+     * ceiling, and the branch he adds in is his own.
      */
     private function place(array $data, ?User $user): array
     {
@@ -123,9 +127,10 @@ class UserController extends Controller
         $linked = $pick('linked_person_id', $user?->linked_person_id);
         $scope = $pick('view_scope', $user?->view_scope ?? 'all');
         $ceiling = $pick('view_root_person_id', $user?->view_root_person_id);
+        $wide = $pick('view_branch_person_id', $user?->view_branch_person_id);
 
         if ($role === Role::SuperAdmin) {
-            return [...$data, 'role' => $role->value, 'view_scope' => 'all', 'view_root_person_id' => null, 'branch_root_person_id' => null];
+            return [...$data, 'role' => $role->value, 'view_scope' => 'all', 'view_root_person_id' => null, 'view_branch_person_id' => null, 'branch_root_person_id' => null];
         }
         if ($linked === null) {
             throw ValidationException::withMessages(['linked_person_id' => 'اختر اسم المشترك من الشجرة.']);
@@ -134,11 +139,29 @@ class UserController extends Controller
             if ($ceiling === null) {
                 throw ValidationException::withMessages(['view_root_person_id' => 'اختر الجد الذي يرى نسبه حتى يبلغه.']);
             }
-            if (! $this->lineage->isUnder($linked, $ceiling)) {
+            $up = $this->lineage->ancestorIds($linked);
+            $at = array_search($ceiling, $up, true);
+            if ($at === false) {
                 throw ValidationException::withMessages(['view_root_person_id' => 'هذا الاسم ليس من أجداده.']);
+            }
+            // The branch he sees whole: one of his line, from him up to the
+            // ceiling. His own is kept as null. One that no longer fits (his
+            // person or ceiling changed, by an app that does not send it) goes
+            // back to his own: narrowed, never widened.
+            if ($wide === $linked) {
+                $wide = null;
+            }
+            if ($wide !== null && ! in_array($wide, array_slice($up, 0, $at + 1), true)) {
+                if (array_key_exists('view_branch_person_id', $data)) {
+                    throw ValidationException::withMessages(['view_branch_person_id' => in_array($wide, $up, true)
+                        ? 'الفروع التي يراها لا تعلو الجد الذي يرى نسبه حتى يبلغه.'
+                        : 'هذا الاسم ليس من أجداده.']);
+                }
+                $wide = null;
             }
         } else {
             $ceiling = null;
+            $wide = null;
         }
 
         return [
@@ -147,6 +170,7 @@ class UserController extends Controller
             'linked_person_id' => $linked,
             'view_scope' => $scope,
             'view_root_person_id' => $ceiling,
+            'view_branch_person_id' => $wide,
             // He adds in his own branch: him and his descendants.
             'branch_root_person_id' => $role === Role::Viewer ? null : $linked,
         ];

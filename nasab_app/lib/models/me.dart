@@ -47,6 +47,7 @@ class Me {
     this.linkedPersonId,
     this.viewScope = 'all',
     this.viewRootPersonId,
+    this.viewBranchPersonId,
   });
 
   final int id;
@@ -64,6 +65,10 @@ class Me {
   final String viewScope;
   final int? viewRootPersonId;
 
+  /// One of his line whose whole offspring he sees (his father: his brothers;
+  /// his grandfather: his uncles); null: his own (owner, 2026-12-22).
+  final int? viewBranchPersonId;
+
   /// Same shape as `GET /me`.
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -76,6 +81,7 @@ class Me {
         'linked_person_id': linkedPersonId,
         'view_scope': viewScope,
         'view_root_person_id': viewRootPersonId,
+        'view_branch_person_id': viewBranchPersonId,
         'capabilities': capabilities.toJson(),
       };
 
@@ -83,7 +89,7 @@ class Me {
   /// same part of the tree.
   String get cacheOwner =>
       '$id:${role.apiValue}:${capabilities.viewSensitive ? 's' : 'm'}'
-      '${viewScope == 'line' ? ':$linkedPersonId-$viewRootPersonId' : ''}';
+      '${viewScope == 'line' ? ':$linkedPersonId-$viewRootPersonId${viewBranchPersonId == null ? '' : '-$viewBranchPersonId'}' : ''}';
 
   factory Me.fromJson(Map<String, dynamic> j) => Me(
         id: j['id'] as int,
@@ -97,5 +103,6 @@ class Me {
         linkedPersonId: j['linked_person_id'] as int?,
         viewScope: j['view_scope'] as String? ?? 'all',
         viewRootPersonId: j['view_root_person_id'] as int?,
+        viewBranchPersonId: j['view_branch_person_id'] as int?,
       );
 }
