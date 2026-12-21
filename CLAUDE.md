@@ -246,6 +246,7 @@ Measured on the real tree (2026-12-19); `test/smooth_test.dart` pins it.
   - Offline: `fakeOf(store).offline = true` cuts the connection and `loseNextAnswer` does the write but loses its answer. Every write of the fake goes through `_once`, which checks both and the key. Set `role` on it when the test is not about a super admin. See `test/state/offline_writes_test.dart` and `offline_everything_test.dart`.
 - **Tests over the real tree:** read the backend seed through `test/fixtures/real_tree.dart` (`RealTree.load()`).
 - **Arabic in a raw answer:** the API escapes Arabic in JSON (`\u0622…`), so `toContain('آدم')` on `getContent()` never finds it, leaked or not. Pass the body through `readable()` (`tests/Pest.php`) first.
+- **Numbers on the web:** a browser shifts in 32 bits, so `1 << 50` is 0 there while the VM tests see 2^50. Write large constants out; `test/web_safe_numbers_test.dart` reads `lib/` for such shifts. `kPendingIdBase` was one, and on the web link no chat room was ever marked read.
 - **No Dio in widget tests:** never use Dio inside `testWidgets`; its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
 - **`setState`:** never use an arrow closure that returns an assigned `Future` (`setState(() => _f = repo.x())`). Debug builds reject it and the screen silently never refreshes.
 - **Dialog text controllers:** give dialogs their own `StatefulWidget` that owns the controllers. Disposing them right after `showDialog` returns crashes during the closing animation.

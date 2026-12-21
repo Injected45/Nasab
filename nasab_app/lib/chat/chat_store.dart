@@ -846,5 +846,8 @@ class ChatStore extends ChangeNotifier {
   }
 }
 
-/// Ids of messages not sent yet start here (the server's never get there).
-const kPendingIdBase = 1 << 50;
+/// Ids of messages not sent yet start here (the server's never get there):
+/// 2^50, written out. Never `1 << 50`: a browser shifts in 32 bits and makes
+/// it 0, so every message looked unsent there and no room was ever marked
+/// read on the web link (2026-12-21).
+const kPendingIdBase = 1125899906842624;
