@@ -445,7 +445,8 @@ class ChatStore extends ChangeNotifier {
     try {
       final board = await r.board();
       final direct = isStaff ? const <DirectThread>[] : await r.direct();
-      final peers = isStaff ? const <ChatPeer>[] : await r.peers();
+      // The administration needs them too: to write to one who never wrote.
+      final peers = await r.peers();
       if (epoch != _epoch) return;
       _board = board;
       _direct = direct;

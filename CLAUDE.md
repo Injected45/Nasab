@@ -169,7 +169,7 @@ Everything works without a connection: viewing (also phones, pictures, recording
 Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Arabic wording, on this API. That app (`D:\ai\Adayl-family`) is read-only from here: never run anything in it and never point Nasab at its services. Not ported: voice calls, and any phone notification outside the open app (in the background or closed), because nothing polls there.
 - **Rooms** (`chat_messages`, `ChatMessage::room()`):
   - `hall` («المجلس», «محادثة جماعية»): every active account writes and reads it, viewers too.
-  - `board`: one thread per subscriber with the administration (`thread_user_id`). He and super admins read it.
+  - `board`: one thread per subscriber with the administration (`thread_user_id`). He and super admins read it. A super admin may write first: the inbox lists every subscriber without a thread under its threads (owner, 2026-12-21).
   - `direct`: two subscribers (`peer_a` < `peer_b`); only they read it, never a super admin.
   - "Staff" means `super_admin` only.
 - **The one exception to `TreeScope`:** `GET /chat/peers` and the authors in المجلس name every active non-admin account to everyone, line-scoped accounts included, so anyone may write to anyone. The name is the account's name as the super admin typed it, often four parts (his father and grandfather too), shown whole (owner, 2026-12-21). Only that, never a person record or a line. `TreeScopeTest` pins this.
@@ -185,6 +185,7 @@ Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Ara
   - `ChatStore` holds the rooms, the lists and the unread count.
   - It keeps a copy and its own outbox in the vault (`chat_<id>`, `chat_outbox_<id>`) and voices in `MediaStore`.
   - On sign-in it warms المجلس, his thread and the lists, so they open offline.
+  - In a browser the recorder asks for the microphone itself (`mic_access_web.dart`), never through `record`'s `hasPermission`: that one asks `navigator.permissions` first, which Safari may refuse to answer, and the page then said permission was missing without the browser asking. It records WebM, else AAC (Safari), else WAV, and says the browser's reason when it cannot.
   - Sending, deleting and clearing work offline like tree writes: ops in order, each with its `Idempotency-Key`. A refusal stays on the message with its reason.
 - **Polling:**
   - An open room reads from its last id every 1.5 s, and every 4 s after 60 s of quiet. Every 8th read re-reads the last 40 messages, so deletions show.

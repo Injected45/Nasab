@@ -88,6 +88,39 @@ void main() {
     expect(await server.messages(const ChatRoomKey.board(2)), isEmpty);
   });
 
+  testWidgets('the administration writes first to a subscriber who never wrote; he reads it in «مراسلة الإدارة»', (tester) async {
+    // Owner, 2026-12-21: «لم يظهر لي المشتركين لكي اراسلهم».
+    final server = FakeChatRepository(me: 1); // the administration; علي 2, عمر 3, زيد 4
+    await pumpApp(tester, chat: ChatStore(repo: server));
+    await openChat(tester);
+
+    await tester.tap(find.text('الرسائل الخاصة'));
+    await tester.pumpAndSettle();
+    expect(find.text('لا رسائل خاصة من المشتركين'), findsNothing);
+    expect(find.text('مسح كل الرسائل الخاصة'), findsNothing); // nothing to clear yet
+    expect(find.text('مراسلة مشترك: تصله رسالتك في «مراسلة الإدارة»'), findsOneWidget);
+    for (final name in ['علي', 'عمر', 'زيد']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    expect(find.text('مدير'), findsNothing); // not himself
+
+    await tester.tap(find.text('عمر'));
+    await tester.pumpAndSettle();
+    expect(find.text('لا رسائل خاصة بعد — اكتب له وتصله في «مراسلة الإدارة»'), findsOneWidget);
+    await say(tester, 'أهلا يا عمر');
+    final sent = (await server.messages(const ChatRoomKey.board(3))).single;
+    expect((sent.body, sent.fromStaff), ('أهلا يا عمر', true));
+
+    // Back in the inbox he is a conversation now, listed once.
+    await tester.tap(find.byTooltip('رجوع').last);
+    await tester.pumpAndSettle();
+    expect(find.text('عمر'), findsOneWidget);
+    expect(find.text('مسح كل الرسائل الخاصة'), findsOneWidget);
+
+    server.me = 3;
+    expect((await server.messages(const ChatRoomKey.board())).single.body, 'أهلا يا عمر');
+  });
+
   testWidgets('without a connection a message waits with a clock and goes when the line is back', (tester) async {
     final server = FakeChatRepository(me: 1);
     final chat = ChatStore(repo: server);

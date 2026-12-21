@@ -257,10 +257,10 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _startRec() async {
     if (_recording) return;
     final recorder = _recorder ??= VoiceRecorder();
-    final ok = await recorder.start();
+    final refused = await recorder.start();
     if (!mounted) return;
-    if (!ok) {
-      _say('لا يمكن التسجيل بدون إذن الميكروفون');
+    if (refused != null) {
+      _say(refused);
       return;
     }
     setState(() {
@@ -565,7 +565,12 @@ class _ChatScreenState extends State<ChatScreen> {
           )
         else if (inbox)
           Expanded(
-            child: _Inbox(chat: _chat, onOpen: (t) => _openThread(t.userId, t.name), onClearAll: _clearAll),
+            child: _Inbox(
+              chat: _chat,
+              onOpen: (t) => _openThread(t.userId, t.name),
+              onWrite: _openThread,
+              onClearAll: _clearAll,
+            ),
           )
         else ...[
           if (_room == _Room.direct && _peer != null)
@@ -612,6 +617,7 @@ class _ChatScreenState extends State<ChatScreen> {
         text: switch (key.room) {
           'hall' => 'لا رسائل بعد — كن أول من يتحدث',
           'direct' => 'هذه المحادثة بينكما وحدكما — لا تظهر للإدارة',
+          _ when staff => 'لا رسائل خاصة بعد — اكتب له وتصله في «مراسلة الإدارة»',
           _ => 'لا رسائل خاصة بعد — اكتب للإدارة وسيصلك الرد هنا',
         },
       );
@@ -1192,11 +1198,13 @@ class _SelectionBar extends StatelessWidget {
 }
 
 /// The administration's inbox: every subscriber's thread, newest first, the
-/// ones waiting for an answer in bold.
+/// ones waiting for an answer in bold; then every other subscriber by name, to
+/// write to first (owner, 2026-12-21). He reads it in «مراسلة الإدارة».
 class _Inbox extends StatelessWidget {
-  const _Inbox({required this.chat, required this.onOpen, required this.onClearAll});
+  const _Inbox({required this.chat, required this.onOpen, required this.onWrite, required this.onClearAll});
   final ChatStore chat;
   final void Function(BoardThread) onOpen;
+  final void Function(int userId, String name) onWrite;
   final void Function(int threads) onClearAll;
 
   @override
@@ -1207,14 +1215,22 @@ class _Inbox extends StatelessWidget {
       if (error == null) return const Center(child: CircularProgressIndicator());
       return _Retry(message: error, onRetry: chat.loadLists);
     }
-    if (threads.isEmpty) return const _Empty(icon: Icons.mark_email_read_outlined, text: 'لا رسائل خاصة من المشتركين');
+    final talked = {for (final t in threads) t.userId};
+    final others = [
+      for (final p in chat.peers ?? const <ChatPeer>[])
+        if (!talked.contains(p.id)) p,
+    ];
+    if (threads.isEmpty && others.isEmpty) {
+      return const _Empty(icon: Icons.mark_email_read_outlined, text: 'لا رسائل خاصة من المشتركين');
+    }
     final unread = chat.unread.board;
+    final top = threads.isEmpty ? 0 : 1; // «مسح كل الرسائل الخاصة», when there is something to clear
     return ListView.separated(
       padding: const EdgeInsets.all(16),
-      itemCount: threads.length + 1,
+      itemCount: top + threads.length + (others.isEmpty ? 0 : 1 + others.length),
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
-        if (index == 0) {
+        if (index < top) {
           return FilledButton.icon(
             onPressed: () => onClearAll(threads.length),
             style: FilledButton.styleFrom(backgroundColor: ChatColors.danger, foregroundColor: ChatColors.onFill),
@@ -1222,7 +1238,28 @@ class _Inbox extends StatelessWidget {
             label: const Text('مسح كل الرسائل الخاصة'),
           );
         }
-        final t = threads[index - 1];
+        if (index >= top + threads.length) {
+          final at = index - top - threads.length;
+          if (at == 0) {
+            return const Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(4, 8, 4, 0),
+              child: Text(
+                'مراسلة مشترك: تصله رسالتك في «مراسلة الإدارة»',
+                style: TextStyle(fontSize: 12, color: ChatColors.muted),
+              ),
+            );
+          }
+          final p = others[at - 1];
+          return _Card(
+            child: ListTile(
+              onTap: () => onWrite(p.id, p.name),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              leading: ChatAvatar(name: p.name, size: 40),
+              title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          );
+        }
+        final t = threads[index - top];
         final waiting = !t.lastFromStaff;
         return _Card(
           child: ListTile(
