@@ -1,10 +1,14 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'chat/chat_chime.dart';
+import 'chat/chat_repository.dart';
+import 'chat/chat_store.dart';
 import 'core/api_client.dart';
 import 'core/config.dart';
 import 'core/token_store.dart';
@@ -35,14 +39,26 @@ Future<void> main() async {
   );
   final auth = AuthStore(AuthApi(api), tokens);
   api.onUnauthorized = auth.onUnauthorized;
+  final cache = await SnapshotCache.platformDefault();
+  final vault = SecureSnapshotCache();
+  final media = await MediaStore.platformDefault();
   final store = FamilyStore(
     repo: ApiFamilyRepository(api),
-    cache: await SnapshotCache.platformDefault(),
-    vault: SecureSnapshotCache(),
-    media: await MediaStore.platformDefault(),
+    cache: cache,
+    vault: vault,
+    media: media,
+  );
+  final chat = ChatStore(
+    repo: ApiChatRepository(api),
+    cache: cache,
+    // A browser keeps no conversations: its "secure storage" has the key
+    // beside the data.
+    vault: kIsWeb ? MemorySnapshotCache() : vault,
+    media: media,
+    chime: SoundChime(),
   );
 
-  runApp(NasabApp(auth: auth, store: store));
+  runApp(NasabApp(auth: auth, store: store, chat: chat));
   unawaited(deleteSharedExports());
   await auth.bootstrap();
 }

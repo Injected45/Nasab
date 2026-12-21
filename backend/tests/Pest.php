@@ -41,7 +41,15 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+/**
+ * An answer as a reader sees it. The API escapes Arabic in JSON (\u0622…),
+ * so looking for a name in the raw body never finds one, leaked or not.
+ */
+function readable(string $body): string
 {
-    // ..
+    $data = json_decode($body);
+
+    return json_last_error() === JSON_ERROR_NONE
+        ? json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+        : $body;
 }

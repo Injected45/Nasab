@@ -58,7 +58,7 @@ it('sees his line up to the ceiling and his descendants, nothing beside them', f
     $top = collect($snap->json('persons'))->firstWhere('id', 3);
     expect($top['father_id'])->toBeNull();
     foreach (HIDDEN as $word) {
-        expect($snap->getContent())->not->toContain($word);
+        expect(readable($snap->getContent()))->not->toContain($word);
     }
 });
 
@@ -113,7 +113,7 @@ it('answers 410 when someone enters or leaves his part, and a plain delta otherw
     $this->actingAs($this->admin, 'sanctum')->putJson('/api/v1/persons/5', ['bio' => 'سيرة أخرى', 'version' => 1])->assertOk();
     $d = $delta()->assertOk();
     expect(ids($d->json('persons')))->toBe([4])->and($d->json('deleted.persons'))->toBe([5]);
-    expect($d->getContent())->not->toContain('سيرة أخرى');
+    expect(readable($d->getContent()))->not->toContain('سيرة أخرى');
 
     // A branch of three generations moved under his son: rows that did not change enter.
     $this->actingAs($this->admin, 'sanctum')->putJson('/api/v1/persons/8', ['father_id' => 7, 'marriage_id' => null, 'version' => 1])->assertOk();
@@ -141,8 +141,8 @@ it('gives no card, file, search result or count of what he may not see', functio
     $as->getJson("/api/v1/person-images/{$image->id}/file")->assertStatus(403);
     expect($as->getJson('/api/v1/persons/search?q=سالم')->json('data'))->toHaveCount(1);
     expect($as->getJson('/api/v1/persons/search?q=مختار')->json('data'))->toBe([]);
-    $offline = $as->getJson('/api/v1/offline')->assertOk()->getContent();
-    $places = $as->getJson('/api/v1/stats/locations')->assertOk()->getContent();
+    $offline = readable($as->getJson('/api/v1/offline')->assertOk()->getContent());
+    $places = readable($as->getJson('/api/v1/stats/locations')->assertOk()->getContent());
     foreach (HIDDEN as $word) {
         expect($offline)->not->toContain($word)->and($places)->not->toContain($word);
     }
@@ -155,7 +155,8 @@ it('leaks no hidden name through any read endpoint', function () {
     $export = $this->actingAs($this->viewer, 'sanctum')->postJson('/api/v1/exports', ['format' => 'json'])->assertStatus(202)->json('id');
     $image = PersonImage::query()->create(['person_id' => 7, 'path' => 'persons/7/images/a.jpg', 'title' => 'صورة']);
     Storage::disk('narrations')->put('persons/7/images/a.jpg', 'x');
-    $params = ['id' => 7, 'person' => 7, 'image' => $image->id, 'export' => $export, 'user' => $this->viewer->id];
+    $message = \App\Models\ChatMessage::query()->create(['author_user_id' => $this->viewer->id, 'author_name' => 'x', 'body' => 'مرحبا']);
+    $params = ['id' => 7, 'person' => 7, 'image' => $image->id, 'export' => $export, 'user' => $this->viewer->id, 'message' => $message->id];
 
     $walked = 0;
     foreach (Route::getRoutes() as $route) {
@@ -165,13 +166,15 @@ it('leaks no hidden name through any read endpoint', function () {
         }
         $uri = preg_replace_callback('/\{(\w+)\}/', fn ($m) => $params[$m[1]], $route->uri());
         $query = str_contains($uri, 'tree/changes') ? '?since=0&scope=x' : (str_contains($uri, 'search') ? '?q=ا' : '');
-        $body = $this->actingAs($this->viewer, 'sanctum')->get('/'.$uri.$query, ['Accept' => 'application/json'])->getContent();
+        $body = readable($this->actingAs($this->viewer, 'sanctum')->get('/'.$uri.$query, ['Accept' => 'application/json'])->getContent());
         foreach (HIDDEN as $word) {
             expect(str_contains($body, $word))->toBeFalse("GET /$uri names $word");
         }
         $walked++;
     }
     expect($walked)->toBeGreaterThan(15);
+    // The check can see a name: the same walk's snapshot names them for an account that sees all.
+    expect(readable($this->actingAs($this->admin, 'sanctum')->getJson('/api/v1/tree/snapshot')->getContent()))->toContain('مختار');
 
     // The export file itself.
     $content = Storage::disk('exports')->get(\App\Models\Export::find($export)->path);
@@ -179,6 +182,17 @@ it('leaks no hidden name through any read endpoint', function () {
     foreach (HIDDEN as $word) {
         expect($content)->not->toContain($word);
     }
+});
+
+// The one deliberate exception: المحادثات names every subscriber's account
+// by the name the super admin typed (often four parts), never his person
+// record or line, so anyone may write to anyone. The owner chose the full
+// name over the first name alone (2026-12-21).
+it('names every subscriber account in المحادثات, a line-scoped one too, and nothing more', function () {
+    $other = scoped('member', 5, null);
+    $other->forceFill(['name' => 'مختار'])->save();
+    $peers = $this->actingAs($this->viewer, 'sanctum')->getJson('/api/v1/chat/peers')->assertOk()->json('data');
+    expect(collect($peers)->firstWhere('id', $other->id))->toBe(['id' => $other->id, 'name' => 'مختار']);
 });
 
 it('lets a viewer change nothing', function () {

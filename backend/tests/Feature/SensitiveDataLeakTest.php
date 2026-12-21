@@ -60,7 +60,7 @@ it('shows sensitive fields to supervisors', function () {
 it('does not leak through the snapshot or delta', function () {
     $this->actingAs($this->member, 'sanctum');
     foreach (['/api/v1/tree/snapshot', '/api/v1/tree/changes?since=0'] as $url) {
-        $body = $this->getJson($url)->assertOk()->getContent();
+        $body = readable($this->getJson($url)->assertOk()->getContent());
         expect($body)->not->toContain('0000001')->and($body)->not->toContain('مصراتة');
     }
 });
@@ -68,14 +68,14 @@ it('does not leak through the snapshot or delta', function () {
 it('does not leak through what is kept for offline use', function () {
     // His own request holds what he typed himself, never the present values.
     $this->actingAs($this->member, 'sanctum')->putJson('/api/v1/persons/6', ['bio' => 'تعديل', 'version' => 1])->assertStatus(202);
-    $body = $this->getJson('/api/v1/offline')->assertOk()->getContent();
+    $body = readable($this->getJson('/api/v1/offline')->assertOk()->getContent());
     expect($body)->not->toContain('0000001')->and($body)->not->toContain('مصراتة')->and($body)->not->toContain('"private"');
 });
 
 it('does not leak through person detail or search', function () {
     $this->actingAs($this->member, 'sanctum');
     $this->getJson('/api/v1/persons/6')->assertOk()->assertJsonPath('phone', null)->assertJsonPath('masked', ['phone', 'national_id', 'current_place']);
-    $body = $this->getJson('/api/v1/persons/search?q='.urlencode('عبد'))->assertOk()->getContent();
+    $body = readable($this->getJson('/api/v1/persons/search?q='.urlencode('عبد'))->assertOk()->getContent());
     expect($body)->not->toContain('0000001');
 
     Setting::put('hide_sensitive_for_members', false);

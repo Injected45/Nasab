@@ -2,6 +2,9 @@
     <!-- INTERNET: the Laravel API and update checks. INSTALL: in-app updates. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- RECORD_AUDIO: voice messages in المحادثات; asked when the mic is first tapped. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application
         android:label="نسب برعاص"
         android:allowBackup="false"

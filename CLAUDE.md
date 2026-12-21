@@ -165,6 +165,34 @@ Everything works without a connection: viewing (also phones, pictures, recording
 - **Conflicts:** an offline edit of a person someone else changed meanwhile is sent again on the new version when the two touched different fields; on the same field it waits for the user. A deletion carries the branch as the user saw it (`known`): if someone was added to it since, the server answers 409 and nothing is deleted. A request that got the same decision from someone else counts as done.
 - **Session:** `AuthStore.bootstrap()` opens with the saved profile and checks `/me` behind it. Only a 401 signs out.
 
+### المحادثات (chat)
+Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Arabic wording, on this API. That app (`D:\ai\Adayl-family`) is read-only from here: never run anything in it and never point Nasab at its services. Not ported: voice calls, and any phone notification outside the open app (in the background or closed), because nothing polls there.
+- **Rooms** (`chat_messages`, `ChatMessage::room()`):
+  - `hall` («المجلس», «محادثة جماعية»): every active account writes and reads it, viewers too.
+  - `board`: one thread per subscriber with the administration (`thread_user_id`). He and super admins read it.
+  - `direct`: two subscribers (`peer_a` < `peer_b`); only they read it, never a super admin.
+  - "Staff" means `super_admin` only.
+- **The one exception to `TreeScope`:** `GET /chat/peers` and the authors in المجلس name every active non-admin account to everyone, line-scoped accounts included, so anyone may write to anyone. The name is the account's name as the super admin typed it, often four parts (his father and grandfather too), shown whole (owner, 2026-12-21). Only that, never a person record or a line. `TreeScopeTest` pins this.
+- **Rules** (`app/Services/Chat.php`, every message in its constants):
+  - At most 1000 characters, and 20 messages per minute per account (429).
+  - A voice clip is 1 to 60 s, sent in the same multipart request. It is checked by its contents (`VOICE_TYPES`: Android writes `video/mp4`, Chrome `video/webm`) and stored on the `narrations` disk under `chat/{user}/`.
+  - Deleting leaves a tombstone. The author deletes his own; a super admin deletes any message except a direct one. Deleting several is all or nothing.
+  - Clearing one board thread or all of them is super-admin only, and is a hard delete.
+  - Deleted words also leave the stored answer of the write that sent them (`Idempotency::rewrite`). Files are removed in `DB::afterCommit`.
+  - Audit actions are `chat.deleted` and `chat.cleared`. The tree version is never touched.
+- **Routes:** `/chat/*` run under their own limiter `throttle:chat` (300/min per account) instead of `throttle:api`, because an open room polls. Voices are served through `/chat/messages/{id}/voice` (under the account's sign-in, kept by the app) or a 30-minute signed URL (web).
+- **App (`lib/chat/`):**
+  - `ChatStore` holds the rooms, the lists and the unread count.
+  - It keeps a copy and its own outbox in the vault (`chat_<id>`, `chat_outbox_<id>`) and voices in `MediaStore`.
+  - On sign-in it warms المجلس, his thread and the lists, so they open offline.
+  - Sending, deleting and clearing work offline like tree writes: ops in order, each with its `Idempotency-Key`. A refusal stays on the message with its reason.
+- **Polling:**
+  - An open room reads from its last id every 1.5 s, and every 4 s after 60 s of quiet. Every 8th read re-reads the last 40 messages, so deletions show.
+  - The bell (`ChatSession`) asks `/chat/unread` every 6 s while the app is in front, with the read marks the device keeps.
+  - The chime rings only when the count rises, never on the first count and never with the chat open.
+  - Nothing polls in the background.
+- **Tab:** «المحادثات» is tab 3 of the home shell, and «الإدارة» moved to 4.
+
 ### App layers (`nasab_app/lib/`)
 - `core/`: `ApiClient` (Dio; maps errors to `ApiException` with the Arabic message and field errors; a 401 triggers `AuthStore.onUnauthorized`) and `TokenStore` (secure storage for the token and the last `/me`, so the app can open offline).
 - `data/repositories/`: `FamilyRepository` interface, with one method per endpoint; `ApiFamilyRepository`; `SnapshotCache` (a file, or shared_preferences on web) and `SecureSnapshotCache` (secure storage).
@@ -176,7 +204,7 @@ Everything works without a connection: viewing (also phones, pictures, recording
 - `domain/`: pure client-side queries over the cached tree (`Genealogy`: ancestors, batns, kinship, search) and `arabic_normalizer.dart`. That file must stay identical to `backend/app/Support/ArabicNormalizer.php`; tests on both sides pin the same cases.
 - **The line starts at كعب** (owner, 2026-12-19): the tree page (its start buttons, «صعود», «النسب», «الفروع»), the person card's «سلسلة النسب» and the numbered copy show no one above him, and generations count from him (`generationDepth`, `maxDepth`). The short lines of names, the chart («المخطط»), the search, the calculator, the family and kinship cards and the person pickers stop at him too; `test/kaab_short_lines_test.dart` reads every screen of the first names for one above him. Only the father's field in the form of كعب himself still shows his father, so that saving keeps the link. Use `Genealogy.ancestorsUpToKaab` / `shownRoots` / `lineFromRoot` / `shownNasabOf` for anything shown. The names up to آدم stay in the data, and `ancestorsOf` still returns them for kinship and permissions. A line that does not pass through كعب is shown whole.
 - `screens/`:
-  - The home shell has 4 tabs (dashboard, tree, kinship, admin). The tree tab includes the large `person_chart.dart`.
+  - The home shell has 5 tabs (dashboard, tree, kinship, chat, admin). The tree tab includes the large `person_chart.dart`.
   - Pushed screens: person detail, person form, users, login, splash.
   - The person card trusts the server's `can{update, direct, add_child, reason}`.
   - Edits send only `Person.changedFields()`, which never includes masked fields, so a hidden phone or national number can't be overwritten.
@@ -214,6 +242,7 @@ Measured on the real tree (2026-12-19); `test/smooth_test.dart` pins it.
   - The fake sends snapshot and delta rows through `Person.toApiLite()`, like the server. A store therefore never holds `phone`, `national_id` or narration data: read those through `person()` (the card), and assert on the fake's own records (`fakeOf(store).persons[id]`) when checking what was saved.
   - Offline: `fakeOf(store).offline = true` cuts the connection and `loseNextAnswer` does the write but loses its answer. Every write of the fake goes through `_once`, which checks both and the key. Set `role` on it when the test is not about a super admin. See `test/state/offline_writes_test.dart` and `offline_everything_test.dart`.
 - **Tests over the real tree:** read the backend seed through `test/fixtures/real_tree.dart` (`RealTree.load()`).
+- **Arabic in a raw answer:** the API escapes Arabic in JSON (`\u0622…`), so `toContain('آدم')` on `getContent()` never finds it, leaked or not. Pass the body through `readable()` (`tests/Pest.php`) first.
 - **No Dio in widget tests:** never use Dio inside `testWidgets`; its futures never complete in the fake-async zone. Test `ApiClient` and the repository with `http_mock_adapter` in plain `test()`.
 - **`setState`:** never use an arrow closure that returns an assigned `Future` (`setState(() => _f = repo.x())`). Debug builds reject it and the screen silently never refreshes.
 - **Dialog text controllers:** give dialogs their own `StatefulWidget` that owns the controllers. Disposing them right after `showDialog` returns crashes during the closing animation.

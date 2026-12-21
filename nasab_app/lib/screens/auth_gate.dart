@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../chat/chat_store.dart';
 import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import 'login_screen.dart';
@@ -26,7 +27,10 @@ class _AuthGateState extends State<AuthGate> {
 
   void _onAuth() {
     final status = _auth.status;
-    if (status == AuthStatus.signedOut && _seen != status) context.read<FamilyStore>().clear();
+    if (status == AuthStatus.signedOut && _seen != status) {
+      context.read<FamilyStore>().clear();
+      context.read<ChatStore?>()?.clear(); // absent in tests of the gate alone
+    }
     _seen = status;
   }
 

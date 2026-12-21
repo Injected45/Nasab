@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../chat/chat_screen.dart';
+import '../chat/chat_store.dart';
+import '../chat/chat_widgets.dart';
 import '../models/app_role.dart';
 import '../state/family_store.dart';
 import '../state/ui_memory.dart';
@@ -19,8 +22,9 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = (UiMemory.getInt('tab') ?? 0).clamp(0, 3);
+  int _index = (UiMemory.getInt('tab') ?? 0).clamp(0, 4);
   final _treeBack = TreeBackController();
+  final _chatBack = ChatBackController();
 
   /// Bumped each time the admin tab is opened, so it reloads its lists.
   int _adminVisits = 0;
@@ -29,11 +33,12 @@ class _HomeShellState extends State<HomeShell> {
   late final _dashboard = DashboardScreen(onOpenTree: () => _goTo(1));
   late final _tree = TreeScreen(controller: _treeBack, onBack: () => _goTo(0));
   late final _kinship = KinshipScreen(onBack: () => _goTo(0));
+  late final _chat = ChatScreen(onBack: () => _goTo(0), controller: _chatBack);
   late Widget _admin = AdminScreen(visit: _adminVisits, onBack: () => _goTo(0));
 
   void _goTo(int i) {
     setState(() {
-      if (i == 3 && _index != 3) {
+      if (i == 4 && _index != 4) {
         _admin = AdminScreen(visit: ++_adminVisits, onBack: () => _goTo(0));
       }
       _index = i;
@@ -46,12 +51,14 @@ class _HomeShellState extends State<HomeShell> {
     final pending = context.select<FamilyStore, int>((s) => s.pendingCount);
     final isEmpty = context.select<FamilyStore, bool>((s) => s.isEmpty);
     if (isEmpty) return const _EmptyTree();
-    final pages = [_dashboard, _tree, _kinship, _admin];
+    final unread = context.select<ChatStore, int>((c) => c.unread.shown);
+    final pages = [_dashboard, _tree, _kinship, _chat, _admin];
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_index == 1 && _treeBack.handle()) return;
+        if (_index == 3 && _chatBack.handle()) return;
         _goTo(0);
       },
       child: Scaffold(
@@ -81,6 +88,19 @@ class _HomeShellState extends State<HomeShell> {
               icon: Icon(Icons.explore_outlined),
               selectedIcon: Icon(Icons.explore_rounded),
               label: 'القرابة',
+            ),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: unread > 0,
+                label: Text(chatCount(unread)),
+                child: const Icon(Icons.forum_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: unread > 0,
+                label: Text(chatCount(unread)),
+                child: const Icon(Icons.forum_rounded),
+              ),
+              label: 'المحادثات',
             ),
             NavigationDestination(
               icon: Badge(

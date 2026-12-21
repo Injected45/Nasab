@@ -33,7 +33,8 @@ class UserActivity
             ->findMany($logs->where('subject_type', 'marriage')->pluck('subject_id'))->keyBy('id');
         $reviewed = ChangeRequest::query()
             ->findMany($logs->where('subject_type', 'change_request')->pluck('subject_id'))->keyBy('id');
-        $accounts = User::query()->findMany($logs->where('subject_type', 'user')->pluck('subject_id'))->keyBy('id');
+        // An account, or the account whose thread with the administration was cleared.
+        $accounts = User::query()->findMany($logs->whereIn('subject_type', ['user', 'chat_thread'])->pluck('subject_id'))->keyBy('id');
 
         $personIds = collect()
             ->merge($logs->where('subject_type', 'person')->pluck('subject_id'))
@@ -59,7 +60,7 @@ class UserActivity
                 'person_id' => $personId,
                 'person_name' => $personId !== null
                     ? $names->get($personId)
-                    : ($log->subject_type === 'user' ? $accounts->get($log->subject_id)?->name : null),
+                    : (in_array($log->subject_type, ['user', 'chat_thread'], true) ? $accounts->get($log->subject_id)?->name : null),
                 'fields' => $log->changedFields(),
             ]));
         }

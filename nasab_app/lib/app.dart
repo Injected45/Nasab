@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'chat/chat_session.dart';
+import 'chat/chat_store.dart';
 import 'screens/auth_gate.dart';
 import 'screens/home_shell.dart';
 import 'screens/session_scope.dart';
@@ -11,9 +13,12 @@ import 'theme/app_theme.dart';
 import 'update/update_gate.dart';
 
 class NasabApp extends StatelessWidget {
-  const NasabApp({super.key, required this.auth, required this.store});
+  const NasabApp({super.key, required this.auth, required this.store, this.chat});
   final AuthStore auth;
   final FamilyStore store;
+
+  /// المحادثات; without one the chat is off (tests that do not use it).
+  final ChatStore? chat;
 
   @override
   Widget build(BuildContext context) {
@@ -22,6 +27,7 @@ class NasabApp extends StatelessWidget {
         ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider.value(value: store),
         Provider.value(value: store.repo),
+        if (chat != null) ChangeNotifierProvider.value(value: chat!) else ChangeNotifierProvider(create: (_) => ChatStore()),
       ],
       child: MaterialApp(
         title: 'نسب برعاص',
@@ -68,7 +74,7 @@ class NasabApp extends StatelessWidget {
             },
           ),
         )),
-        home: const AuthGate(signedIn: SessionScope(child: HomeShell())),
+        home: const AuthGate(signedIn: SessionScope(child: ChatSession(child: HomeShell()))),
       ),
     );
   }

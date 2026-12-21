@@ -84,6 +84,38 @@ class Idempotency
         return DB::table(self::TABLE)->where('created_at', '<', now()->subDays(self::KEEP_DAYS))->delete();
     }
 
+    /**
+     * Overwrite fields of saved answers to POST $path whose `data.id` is one of
+     * $ids. A deleted chat message must not live on in its write's answer: a
+     * resend then gets what the room shows, the tombstone.
+     *
+     * @param  list<int>  $ids
+     * @param  array<string,mixed>  $fields
+     */
+    public static function rewrite(string $path, array $ids, array $fields): void
+    {
+        // By the answer's opening text (`{"data":{"id":N,`), not JSON_EXTRACT:
+        // MySQL 8 stops with an error on a stored body that is not JSON.
+        foreach (array_chunk(array_values(array_unique($ids)), 100) as $chunk) {
+            $rows = DB::table(self::TABLE)
+                ->where('method', 'POST')->where('path', $path)
+                ->where(function ($q) use ($chunk) {
+                    foreach ($chunk as $id) {
+                        $q->orWhere('body', 'like', '{"data":{"id":'.(int) $id.',%');
+                    }
+                })
+                ->get(['id', 'body']);
+            foreach ($rows as $row) {
+                $saved = json_decode((string) $row->body, true);
+                if (! is_array($saved['data'] ?? null) || ! in_array((int) ($saved['data']['id'] ?? 0), $chunk, true)) {
+                    continue;
+                }
+                $saved['data'] = array_merge($saved['data'], $fields);
+                DB::table(self::TABLE)->where('id', $row->id)->update(['body' => json_encode($saved)]);
+            }
+        }
+    }
+
     /** @param array{user_id:int,key:string} $row */
     private function replay(Request $request, array $row): Response
     {

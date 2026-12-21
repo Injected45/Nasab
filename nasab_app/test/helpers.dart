@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/app.dart';
+import 'package:nasab_app/chat/chat_store.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/models/family_event.dart';
 import 'package:nasab_app/models/marriage.dart';
@@ -17,6 +18,7 @@ Future<FamilyStore> pumpApp(
   String role = 'super_admin',
   FakeFamilyRepository? repo,
   Size size = const Size(430, 900),
+  ChatStore? chat,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -24,7 +26,7 @@ Future<FamilyStore> pumpApp(
   final store = FamilyStore(repo: (repo ?? FakeFamilyRepository())..role = role, cache: MemorySnapshotCache());
   final auth = await signedInAuth(me: {...meFor(role), 'linked_person_id': 7});
   TreeScreen.defaultAnchor = 'baras';
-  await tester.pumpWidget(NasabApp(auth: auth, store: store));
+  await tester.pumpWidget(NasabApp(auth: auth, store: store, chat: chat));
   await tester.pumpAndSettle();
   return store;
 }

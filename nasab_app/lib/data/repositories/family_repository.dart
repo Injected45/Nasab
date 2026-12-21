@@ -313,6 +313,8 @@ class AuditEntry {
     'user.updated': 'تعديل حساب',
     'settings.updated': 'تغيير الإعدادات',
     'tree.imported': 'استيراد الشجرة',
+    'chat.deleted': 'حذف رسالة',
+    'chat.cleared': 'مسح محادثة',
   };
 
   String get actionLabel => labels[action] ?? action;

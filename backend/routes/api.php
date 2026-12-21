@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChangeRequestController;
+use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\EventController;
 use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\MarriageController;
@@ -33,6 +34,8 @@ Route::prefix('v1')->group(function () {
         ->whereNumber('image')->middleware('signed')->name('person-images.stream');
     Route::get('exports/{export}/download', [ExportController::class, 'download'])
         ->whereNumber('export')->middleware('signed')->name('exports.download');
+    Route::get('chat-voice/{message}', [ChatController::class, 'stream'])
+        ->whereNumber('message')->middleware('signed')->name('chat.voice');
 
     Route::middleware(['auth:sanctum', RecordLastSeen::class, Idempotency::class])->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
@@ -85,5 +88,21 @@ Route::prefix('v1')->group(function () {
         Route::post('users', [UserController::class, 'store']);
         Route::put('users/{user}', [UserController::class, 'update'])->whereNumber('user');
         Route::get('users/{user}/activity', [UserController::class, 'activity'])->whereNumber('user');
+
+        // المحادثات: polled every second or two while open, so a limit of its own.
+        Route::prefix('chat')->withoutMiddleware('throttle:api')->middleware('throttle:chat')->group(function () {
+            Route::get('messages', [ChatController::class, 'index']);
+            Route::post('messages', [ChatController::class, 'store']);
+            Route::post('messages/delete', [ChatController::class, 'destroyMany']);
+            Route::delete('messages/{message}', [ChatController::class, 'destroy'])->whereNumber('message');
+            Route::get('messages/{message}/voice', [ChatController::class, 'voice'])->whereNumber('message');
+            Route::get('messages/{message}/voice-url', [ChatController::class, 'voiceUrl'])->whereNumber('message');
+            Route::get('board', [ChatController::class, 'board']);
+            Route::delete('board', [ChatController::class, 'clearAll']);
+            Route::delete('board/{user}', [ChatController::class, 'clearThread'])->whereNumber('user');
+            Route::get('direct', [ChatController::class, 'direct']);
+            Route::get('peers', [ChatController::class, 'peers']);
+            Route::get('unread', [ChatController::class, 'unread']);
+        });
     });
 });
