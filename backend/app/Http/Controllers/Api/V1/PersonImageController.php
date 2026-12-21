@@ -8,6 +8,7 @@ use App\Models\Person;
 use App\Models\PersonImage;
 use App\Services\AuditLogger;
 use App\Services\PersonPermissions;
+use App\Services\TreeScope;
 use App\Services\TreeVersion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -82,9 +83,10 @@ class PersonImageController extends Controller
     }
 
     /** The same picture for the signed-in app, which keeps it for use offline. */
-    public function file(PersonImage $image): Response
+    public function file(Request $request, PersonImage $image, TreeScope $scopes): Response
     {
         abort_if($image->person === null, 404);
+        abort_unless($scopes->sees($request->user(), $image->person_id), 403, PersonPermissions::OUT_OF_SIGHT);
 
         return NarrationController::send($image->path);
     }

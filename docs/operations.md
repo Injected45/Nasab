@@ -59,8 +59,10 @@ The family tree lives in `backend/database/data/prophet_family.json` (250 person
 ```bash
 php artisan nasab:import-json database/data/prophet_family.json
 # → Imported 250 persons and 25 marriages (original ids kept).
-php artisan nasab:create-admin "اسم المدير" +2189XXXXXXXX     # prompts for the password
+php artisan nasab:create-admin "اسم المدير" 09XXXXXXXX     # signs in with a code sent on WhatsApp
 ```
+
+Sign-in is by phone and a code sent on WhatsApp from the company number. Put the gateway in `.env` (`WHATSAPP_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_SESSION_ID`; see `.env.example`). When WhatsApp cannot deliver, `php artisan nasab:login-code 09XXXXXXXX` prints a code valid for 10 minutes and lifts a lockout. `NASAB_PASSWORD_LOGIN=true` opens the old password route; leave it off in production.
 
 - **All or nothing:** the importer validates every link and checks for cycles before it writes anything, so a bad file changes nothing.
 - **Never seed production:** do **not** run `db:seed` there. It creates development accounts that all use the password `password`.
@@ -70,15 +72,16 @@ php artisan nasab:create-admin "اسم المدير" +2189XXXXXXXX     # prompts
 
 ## 4. Accounts
 
-There are no public sign-ups. The super admin invites people from **الإدارة → إدارة المستخدمين** with a phone number and a temporary password, and shares them in person. Roles:
+There are no public sign-ups. The super admin registers each subscriber in **الإدارة → إدارة المستخدمين → تسجيل مشترك**: his name in the tree, his WhatsApp number, how far up his line he sees («يرى نسبه حتى»: one of his ancestors up to كعب, himself alone, or the whole tree) and whether he adds in his own descendants. A number not registered there gets no code.
 
 | Role | Can |
 |---|---|
-| `super_admin` | everything: approve, merge, edit locked ancestors, users, privacy |
-| `branch_supervisor` | edit directly inside their branch (`branch_root_person_id`) |
-| `member` | view, and propose additions and edits for review |
+| `super_admin` («الإدارة العليا») | everything: approve, merge, edit locked ancestors, users, privacy |
+| `branch_supervisor` («يضيف مباشرة») | add and edit directly in his own branch (himself and his descendants) |
+| `member` («يضيف بموافقة الإدارة») | propose additions and edits in his own branch, for review |
+| `viewer` («عرض فقط») | view only |
 
-Deactivating an account signs it out on every device at once.
+Changing what an account sees or does, or deactivating it, signs it out on every device at once.
 
 ## 5. Backups (nightly) and restore drill
 

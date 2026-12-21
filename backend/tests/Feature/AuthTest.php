@@ -59,8 +59,9 @@ it('names the supervisor branch after its root person', function () {
     $u = User::factory()->supervisor(4)->create();
     $this->actingAs($u, 'sanctum')->getJson('/api/v1/me')
         ->assertOk()
-        ->assertJsonPath('scope_label', 'فرع سالم')
+        ->assertJsonPath('scope_label', 'يرى الشجرة كاملة • فرع سالم')
         ->assertJsonPath('branch_root_person_id', 4)
+        ->assertJsonPath('view_scope', 'all')
         ->assertJsonPath('capabilities.view_sensitive', true)
         ->assertJsonPath('capabilities.approve', false);
 });
@@ -73,26 +74,27 @@ it('logs out by revoking the current token', function () {
     expect(\Laravel\Sanctum\PersonalAccessToken::count())->toBe(0);
 });
 
-it('changes the password when the current one is right', function () {
+it('has no password to change any more', function () {
     $u = User::factory()->create(['password' => 'secret123']);
     $this->actingAs($u, 'sanctum')->putJson('/api/v1/me/password', [
-        'current_password' => 'wrong', 'password' => 'newpass123', 'password_confirmation' => 'newpass123',
-    ])->assertStatus(422)->assertJsonValidationErrors('current_password');
-
-    $this->actingAs($u, 'sanctum')->putJson('/api/v1/me/password', [
         'current_password' => 'secret123', 'password' => 'newpass123', 'password_confirmation' => 'newpass123',
-    ])->assertNoContent();
-    expect(\Illuminate\Support\Facades\Hash::check('newpass123', $u->fresh()->password))->toBeTrue();
+    ])->assertNotFound();
 });
 
 it('creates an admin from the console', function () {
-    $this->artisan('nasab:create-admin', ['name' => 'المدير', 'phone' => '+218910001111', '--password' => 'secret123'])
-        ->assertSuccessful();
-    expect(User::where('phone', '+218910001111')->first()->isSuperAdmin())->toBeTrue();
+    $this->artisan('nasab:create-admin', ['name' => 'المدير', 'phone' => '0910001111'])->assertSuccessful();
+    $admin = User::where('phone', '+218910001111')->first();
+    expect($admin->isSuperAdmin())->toBeTrue()->and($admin->password)->toBeNull();
 });
 
 it('returns Arabic validation messages', function () {
     $this->postJson('/api/v1/auth/login', [])
         ->assertStatus(422)
         ->assertJsonPath('errors.phone.0', 'حقل رقم الهاتف مطلوب.');
+});
+
+it('closes sign-in by password where it is turned off', function () {
+    config(['nasab.password_login' => false]);
+    User::factory()->create(['phone' => '+218910000005', 'password' => 'secret123']);
+    login('+218910000005')->assertStatus(403)->assertJsonPath('message', 'الدخول برقم الهاتف ورمز يصلك على واتساب.');
 });

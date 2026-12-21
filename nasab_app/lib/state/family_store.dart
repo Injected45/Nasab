@@ -9,10 +9,12 @@ import '../data/offline_pack.dart';
 import '../data/repositories/family_repository.dart';
 import '../data/repositories/snapshot_cache.dart';
 import '../data/shared_exports.dart';
+import '../domain/accounts.dart';
 import '../domain/arabic_normalizer.dart';
 import '../domain/exporters.dart';
 import '../domain/genealogy.dart';
 import '../domain/permissions.dart';
+import '../domain/phone.dart';
 import '../models/app_role.dart';
 import '../models/family_event.dart';
 import '../models/marriage.dart';
@@ -152,7 +154,19 @@ class FamilyStore extends ChangeNotifier {
   /// The same object until a person or a marriage changes, so a screen that
   /// selects it alone is not drawn again by a sync that brought nothing.
   Genealogy get genealogy =>
-      _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList(), aliases: _aliases);
+      _genealogy ??= Genealogy(_persons.values.toList(), _marriages.values.toList(), aliases: _aliases, scope: _scope);
+
+  /// The part of the tree this account sees; null: the whole tree.
+  TreeScopeInfo? get scope => _scope;
+  TreeScopeInfo? _scope;
+
+  /// Takes the part the server says this device holds; the tree is read anew
+  /// when the names above the ceiling (their count) changed.
+  void _takeScope(TreeScopeInfo? scope) {
+    String? key(TreeScopeInfo? s) => s == null ? null : jsonEncode(s.toApi());
+    if (key(scope) != key(_scope)) _genealogy = null;
+    _scope = scope;
+  }
 
   /// Writes kept on this device, oldest first.
   List<PendingOp> get unsent => _outbox.ops;
@@ -339,9 +353,10 @@ class FamilyStore extends ChangeNotifier {
     final accepted = {for (final r in _recent) r.op.key};
     if (_version != null && !_needsFullReload) {
       try {
-        final delta = await repo.changes(_version!);
+        final delta = await repo.changes(_version!, scope: _scope?.hash);
         if (epoch != _epoch) return;
         _treeHas(accepted);
+        _takeScope(delta.scope);
         _applyDelta(delta);
         return;
       } on ApiException catch (e) {
@@ -358,6 +373,7 @@ class FamilyStore extends ChangeNotifier {
     _treeHas(accepted);
     _basePersons = {for (final p in snap.persons) p.id: p};
     _baseMarriages = {for (final m in snap.marriages) m.id: m};
+    _takeScope(snap.scope);
     _version = snap.version;
     _needsFullReload = false;
     _rebuild();
@@ -661,6 +677,7 @@ class FamilyStore extends ChangeNotifier {
     _events = const [];
     _locations = const {};
     _version = null;
+    _scope = null;
     _needsFullReload = false;
     _selectedId = null;
     _pinned = false;
@@ -856,10 +873,9 @@ class FamilyStore extends ChangeNotifier {
         _checkAccount(op);
         return false;
       case OpKind.changePassword:
-        _checkPassword(op.fields['password'] as String);
         return false;
       case OpKind.postEvent:
-        if (role == AppRole.member) throw const ApiException(403, 'نشر الإشعارات متاح للمشرفين والإدارة.');
+        if (!role.canDirectEdit) throw const ApiException(403, 'نشر الإشعارات متاح للمشرفين والإدارة.');
         if ((op.fields['title'] as String).isEmpty) throw const ApiException(422, 'يرجى كتابة عنوان للإشعار.');
         return false;
       case OpKind.deleteEvent:
@@ -915,32 +931,39 @@ class FamilyStore extends ChangeNotifier {
     return !decision.direct;
   }
 
-  static void _checkPassword(String password) {
-    if (password.length >= 8) return;
-    const why = 'كلمة المرور يجب ألا تقل عن 8 أحرف.';
-    throw const ApiException(422, why, fieldErrors: {'password': [why]});
-  }
-
+  /// The server's checks of an account (UserController), by its messages.
   void _checkAccount(PendingOp op) {
     final f = op.fields;
     final isNew = op.kind == OpKind.createUser;
     Never refuse(String field, String why) => throw ApiException(422, why, fieldErrors: {field: [why]});
-    if ((isNew || f.containsKey('name')) && (f['name'] as String).isEmpty) refuse('name', 'يرجى إدخال الاسم.');
-    if (f['phone'] case final String phone) {
-      if (!RegExp(r'^\+?[0-9]{8,15}$').hasMatch(phone)) refuse('phone', 'رقم الهاتف غير صالح.');
-      if (_view.users.any((u) => u.phone == phone && u.id != op.id)) refuse('phone', 'رقم الهاتف مستخدم لحساب آخر.');
+    if ((isNew || f.containsKey('name')) && ((f['name'] as String?) ?? '').trim().isEmpty) {
+      refuse('name', 'يرجى إدخال الاسم.');
     }
-    if (f['role'] == AppRole.branchSupervisor.apiValue && f['branch_root_person_id'] == null) {
-      refuse('branch_root_person_id', 'يجب تحديد الفرع للمشرف.');
+    if (isNew || f.containsKey('phone')) {
+      final phone = normalizePhone(f['phone'] as String?);
+      if (phone == null) refuse('phone', 'رقم الهاتف غير صالح.');
+      if (_view.users.any((u) => normalizePhone(u.phone) == phone && u.id != op.id)) {
+        refuse('phone', 'رقم الهاتف مستخدم لحساب آخر.');
+      }
     }
-    if (isNew || f.containsKey('password')) _checkPassword(f['password'] as String? ?? '');
-    bool leads(UserAccount u) => u.role == AppRole.superAdmin && u.isActive;
     final old = _view.users.where((u) => u.id == op.id).firstOrNull;
+    bool leads(UserAccount u) => u.role == AppRole.superAdmin && u.isActive;
     final leaves = old != null &&
         leads(old) &&
         ((f['role'] ?? AppRole.superAdmin.apiValue) != AppRole.superAdmin.apiValue || f['is_active'] == false);
     if (leaves && !_view.users.any((u) => u.id != op.id && leads(u))) {
       refuse('role', 'لا يمكن إزالة آخر مدير أعلى نشط.');
+    }
+    if (isNew || AccountRules.fields.any(f.containsKey)) {
+      T pick<T>(String k, T now) => f.containsKey(k) ? f[k] as T : now;
+      final refusal = AccountRules.refusal(
+        role: f['role'] == null ? old!.role : AppRole.fromApi(f['role'] as String),
+        linked: pick<int?>('linked_person_id', old?.linkedPersonId),
+        viewScope: pick<String?>('view_scope', old?.viewScope) ?? 'all',
+        ceiling: pick<int?>('view_root_person_id', old?.viewRootPersonId),
+        g: genealogy,
+      );
+      if (refusal case (final field, final why)) refuse(field, why);
     }
   }
 
@@ -994,7 +1017,7 @@ class FamilyStore extends ChangeNotifier {
       case OpKind.createUser:
         return _Answer(
           id: (await repo.createUser(f, key: key)).id,
-          message: 'تم إنشاء الحساب. شارك رقم الهاتف وكلمة المرور مع صاحبه.',
+          message: 'تم إنشاء الحساب. يدخل صاحبه برقم هاتفه ورمز يصله على واتساب.',
         );
       case OpKind.updateUser:
         await repo.updateUser(op.id, f, key: key);
@@ -1003,9 +1026,9 @@ class FamilyStore extends ChangeNotifier {
         final hide = f['hide_sensitive_for_members'] as bool;
         await repo.setHideSensitiveForMembers(hide, key: key);
         return _Answer(message: hide ? 'تم إخفاء البيانات الحساسة.' : 'أصبحت البيانات الحساسة متاحة للأعضاء.');
+      // From an outbox of before sign-in by code: there is no password to change any more.
       case OpKind.changePassword:
-        await repo.changePassword(f['current_password'] as String, f['password'] as String, key: key);
-        return const _Answer(message: 'تم تغيير كلمة المرور.');
+        return const _Answer(message: 'تم.');
       case OpKind.uploadImage:
         final p = await repo.uploadImage(
           op.personId!,
@@ -1503,22 +1526,23 @@ class FamilyStore extends ChangeNotifier {
   /// Creates an account, or saves what [fields] changes in [account]. Throws
   /// [ApiException] so that the form can show the error in place.
   Future<String> saveAccount(UserAccount? account, Map<String, dynamic> fields) async {
+    // One form for every number, as the server keeps it.
+    if (fields['phone'] case final String phone) fields = {...fields, 'phone': normalizePhone(phone) ?? phone};
     if (account != null) {
       final now = <String, dynamic>{
         'name': account.name,
         'phone': account.phone,
         'role': account.role.apiValue,
-        'branch_root_person_id': account.branchRootPersonId,
         'linked_person_id': account.linkedPersonId,
+        'view_scope': account.viewScope,
+        'view_root_person_id': account.viewRootPersonId,
         'is_active': account.isActive,
       };
-      final changed = {
+      fields = {
         for (final e in fields.entries)
           if (!now.containsKey(e.key) || now[e.key] != e.value) e.key: e.value,
       };
-      if (changed.isEmpty) return 'لا توجد تغييرات للحفظ.';
-      // The server asks for the branch whenever it is told the role.
-      fields = {if (changed.containsKey('role')) 'branch_root_person_id': fields['branch_root_person_id'], ...changed};
+      if (fields.isEmpty) return 'لا توجد تغييرات للحفظ.';
     }
     final answer = await _submit(
       account == null ? OpKind.createUser : OpKind.updateUser,
@@ -1527,15 +1551,6 @@ class FamilyStore extends ChangeNotifier {
     );
     if (!answer.local) await refresh();
     return answer.message!;
-  }
-
-  /// Throws [ApiException] with field errors. Without a connection the present
-  /// password stays in use until the new one is sent.
-  Future<String> changePassword(String current, String next) async {
-    final answer = await _submit(OpKind.changePassword, fields: {'current_password': current, 'password': next});
-    return answer.local
-        ? 'حُفظت على الجهاز. تبقى كلمة المرور الحالية سارية حتى تُرسل الجديدة عند عودة الاتصال.'
-        : answer.message!;
   }
 
   /// Adds a source picture to [personId]; [onProgress] follows a direct upload.
@@ -1816,6 +1831,7 @@ class FamilyStore extends ChangeNotifier {
       'format': cacheFormat,
       'owner': _owner,
       'version': _version,
+      if (_scope case final scope?) 'scope': scope.toApi(),
       'selected_id': _selectedId,
       'pinned': _pinned,
       'synced_at': _syncedAt?.toIso8601String(),
@@ -1839,6 +1855,7 @@ class FamilyStore extends ChangeNotifier {
         (e as Map)['id'] as int: Marriage.fromApi(e.cast<String, dynamic>()),
     };
     _version = j['version'] as int?;
+    _takeScope(TreeScopeInfo.maybe(j['scope']));
     _selectedId = j['selected_id'] as int?;
     _pinned = j['pinned'] == true;
     _syncedAt = j['synced_at'] == null ? null : DateTime.tryParse(j['synced_at'] as String);

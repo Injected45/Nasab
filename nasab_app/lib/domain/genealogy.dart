@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'arabic_normalizer.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
+import '../models/tree_scope.dart';
 import 'kinship.dart';
 
 /// Written after the name of the Prophet (صلى الله عليه وسلم).
@@ -45,7 +46,7 @@ class KinshipResult {
 class Genealogy {
   /// [aliases]: ids that a record saved offline carried until the server gave
   /// it its own. A screen opened before that still finds its person.
-  Genealogy(List<Person> persons, List<Marriage> marriages, {Map<int, int> aliases = const {}})
+  Genealogy(List<Person> persons, List<Marriage> marriages, {Map<int, int> aliases = const {}, this.scope})
     : _aliases = aliases,
       persons = List.unmodifiable(persons),
       marriages = List.unmodifiable(marriages),
@@ -57,6 +58,10 @@ class Genealogy {
   final Map<int, Person> _byId;
   final Map<int, Marriage> _marriageById;
   final Map<int, int> _aliases;
+
+  /// The part of the tree the account sees (null: all of it). Its ceiling
+  /// stands first in the line here; [scope] tells what lies above it.
+  final TreeScopeInfo? scope;
 
   Person? byId(int? id) => id == null ? null : _byId[id] ?? _byId[_aliases[id]];
   Marriage? marriageById(int? id) => id == null ? null : _marriageById[id] ?? _marriageById[_aliases[id]];
@@ -84,8 +89,33 @@ class Genealogy {
   /// above him stay recorded; the tree page and the written nasab leave them
   /// out. Null when he is not in the tree.
   late final Person? kaab = persons
-      .where((p) => p.firstName == 'كعب' && byId(p.fatherId)?.firstName == 'لؤي')
-      .firstOrNull;
+          .where((p) => p.firstName == 'كعب' && byId(p.fatherId)?.firstName == 'لؤي')
+          .firstOrNull ??
+      // The ceiling of an account that sees up to him: his father is not here.
+      switch (scope) {
+        TreeScopeInfo(throughKaab: true, topDepth: 0, :final topId) => byId(topId),
+        _ => null,
+      };
+
+  /// Whether the line of [id] ends at the ceiling of [scope] (the names above
+  /// it are not on this device).
+  bool _endsAtCeiling(List<Person> chain) => scope?.topId != null && chain.isNotEmpty && chain.last.id == scope!.topId;
+
+  /// The ids of [id]'s line upwards, with those above the ceiling that the
+  /// server named by id alone: for questions about the line, never for showing.
+  List<int> lineIdsOf(int id) {
+    final chain = ancestorsOf(id);
+    return [for (final p in chain) p.id, if (_endsAtCeiling(chain)) ...scope!.above];
+  }
+
+  /// Whether the generation of [id] is counted from كعب (else from the first of
+  /// his line).
+  bool countsFromKaab(int id) {
+    final chain = ancestorsUpToKaab(id);
+    if (chain.isEmpty) return false;
+    if (chain.last.id == kaab?.id) return id != kaab!.id;
+    return _endsAtCeiling(chain) && scope!.throughKaab;
+  }
 
   /// [ancestorsOf] cut at كعب, for showing a line. A line that does not pass
   /// through him (an in-law's, or a name above him) is given whole.
@@ -107,8 +137,10 @@ class Genealogy {
   /// How many generations [id] is below كعب (or below the first name of a line
   /// that does not pass through him).
   int generationDepth(int id) {
-    final n = ancestorsUpToKaab(id).length;
-    return n == 0 ? 0 : n - 1;
+    final chain = ancestorsUpToKaab(id);
+    if (chain.isEmpty) return 0;
+    // Below a ceiling, the generations above it count as on the whole tree.
+    return chain.length - 1 + (_endsAtCeiling(chain) ? scope!.topDepth : 0);
   }
 
   late final Set<int> _aboveKaab = {

@@ -8,12 +8,19 @@ use App\Models\User;
 use App\Support\EditDecision;
 
 /**
- * Server-side twin of nasab_app/lib/domain/permissions.dart. The supervisor
- * branch comes from users.branch_root_person_id, never a fixed id.
+ * Server-side twin of nasab_app/lib/domain/permissions.dart. The branch comes
+ * from users.branch_root_person_id, never a fixed id: an account linked to a
+ * person in the tree adds and edits in his own branch (him and his
+ * descendants), directly (branch_supervisor) or through review (member). A
+ * viewer changes nothing.
  */
 class PersonPermissions
 {
     public const LOCKED = 'الأصل التاريخي مقفل للإدارة العليا فقط.';
+
+    public const VIEW_ONLY = 'صلاحيتك عرض فقط.';
+
+    public const OUT_OF_SIGHT = 'هذا الاسم خارج ما يُسمح لك برؤيته.';
 
     public function __construct(private readonly LineageService $lineage) {}
 
@@ -22,14 +29,14 @@ class PersonPermissions
         if ($user->role === Role::SuperAdmin) {
             return EditDecision::direct();
         }
+        if ($user->role === Role::Viewer) {
+            return EditDecision::deny(self::VIEW_ONLY);
+        }
         if ($target->is_locked) {
             return EditDecision::deny(self::LOCKED);
         }
-        if ($user->role === Role::BranchSupervisor) {
-            return $this->inBranch($user, $target->id) ?? EditDecision::direct();
-        }
 
-        return EditDecision::queued();
+        return $this->inScope($user, $target->id);
     }
 
     /** A locked father protects his own record, not the recording of descendants. */
@@ -38,11 +45,11 @@ class PersonPermissions
         if ($user->role === Role::SuperAdmin) {
             return EditDecision::direct();
         }
-        if ($user->role === Role::BranchSupervisor) {
-            return $this->inBranch($user, $father->id) ?? EditDecision::direct();
+        if ($user->role === Role::Viewer) {
+            return EditDecision::deny(self::VIEW_ONLY);
         }
 
-        return EditDecision::queued();
+        return $this->inScope($user, $father->id);
     }
 
     /**
@@ -57,21 +64,37 @@ class PersonPermissions
             return $base;
         }
         // Detaching cuts a whole subtree out of the tree (and out of any branch).
-        if ($newFatherId === null) {
-            return $user->role === Role::SuperAdmin
-                ? $base
-                : EditDecision::deny('فصل الشخص عن أبيه متاح للإدارة العليا فقط.');
+        if ($user->role === Role::SuperAdmin) {
+            return $base;
         }
-        if ($user->role === Role::BranchSupervisor) {
-            return $this->inBranch($user, $newFatherId) ?? $base;
+        if ($newFatherId === null) {
+            return EditDecision::deny('فصل الشخص عن أبيه متاح للإدارة العليا فقط.');
         }
 
-        return $base;
+        return $this->inBranch($user, $newFatherId) ?? $base;
     }
 
-    /** Null when $personId is inside the supervisor's branch, else a denial. */
+    /** Direct for a supervisor, through review for a member, inside his branch. */
+    private function inScope(User $user, int $personId): EditDecision
+    {
+        $denied = $this->inBranch($user, $personId);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        return $user->role === Role::BranchSupervisor ? EditDecision::direct() : EditDecision::queued();
+    }
+
+    /**
+     * Null when $personId is inside the account's branch, else a denial. A
+     * member without a branch (an account from before branches were given to
+     * members) proposes anywhere: every proposal waits for the super admin.
+     */
     private function inBranch(User $user, int $personId): ?EditDecision
     {
+        if ($user->role === Role::Member && $user->branch_root_person_id === null) {
+            return null;
+        }
         $root = $user->branchRoot;
         if ($root === null) {
             return EditDecision::deny('لم يُحدد فرع لهذا المشرف.');

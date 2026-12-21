@@ -531,6 +531,8 @@ class _WifeStatus extends StatelessWidget {
     final store = context.watch<FamilyStore>();
     final g = store.genealogy;
     final wife = g.byId(marriage.wifeId);
+    // Her record lies outside what this account sees: it is not his to change.
+    if (marriage.wifeId != null && wife == null) return const SizedBox.shrink();
     final admin = store.role == AppRole.superAdmin;
     const note = TextStyle(color: AppColors.ink500, fontSize: 13);
     // Her status follows the lines: inside الشوبكي and عبدالمولى it is chosen,
@@ -724,6 +726,8 @@ class _WifeNotes extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<FamilyStore>();
     final wife = store.genealogy.byId(marriage.wifeId);
+    // Her record lies outside what this account sees.
+    if (marriage.wifeId != null && wife == null) return const SizedBox.shrink();
     const note = TextStyle(color: AppColors.ink500, fontSize: 13);
     if (wife == null && marriage.inside) {
       return const Padding(

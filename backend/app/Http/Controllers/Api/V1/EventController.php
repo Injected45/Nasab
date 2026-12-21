@@ -24,7 +24,7 @@ class EventController extends Controller
 
     public function store(Request $request): \Illuminate\Http\JsonResponse
     {
-        if ($request->user()->role === Role::Member) {
+        if (in_array($request->user()->role, [Role::Member, Role::Viewer], true)) {
             abort(403, 'نشر الإشعارات متاح للمشرفين والإدارة.');
         }
         $data = $request->validate([

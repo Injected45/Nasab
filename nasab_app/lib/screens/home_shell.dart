@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/app_role.dart';
 import '../state/family_store.dart';
 import '../state/ui_memory.dart';
 import '../widgets/logo.dart';
@@ -160,6 +161,9 @@ class _EmptyTree extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Only a super admin adds a first ancestor; an account that sees nothing
+    // (its name was removed from the tree) is told whom to ask.
+    final admin = context.select<FamilyStore, bool>((s) => s.role == AppRole.superAdmin);
     return Scaffold(
       body: Center(
         child: Padding(
@@ -174,19 +178,21 @@ class _EmptyTree extends StatelessWidget {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
-              const Text(
-                'ابدأ بإضافة الجد الأول، ثم أضف ذريته.',
+              Text(
+                admin ? 'ابدأ بإضافة الجد الأول، ثم أضف ذريته.' : 'لا أسماء تظهر لحسابك. تواصل مع إدارة التطبيق.',
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const PersonFormScreen()),
+              if (admin) ...[
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const PersonFormScreen()),
+                  ),
+                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                  label: const Text('إضافة الجد الأول'),
                 ),
-                icon: const Icon(Icons.person_add_alt_1_rounded),
-                label: const Text('إضافة الجد الأول'),
-              ),
+              ],
             ],
           ),
         ),

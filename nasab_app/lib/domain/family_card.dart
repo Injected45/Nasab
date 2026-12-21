@@ -113,7 +113,8 @@ abstract final class LivingBranches {
   static const roots = {129, 130};
 
   static bool canChoose(Genealogy g, int id) {
-    bool under(int x) => g.ancestorsOf(x).any((a) => roots.contains(a.id));
+    // With the ids above a ceiling the account does not see (lineIdsOf).
+    bool under(int x) => g.lineIdsOf(x).any(roots.contains);
     return under(id) || g.marriagesOfWife(id).any((m) => under(m.husbandId));
   }
 }

@@ -82,36 +82,44 @@ class PageHeader extends StatelessWidget {
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.gold500.withValues(alpha: 0.16),
-                  border: Border.all(
-                    color: AppColors.gold400.withValues(alpha: 0.5),
+              // A long role («يضيف بموافقة الإدارة») gives way to the title.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 210),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
                   ),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.verified_user_rounded,
-                      size: 14,
-                      color: AppColors.gold400,
+                  decoration: BoxDecoration(
+                    color: AppColors.gold500.withValues(alpha: 0.16),
+                    border: Border.all(
+                      color: AppColors.gold400.withValues(alpha: 0.5),
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      role,
-                      style: const TextStyle(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.verified_user_rounded,
+                        size: 14,
                         color: AppColors.gold400,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          role,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.gold400,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],

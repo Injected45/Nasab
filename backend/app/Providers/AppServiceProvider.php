@@ -25,5 +25,7 @@ class AppServiceProvider extends ServiceProvider
         // The app downloads the pictures and recordings once, to have them offline.
         RateLimiter::for('files', fn (Request $request) => Limit::perMinute(240)->by('files:'.($request->user()?->id ?: $request->ip())));
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?: $request->ip()));
+        // Sign-in codes: a few per minute from one address, whatever the number.
+        RateLimiter::for('sign-in', fn (Request $request) => Limit::perMinute(10)->by('sign-in:'.$request->ip()));
     }
 }

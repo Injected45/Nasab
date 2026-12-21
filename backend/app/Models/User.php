@@ -14,6 +14,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property Role $role
  * @property ?int $branch_root_person_id
  * @property ?int $linked_person_id
+ * @property string $view_scope 'all', or 'line': his line up to view_root_person_id and his descendants (TreeScope)
+ * @property ?int $view_root_person_id
  * @property bool $is_active
  */
 class User extends Authenticatable
@@ -29,6 +31,8 @@ class User extends Authenticatable
         'role',
         'branch_root_person_id',
         'linked_person_id',
+        'view_scope',
+        'view_root_person_id',
         'is_active',
         'last_login_at',
         'last_seen_at',
@@ -50,7 +54,13 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'branch_root_person_id' => 'integer',
             'linked_person_id' => 'integer',
+            'view_root_person_id' => 'integer',
         ];
+    }
+
+    public function viewRoot(): BelongsTo
+    {
+        return $this->belongsTo(Person::class, 'view_root_person_id');
     }
 
     public function branchRoot(): BelongsTo

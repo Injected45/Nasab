@@ -9,23 +9,40 @@ import '../fakes/fake_family_repository.dart';
 import '../helpers.dart';
 
 void main() {
-  testWidgets('inviting an account closes the sheet and shows it in the list', (tester) async {
+  testWidgets('a subscriber is registered by his name in the tree, and sees his line up to the top by default',
+      (tester) async {
     final repo = FakeFamilyRepository();
     await pumpApp(tester, repo: repo, size: const Size(430, 1400));
     final ctx = tester.element(find.byType(Scaffold).first);
     Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('دعوة عضو'));
+    await tester.tap(find.text('تسجيل مشترك'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'الاسم'), 'QA Two');
-    await tester.enterText(find.widgetWithText(TextField, 'رقم الهاتف (للدخول)'), '+218915550124');
-    await tester.enterText(find.widgetWithText(TextField, 'كلمة مرور مؤقتة (8 أحرف على الأقل)'), 'temp12345');
-    await tester.tap(find.text('إنشاء الحساب'));
+    expect(find.text('يرى نسبه حتى'), findsOneWidget);
+    expect(find.text('بموافقتي'), findsOneWidget, reason: 'he adds through review unless told otherwise');
+    await tester.tap(find.text('اسمه في الشجرة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#7'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.widgetWithText(TextField, 'الاسم')).controller!.text, startsWith('المهدي'),
+        reason: 'his name comes from the tree');
+    await tester.enterText(find.widgetWithText(TextField, 'رقم الواتساب'), '0915550124');
+    // Up to his grandfather سالم, and he adds nothing.
+    await tester.tap(find.byType(DropdownButtonFormField<int?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('سالم (أبو سالم)').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('لا يضيف'));
+    await tester.tap(find.text('تسجيل'));
     await tester.pumpAndSettle();
 
-    expect(find.text('دعوة عضو جديد'), findsNothing, reason: 'sheet closed');
-    expect(find.text('QA Two'), findsOneWidget, reason: 'list reloaded');
+    expect(find.text('اسمه في الشجرة'), findsNothing, reason: 'sheet closed');
+    final made = repo.accounts.single;
+    expect((made.phone, made.role, made.linkedPersonId, made.viewScope, made.viewRootPersonId),
+        ('+218915550124', AppRole.viewer, 7, 'line', 4));
+    expect(find.textContaining('يرى نسبه حتى سالم وذريته'), findsOneWidget, reason: 'list reloaded');
+    expect(find.text('0915550124'), findsOneWidget, reason: 'the number as people write it');
   });
 
   testWidgets('each account says when it last signed in, or that it never has', (tester) async {
@@ -118,7 +135,7 @@ void main() {
     Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
     await tester.pumpAndSettle();
 
-    await repo.createUser({'name': 'من جهاز آخر', 'phone': '+218915550199', 'role': 'member'});
+    await repo.createUser({'name': 'من جهاز آخر', 'phone': '+218915550199', 'role': 'member', 'linked_person_id': 7});
     await tester.fling(find.byType(RefreshIndicator), const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
 

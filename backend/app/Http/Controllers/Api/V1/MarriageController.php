@@ -11,6 +11,7 @@ use App\Models\Person;
 use App\Services\AuditLogger;
 use App\Services\MarriageLinkGuard;
 use App\Services\PersonPermissions;
+use App\Services\TreeScope;
 use App\Services\TreeVersion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,6 +32,7 @@ class MarriageController extends Controller
 
         // Marriages are not routed through review: only direct editors add them.
         $this->authorizeDirect($request, $person, $perms);
+        $this->assertSeen($request, $data['wife_id'] ?? null);
         $this->assertLink($guard, $person, $data['wife_id'] ?? null, $data['origin_type'], null);
 
         $marriage = DB::transaction(function () use ($request, $person, $data, $versions, $audit) {
@@ -58,6 +60,9 @@ class MarriageController extends Controller
         $husband = Person::query()->findOrFail($marriage->husband_id);
         $this->authorizeDirect($request, $husband, $perms);
         if (array_key_exists('wife_id', $data)) {
+            // Neither the wife he is linked to now nor the new one may be out of his sight.
+            $this->assertSeen($request, $marriage->wife_id);
+            $this->assertSeen($request, $data['wife_id']);
             $this->assertLink($guard, $husband, $data['wife_id'], $marriage->origin_type->value, $marriage->id);
         }
 
@@ -77,6 +82,13 @@ class MarriageController extends Controller
         });
 
         return (new MarriageResource($updated))->response();
+    }
+
+    private function assertSeen(Request $request, ?int $wifeId): void
+    {
+        if ($wifeId !== null && ! app(TreeScope::class)->sees($request->user(), $wifeId)) {
+            abort(403, PersonPermissions::OUT_OF_SIGHT);
+        }
     }
 
     private function authorizeDirect(Request $request, Person $husband, PersonPermissions $perms): void

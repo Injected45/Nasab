@@ -17,7 +17,7 @@ import '../fakes/fake_family_repository.dart';
 
 /// Everything beside adding and editing people, without a connection: deleting,
 /// merging, the father above, requests, events, accounts, the privacy setting,
-/// the password, pictures and recordings, and what a device has to show.
+/// pictures and recordings, and what a device has to show.
 void main() {
   late FakeFamilyRepository repo;
   late MemorySnapshotCache cache;
@@ -83,7 +83,7 @@ void main() {
     phone: '+21891555010$id',
     role: role,
     roleLabel: role.label,
-    scopeLabel: role.scopeLabel,
+    scopeLabel: role == AppRole.superAdmin ? 'كامل الشجرة' : 'يرى الشجرة كاملة',
     isActive: true,
   );
 
@@ -275,22 +275,33 @@ void main() {
   });
 
   group('accounts', () {
-    test('created and changed; the password lies only in the secure storage', () async {
+    test('created and changed as the server will; the phones lie only in the secure storage', () async {
       repo.accounts = [account(1, 'مدير', role: AppRole.superAdmin), account(2, 'عضو')];
       final s = await openThenLoseConnection();
       expect(s.users, hasLength(2));
-      await s.saveAccount(null, {'name': 'جديد', 'phone': '+218915550199', 'role': 'member', 'password': 'temp12345'});
+      await s.saveAccount(null, {
+        'name': 'جديد',
+        'phone': '٠٩١٥٥٥٠١٩٩',
+        'role': 'member',
+        'linked_person_id': 7,
+        'view_scope': 'line',
+        'view_root_person_id': 4,
+      });
       final member = s.users.firstWhere((u) => u.id == 2);
       await s.saveAccount(member, {
         'name': 'عضو',
         'phone': member.phone,
         'role': 'branch_supervisor',
-        'branch_root_person_id': 4,
+        'linked_person_id': 4,
+        'view_scope': 'all',
+        'view_root_person_id': null,
       });
-      expect(s.users.firstWhere((u) => u.name == 'جديد').phone, '+218915550199');
-      expect(s.users.firstWhere((u) => u.id == 2).scopeLabel, 'فرع سالم');
+      final made = s.users.firstWhere((u) => u.name == 'جديد');
+      expect(made.phone, '+218915550199', reason: 'one form for every number');
+      expect((made.scopeLabel, made.branchRootPersonId), ('يرى نسبه حتى سالم وذريته', 7));
+      final changed = s.users.firstWhere((u) => u.id == 2);
+      expect((changed.scopeLabel, changed.branchRootPersonId), ('يرى الشجرة كاملة', 4));
       final open1 = await inTheOpen();
-      expect(open1, isNot(contains('temp12345')));
       expect(open1, isNot(contains('+218915550199')));
       expect(open1, isNot(contains(member.phone)));
 
@@ -298,11 +309,14 @@ void main() {
       expect(again.users, hasLength(3));
       await reconnect(again);
       expectAllSent(again);
-      expect(repo.writes.firstWhere((w) => w['user'] == 3)['fields'], containsPair('password', 'temp12345'));
+      expect(repo.writes.firstWhere((w) => w['user'] == 3)['fields'], containsPair('phone', '+218915550199'));
       expect(repo.writes.firstWhere((w) => w['user'] == 2)['fields'], {
         'role': 'branch_supervisor',
-        'branch_root_person_id': 4,
+        'linked_person_id': 4,
       }, reason: 'only what changed');
+      final sent = repo.accounts.firstWhere((u) => u.id == 3);
+      expect((sent.viewScope, sent.viewRootPersonId, sent.branchRootPersonId), ('line', 4, 7));
+      expect(again.users.firstWhere((u) => u.id == 3).scopeLabel, made.scopeLabel, reason: 'the device said what the server says');
       expect(await vault.named('secrets_1').read(), isNull, reason: 'nothing private is kept once it is sent');
     });
 
@@ -318,12 +332,22 @@ void main() {
         return const {};
       }
 
-      final good = {'name': 'جديد', 'phone': '+218915550199', 'role': 'member', 'password': 'temp12345'};
-      expect((await errorsOf(null, {...good, 'phone': '+218915550102'})).keys, ['phone']);
-      expect((await errorsOf(null, {...good, 'password': '123'})).keys, ['password']);
-      expect((await errorsOf(null, {...good, 'role': 'branch_supervisor'})).keys, ['branch_root_person_id']);
+      final good = {'name': 'جديد', 'phone': '0915550199', 'role': 'member', 'linked_person_id': 7};
+      expect((await errorsOf(null, {...good, 'phone': '0915550102'})).keys, ['phone']);
+      expect((await errorsOf(null, {...good, 'phone': '12'})).keys, ['phone']);
+      expect(await errorsOf(null, {...good, 'linked_person_id': null}), {
+        'linked_person_id': ['اختر اسم المشترك من الشجرة.'],
+      });
+      expect(await errorsOf(null, {...good, 'view_scope': 'line'}), {
+        'view_root_person_id': ['اختر الجد الذي يرى نسبه حتى يبلغه.'],
+      });
+      expect(await errorsOf(null, {...good, 'view_scope': 'line', 'view_root_person_id': 5}), {
+        'view_root_person_id': ['هذا الاسم ليس من أجداده.'],
+      }, reason: 'مختار is his great-uncle, not his ancestor');
       expect((await errorsOf(s.users.firstWhere((u) => u.id == 1), {'is_active': false})).keys, ['role']);
       expect(s.unsent, isEmpty);
+      expect(await errorsOf(null, {...good, 'role': 'super_admin', 'linked_person_id': null}), isEmpty,
+          reason: 'a super admin needs no name of the tree');
     });
   });
 
@@ -342,28 +366,47 @@ void main() {
     expect(s.hasLists, isTrue, reason: 'read again after the reload it causes');
   });
 
-  group('the password', () {
-    test('is changed when the connection returns', () async {
-      final s = await openThenLoseConnection();
-      expect(await s.changePassword('password', 'new-password'), contains('تبقى كلمة المرور الحالية سارية'));
-      expect(await inTheOpen(), isNot(contains('new-password')));
-      final again = await open();
-      await reconnect(again);
-      expectAllSent(again);
-      expect(repo.password, 'new-password');
-    });
+  test('a subscriber proposes in his own branch only, also without a connection', () async {
+    final s = await openThenLoseConnection(role: 'member', branchRoot: 6);
+    final out = await s.addPerson(const Person(id: 0, firstName: 'يوسف', fatherId: 9));
+    expect((out.ok, out.message), (false, 'خارج نطاق الفرع المخصص لك (فرع عبدالله فقط).'));
+    expect(s.unsent, isEmpty, reason: 'refused in place, nothing kept to send');
+    final mine = await s.addPerson(const Person(id: 0, firstName: 'يوسف', fatherId: 7));
+    expect(mine.ok, isTrue);
+    expect(s.unsent.single.review, isTrue, reason: 'it waits for the super admin');
+  });
 
-    test('a wrong one comes back to the user, who can only drop it', () async {
-      final s = await openThenLoseConnection();
-      await expectLater(s.changePassword('password', 'short'), throwsA(isA<ApiException>()));
-      await s.changePassword('wrong', 'new-password');
-      await reconnect(s);
-      expect(s.unsent.single.error, 'كلمة المرور الحالية غير صحيحة.');
-      expect(FamilyStore.canRetry(s.unsent.single), isFalse);
-      await s.discardUnsent(s.unsent.single.key);
-      expect(await vault.named('secrets_1').read(), isNull);
-      expect(repo.password, 'password');
+  test('a subscriber who only views adds nothing, also without a connection', () async {
+    final viewer = await openThenLoseConnection(role: 'viewer');
+    final none = await viewer.addPerson(const Person(id: 0, firstName: 'يونس', fatherId: 7));
+    expect((none.ok, none.message), (false, 'صلاحيتك عرض فقط.'));
+    expect(viewer.unsent, isEmpty);
+  });
+
+  test('a password change left in an old outbox is let go: sign-in is by a code now', () async {
+    await cache.named('outbox_1').write({
+      'ops': [
+        {
+          'key': 'from-build-47',
+          'kind': OpKind.changePassword.name,
+          'id': 0,
+          'fields': <String, dynamic>{},
+          'sealed': {'fields': ['current_password', 'password']},
+          'created_at': '2026-12-20T10:00:00.000Z',
+        },
+      ],
     });
+    await vault.named('secrets_1').write({
+      'from-build-47': {
+        'fields': {'current_password': 'password', 'password': 'new-password'},
+      },
+    });
+    final s = await open();
+    await reconnect(s);
+    expectAllSent(s);
+    expect(s.unsentCount + s.refusedCount, 0);
+    expect(repo.writes, isEmpty, reason: 'nothing is asked of the server');
+    expect(await vault.named('secrets_1').read(), isNull, reason: 'the old password is not kept');
   });
 
   group('pictures and recordings', () {
@@ -660,10 +703,9 @@ void main() {
     'an event deleted': ('event_deleted', (s) => s.removeEvent(1)),
     'an account': (
       'user',
-      (s) => s.saveAccount(null, {'name': 'ج', 'phone': '+218915550199', 'role': 'member', 'password': 'temp12345'}),
+      (s) => s.saveAccount(null, {'name': 'ج', 'phone': '+218915550199', 'role': 'member', 'linked_person_id': 7}),
     ),
     'the privacy switch': ('hide', (s) => s.setHideSensitive(false)),
-    'the password': ('password', (s) => s.changePassword('password', 'new-password')),
     'a picture': ('image', (s) => s.uploadImage(7, [1], 'a.jpg', 'صفحة')),
     'a picture deleted': ('image_deleted', (s) => s.deleteImage(9, 3)),
     'a recording': ('narration', (s) => s.uploadNarration(7, [1], 'a.m4a', 'مروية')),

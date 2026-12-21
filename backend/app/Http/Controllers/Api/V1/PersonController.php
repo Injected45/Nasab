@@ -10,35 +10,43 @@ use App\Http\Resources\PersonResource;
 use App\Models\ChangeRequest;
 use App\Models\Person;
 use App\Services\BranchService;
+use App\Services\PersonPermissions;
 use App\Services\PersonWriter;
+use App\Services\TreeScope;
 use App\Support\ArabicNormalizer;
 use App\Support\SensitiveFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class PersonController extends Controller
 {
-    public function __construct(private readonly PersonWriter $writer) {}
+    public function __construct(private readonly PersonWriter $writer, private readonly TreeScope $scopes) {}
 
     public function show(Request $request, int $id): JsonResponse|PersonResource
     {
         $person = Person::withTrashed()->find($id);
+        $scope = $this->scopes->for($request->user());
         if ($person === null || $person->trashed()) {
+            $into = $person?->merged_into_id;
+
             return response()->json([
                 'message' => 'هذا السجل لم يعد موجوداً (ربما تم دمجه).',
-                'merged_into_id' => $person?->merged_into_id,
+                'merged_into_id' => $scope === null || $scope->hasPerson($into) ? $into : null,
             ], 404);
+        }
+        if ($scope !== null && ! $scope->hasPerson($person->id)) {
+            abort(403, PersonPermissions::OUT_OF_SIGHT);
         }
 
         return new PersonResource($person);
     }
 
-    public function search(Request $request): AnonymousResourceCollection
+    public function search(Request $request): JsonResponse
     {
         $q = ArabicNormalizer::normalize((string) $request->query('q', ''));
+        $scope = $this->scopes->for($request->user());
         if ($q === '') {
-            return PersonLiteResource::collection(collect());
+            return response()->json(['data' => []]);
         }
         $like = '%'.addcslashes($q, '%_\\').'%';
         $canSeePlaces = SensitiveFields::visibleTo($request->user());
@@ -54,11 +62,13 @@ class PersonController extends Controller
                         }
                     });
             })
+            ->when($scope !== null, fn ($w) => $w->whereIn('id', array_keys($scope->persons)))
             ->orderBy('id')
             ->limit(30)
             ->get();
+        $rows = PersonLiteResource::collection($results)->toArray($request);
 
-        return PersonLiteResource::collection($results);
+        return response()->json(['data' => $scope === null ? $rows : array_map(fn (array $r) => $scope->row($r), $rows)]);
     }
 
     public function store(StorePersonRequest $request): JsonResponse

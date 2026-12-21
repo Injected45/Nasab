@@ -24,12 +24,13 @@ class ApiFamilyRepository implements FamilyRepository {
       version: j['version'] as int,
       persons: _list(j['persons']).map(Person.fromApi).toList(),
       marriages: _list(j['marriages']).map(Marriage.fromApi).toList(),
+      scope: TreeScopeInfo.maybe(j['scope']),
     );
   }
 
   @override
-  Future<TreeDelta> changes(int since) async {
-    final j = (await api.get('/tree/changes', query: {'since': since})).json;
+  Future<TreeDelta> changes(int since, {String? scope}) async {
+    final j = (await api.get('/tree/changes', query: {'since': since, 'scope': ?scope})).json;
     final deleted = (j['deleted'] as Map?)?.cast<String, dynamic>() ?? const {};
     return TreeDelta(
       version: j['version'] as int,
@@ -37,6 +38,7 @@ class ApiFamilyRepository implements FamilyRepository {
       marriages: _list(j['marriages']).map(Marriage.fromApi).toList(),
       deletedPersons: [for (final id in (deleted['persons'] as List? ?? const [])) id as int],
       deletedMarriages: [for (final id in (deleted['marriages'] as List? ?? const [])) id as int],
+      scope: TreeScopeInfo.maybe(j['scope']),
     );
   }
 
@@ -199,12 +201,4 @@ class ApiFamilyRepository implements FamilyRepository {
   @override
   Future<UserAccount> updateUser(int id, Map<String, dynamic> fields, {String? key}) async =>
       UserAccount.fromApi((await api.put('/users/$id', data: fields, key: key)).json);
-
-  @override
-  Future<void> changePassword(String current, String next, {String? key}) async =>
-      api.put('/me/password', key: key, data: {
-        'current_password': current,
-        'password': next,
-        'password_confirmation': next,
-      });
 }

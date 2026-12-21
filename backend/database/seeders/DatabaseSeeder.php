@@ -40,11 +40,18 @@ class DatabaseSeeder extends Seeder
             'branch_root_person_id' => 66,
             'linked_person_id' => 66,
         ]);
+        // A subscriber as the owner described one (2026-12-21): المهدي عبدالله
+        // محمد أبوفراج sees his line up to أبوفراج and his descendants, and
+        // proposes additions in his own branch.
         User::query()->create([
-            'name' => 'عضو تجريبي',
+            'name' => 'المهدي عبدالله محمد أبوفراج',
             'phone' => '+218910000002',
             'password' => 'password',
             'role' => 'member',
+            'linked_person_id' => 219,
+            'branch_root_person_id' => 219,
+            'view_scope' => 'line',
+            'view_root_person_id' => 152,
         ]);
     }
 }

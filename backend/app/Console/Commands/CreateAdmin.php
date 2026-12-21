@@ -3,35 +3,32 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\Phone;
 use Illuminate\Console\Command;
 
+/** The first account of a new server. He signs in with his phone and a WhatsApp code. */
 class CreateAdmin extends Command
 {
-    protected $signature = 'nasab:create-admin {name} {phone} {--password= : Omit to be prompted}';
+    protected $signature = 'nasab:create-admin {name} {phone}';
 
-    protected $description = 'Create a super_admin account (first production login).';
+    protected $description = 'Create a super_admin account (first production login, by WhatsApp code).';
 
     public function handle(): int
     {
-        $password = $this->option('password') ?: $this->secret('Password (min 8 chars)');
-        if (strlen((string) $password) < 8) {
-            $this->error('Password must be at least 8 characters.');
+        $phone = Phone::normalize($this->argument('phone'));
+        if ($phone === null) {
+            $this->error('Invalid phone number.');
 
             return self::FAILURE;
         }
-        if (User::query()->where('phone', $this->argument('phone'))->exists()) {
+        if (User::query()->where('phone', $phone)->exists()) {
             $this->error('A user with this phone already exists.');
 
             return self::FAILURE;
         }
 
-        User::query()->create([
-            'name' => $this->argument('name'),
-            'phone' => $this->argument('phone'),
-            'password' => $password,
-            'role' => 'super_admin',
-        ]);
-        $this->info('Super admin created.');
+        User::query()->create(['name' => $this->argument('name'), 'phone' => $phone, 'role' => 'super_admin']);
+        $this->info("Super admin created ($phone). He signs in with this phone and a WhatsApp code.");
 
         return self::SUCCESS;
     }

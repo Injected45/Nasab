@@ -28,18 +28,19 @@ php artisan migrate:fresh --seed                    # local DB "nasab": real fam
 php artisan serve --host=0.0.0.0 --port=8000        # API at http://127.0.0.1:8000/api/v1
 php artisan queue:work                              # needed for exports (queue driver = database)
 php artisan nasab:import-json <file.json>           # import a family file (all-or-nothing)
-php artisan nasab:create-admin "<name>" <phone>     # first production account
+php artisan nasab:create-admin "<name>" <phone>     # first production account (signs in by WhatsApp code)
+php artisan nasab:login-code <phone>                # a sign-in code by hand (10 min), when WhatsApp fails
 ```
 
 Locally, MySQL is XAMPP MariaDB 10.4 (`root`, no password). CI runs MySQL 8.0 (`.github/workflows/ci.yml`).
 
-Dev accounts created by `db:seed` all use the password `password`:
+Dev accounts created by `db:seed` all use the password `password` (password sign-in works only where `config('nasab.password_login')` allows it: local and testing, or `NASAB_PASSWORD_LOGIN=true`):
 
 | Role | Phone |
 |---|---|
 | `super_admin` | `+218910000000` |
 | `branch_supervisor` (branch rooted at 66) | `+218910000001` |
-| `member` | `+218910000002` |
+| `member`: المهدي (219), sees his line up to أبوفراج (152) | `+218910000002` |
 
 Never run `db:seed` in production.
 
@@ -104,10 +105,25 @@ The API runs on the VPS, so there is no script for a local backend any more (the
 Permissions and privacy are enforced in the API. The app only hides buttons, using flags the server sends.
 
 - **Permissions:** `app/Services/PersonPermissions.php` returns an `EditDecision{ok, direct, reason}`. `PersonPolicy` is a thin Gate adapter over it.
-- **Roles:**
-  - `super_admin` writes directly.
-  - `branch_supervisor` writes directly inside their branch. The branch is `users.branch_root_person_id`; never hardcode a person id. When re-parenting, both the old and the new father must be in scope.
-  - `member` writes become `change_requests` (HTTP 202) that a super admin approves. Approval re-validates the payload against the *current* tree (`ChangeRequestReviewer`).
+- **Accounts (owner, 2026-12-21):** the super admin registers each subscriber by name and phone, as a person of the tree (`linked_person_id`, required for all but a super admin). `UserController::place` sets the rest, and `AccountRules` (app) does the same offline:
+  - The branch he adds in is himself and his descendants: `branch_root_person_id` = the linked person. Never hardcode a person id.
+  - What he adds is set by the role. The app shows these labels:
+    - `branch_supervisor`: «يضيف مباشرة», writes directly inside the branch.
+    - `member`: «يضيف بموافقة الإدارة». Writes become `change_requests` (HTTP 202) that a super admin approves, and approval re-validates the payload against the *current* tree (`ChangeRequestReviewer`). A legacy member with no branch still proposes anywhere.
+    - `viewer`: «عرض فقط», writes nothing.
+  - `super_admin` writes directly and sees everything.
+  - When re-parenting, both the old and the new parent must be in the branch.
+- **What an account sees** (`app/Services/TreeScope.php`): `view_scope` = `all`, or `line`, which is the linked person's line up to `view_root_person_id` (the ceiling, one of his ancestors), plus all his descendants. It includes his marriages and his descendants' marriages, and of an ancestor's marriages only the one the line passes through.
+  - Above الحسن the tree draws two routes to عبدالمطلب: الحسن → فاطمة → the Prophet ﷺ → عبدالله, and beside it the fathers' route الحسن → علي → أبو طالب. When the ceiling is عبدالمطلب or above, both are shown; generations still count along the fathers' route. The ceiling is chosen along the fathers only (`isUnder`), so فاطمة and the Prophet ﷺ are refused as ceilings with «هذا الاسم ليس من أجداده.». `test/fixtures/scoped_tree.dart` is the app's twin of it, and `TreeScopeRealTest` pins it on the real tree.
+  - Every read path filters through it: the snapshot and delta (sanitized by `ScopeSet::row`), the card, search, files, `/offline`, stats and exports. `PersonWriter` and `MarriageController` refuse links to a hidden person with «هذا الاسم خارج ما يُسمح لك برؤيته.».
+  - The snapshot carries `scope {hash, top_id, top_depth, through_kaab, above}`. The app sends the `scope` hash with every delta, and a different part answers 410.
+  - The app counts generations and the living lines above the ceiling from `top_depth`/`above` (`Genealogy.scope`, `lineIdsOf`, `countsFromKaab`).
+  - Anything missing narrows the view and never widens it. `TreeScopeTest` walks every authenticated GET route for hidden names.
+- **Sign-in (owner, 2026-12-21):** sign-in is by phone and a 6-digit code sent by WhatsApp from the company number (Rehala's gateway, `services.whatsapp`; the values live only in the server's `.env`, never in the repo).
+  - Only a registered, active phone gets a code (`AuthController`, `LoginCodes`).
+  - A code is valid for 120 s and is stored hashed. 3 wrong codes lock the account for 5, then 15, then 30 minutes. At most 5 codes per account per 10 minutes, plus `throttle:sign-in` per IP.
+  - Phones are kept in one form, `+2189XXXXXXXX` (`Phone::normalize` and `normalizePhone` in the app are twins). There are no passwords to change.
+  - The password route `/auth/login` answers only where `config('nasab.password_login')` allows it (the debug auto-login).
 - **Account activity:** `users.last_seen_at` is stamped by the `RecordLastSeen` middleware (at most every 5 minutes; the app syncs on resume). `GET /users/{id}/activity` (super admin) merges the account's audit rows, the changes it proposed and the events it posted (`UserActivity`), with field names only, never values.
 - **Locked ancestors** (`is_locked`) can only be edited by a super admin, but locking does not block adding children under them.
 - **Super-admin-only tree shaping:** creating a person with no parent (the first ancestor of a line), `POST /persons/{id}/father` (add a father above a root), and `DELETE /persons/{id}` (soft-deletes the whole branch; `BranchService`).
@@ -137,9 +153,9 @@ Changing a user's role or branch revokes their tokens, so devices reload under t
 - A delta only re-sends rows that changed, so a device holding older rows never fills a new field. Whenever the fields of a row change, raise `FamilyStore.cacheFormat`: the next start shows the old cache at once, then reloads the whole tree.
 
 ### Offline work
-Everything works without a connection: viewing (also phones, pictures, recordings, requests, accounts and history) and every write, uploads and the password included. Only these need one: signing in (the first time on a device, and after a sign-out) and app updates. The web version is the exception: its page needs the internet to open, and a browser keeps no pictures, recordings, phones or accounts (`SecureSnapshotCache.named`), because its "secure storage" has the key beside the data.
+Everything works without a connection: viewing (also phones, pictures, recordings, requests, accounts and history) and every write, uploads included. Only these need one: signing in (a code on WhatsApp) (the first time on a device, and after a sign-out) and app updates. The web version is the exception: its page needs the internet to open, and a browser keeps no pictures, recordings, phones or accounts (`SecureSnapshotCache.named`), because its "secure storage" has the key beside the data.
 - **What is kept:** beside the tree, `GET /offline` (`OfflinePack` on both sides) gives in sections what the rows leave out, each filtered for the viewer by the server and re-sent only when its hash changed. A new screen that reads from the server needs its data there (and in `SensitiveDataLeakTest`), or it stays empty offline. Pictures and recordings are files in `MediaStore`.
-- **Private data:** phones, national ids, accounts, requests and passwords waiting to be sent lie only in the device's secure storage (the `vault`: `SecureSnapshotCache`), never in a plain file (an outbox of Build 38 held them in the open; the first start moves them). `PendingOp._private` lists the fields of a write that go there. Android backups are off for the same reason. A sign-out, a 401 or another account wipes everything but the unsent writes (`AuthGate` calls `FamilyStore.clear()`). An export made offline (`domain/exporters.dart`, which must give the same file as the server's exporters) is a plain file until the next start deletes it (`data/shared_exports.dart`).
+- **Private data:** phones, national ids, accounts and requests waiting to be sent lie only in the device's secure storage (the `vault`: `SecureSnapshotCache`), never in a plain file (an outbox of Build 38 held them in the open; the first start moves them). `PendingOp._private` lists the fields of a write that go there. Android backups are off for the same reason. A sign-out, a 401 or another account wipes everything but the unsent writes (`AuthGate` calls `FamilyStore.clear()`). An export made offline (`domain/exporters.dart`, which must give the same file as the server's exporters) is a plain file until the next start deletes it (`data/shared_exports.dart`).
 - **Outbox (`state/outbox.dart`):** a write the server could not be reached for is kept in its own file per account (`outbox_<user id>`, beside the tree cache) and laid over the server's rows, so the store has base rows (from the server) and view rows (base + outbox). It survives a restart and a sign-out; only sending or the user discards it.
 - **Sending:** in order, on the next `refresh()`. A write that was sent but not answered (`attempted`) is settled before the tree is read, or the person would show twice. `SessionScope` also tries every 15 s while something can be sent. A refused write stays, with the server's message, in `unsent_screen.dart` until the user tries again or discards it (with whatever depends on it).
 - **Local ids:** a person or marriage added offline has an id from `kLocalIdBase` (1e12) up. When it is sent, the outbox, the selection and open screens move to the real id (`Genealogy.aliases`). Never send a local id to the API, and check `isLocalId` before asking the server about a person.

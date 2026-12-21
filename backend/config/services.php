@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    // The WhatsApp gateway that sends sign-in codes (the session of the company
+    // number). Without all three, nobody can be sent a code.
+    'whatsapp' => [
+        'url' => env('WHATSAPP_URL'),
+        'token' => env('WHATSAPP_TOKEN'),
+        'session' => env('WHATSAPP_SESSION_ID'),
+    ],
+
 ];

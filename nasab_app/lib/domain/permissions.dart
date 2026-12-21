@@ -3,8 +3,12 @@ import '../models/person.dart';
 import 'genealogy.dart';
 
 /// UI hints only: the server (backend/app/Services/PersonPermissions.php)
-/// decides every write. A supervisor's branch comes from the signed-in
-/// account ([branchRootId]), never a fixed id.
+/// decides every write. The branch comes from the signed-in account
+/// ([branchRootId]), never a fixed id: an account linked to a person of the
+/// tree adds and edits in his own branch, directly (supervisor) or through
+/// review (member). A viewer changes nothing.
+const kViewOnly = 'صلاحيتك عرض فقط.';
+
 class EditDecision {
   const EditDecision.allow({required this.direct}) : ok = true, reason = null;
   const EditDecision.deny(this.reason) : ok = false, direct = false;
@@ -23,14 +27,11 @@ EditDecision canModify(
   int? branchRootId,
 }) {
   if (role == AppRole.superAdmin) return const EditDecision.allow(direct: true);
+  if (role == AppRole.viewer) return const EditDecision.deny(kViewOnly);
   if (target.isLocked && !role.canEditLocked) {
     return const EditDecision.deny('الأصل التاريخي مقفل للإدارة العليا فقط.');
   }
-  if (role == AppRole.branchSupervisor) {
-    return _inBranch(g, target.id, branchRootId) ??
-        const EditDecision.allow(direct: true);
-  }
-  return const EditDecision.allow(direct: false);
+  return _inScope(role, g, target.id, branchRootId);
 }
 
 /// Adding a child only requires the parent to be inside the role's scope;
@@ -43,11 +44,8 @@ EditDecision canAddChild(
   int? branchRootId,
 }) {
   if (role == AppRole.superAdmin) return const EditDecision.allow(direct: true);
-  if (role == AppRole.branchSupervisor) {
-    return _inBranch(g, father.id, branchRootId) ??
-        const EditDecision.allow(direct: true);
-  }
-  return const EditDecision.allow(direct: false);
+  if (role == AppRole.viewer) return const EditDecision.deny(kViewOnly);
+  return _inScope(role, g, father.id, branchRootId);
 }
 
 /// Editing plus moving under a new parent: both ends must be in scope (the
@@ -61,16 +59,21 @@ EditDecision canReparent(
 }) {
   final base = canModify(role, target, g, branchRootId: branchRootId);
   if (!base.ok || newParentId == (target.fatherId ?? target.motherId)) return base;
+  if (role == AppRole.superAdmin) return base;
   if (newParentId == null) {
-    return role == AppRole.superAdmin
-        ? base
-        : const EditDecision.deny('فصل الشخص عن أبيه متاح للإدارة العليا فقط.');
+    return const EditDecision.deny('فصل الشخص عن أبيه متاح للإدارة العليا فقط.');
   }
-  if (role == AppRole.branchSupervisor) return _inBranch(g, newParentId, branchRootId) ?? base;
-  return base;
+  return _inBranch(role, g, newParentId, branchRootId) ?? base;
 }
 
-EditDecision? _inBranch(Genealogy g, int personId, int? branchRootId) {
+/// Direct for a supervisor, through review for a member, inside his branch.
+EditDecision _inScope(AppRole role, Genealogy g, int personId, int? branchRootId) =>
+    _inBranch(role, g, personId, branchRootId) ?? EditDecision.allow(direct: role == AppRole.branchSupervisor);
+
+/// Null inside the branch. A member without one (an account from before
+/// members had branches) proposes anywhere: every proposal waits for review.
+EditDecision? _inBranch(AppRole role, Genealogy g, int personId, int? branchRootId) {
+  if (role == AppRole.member && branchRootId == null) return null;
   final root = g.byId(branchRootId);
   if (root == null) {
     return const EditDecision.deny('لم يُحدد فرع لهذا المشرف.');

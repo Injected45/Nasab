@@ -4,13 +4,19 @@ import '../../models/app_role.dart';
 import '../../models/family_event.dart';
 import '../../models/marriage.dart';
 import '../../models/person.dart';
+import '../../models/tree_scope.dart';
 import '../offline_pack.dart';
 
+export '../../models/tree_scope.dart';
+
 class TreeSnapshot {
-  const TreeSnapshot({required this.version, required this.persons, required this.marriages});
+  const TreeSnapshot({required this.version, required this.persons, required this.marriages, this.scope});
   final int version;
   final List<Person> persons;
   final List<Marriage> marriages;
+
+  /// Null: the whole tree.
+  final TreeScopeInfo? scope;
 }
 
 class TreeDelta {
@@ -20,8 +26,10 @@ class TreeDelta {
     required this.marriages,
     this.deletedPersons = const [],
     this.deletedMarriages = const [],
+    this.scope,
   });
   final int version;
+  final TreeScopeInfo? scope;
   final List<Person> persons;
   final List<Marriage> marriages;
   final List<int> deletedPersons;
@@ -140,6 +148,8 @@ class UserAccount {
     required this.isActive,
     this.branchRootPersonId,
     this.linkedPersonId,
+    this.viewScope = 'all',
+    this.viewRootPersonId,
     this.lastLoginAt,
     this.lastSeenAt,
   });
@@ -153,9 +163,13 @@ class UserAccount {
   final bool isActive;
   final int? branchRootPersonId;
   final int? linkedPersonId;
+
+  /// 'all', or 'line': his line up to [viewRootPersonId] and his descendants.
+  final String viewScope;
+  final int? viewRootPersonId;
   final DateTime? lastLoginAt;
 
-  /// When the account last used the app (the password may be weeks older).
+  /// When the account last used the app (the sign-in may be weeks older).
   final DateTime? lastSeenAt;
 
   factory UserAccount.fromApi(Map<String, dynamic> j) => UserAccount(
@@ -168,6 +182,8 @@ class UserAccount {
         isActive: j['is_active'] as bool? ?? true,
         branchRootPersonId: j['branch_root_person_id'] as int?,
         linkedPersonId: j['linked_person_id'] as int?,
+        viewScope: j['view_scope'] as String? ?? 'all',
+        viewRootPersonId: j['view_root_person_id'] as int?,
         lastLoginAt: j['last_login_at'] == null ? null : DateTime.parse(j['last_login_at'] as String).toLocal(),
         lastSeenAt: j['last_seen_at'] == null ? null : DateTime.parse(j['last_seen_at'] as String).toLocal(),
       );
@@ -316,7 +332,9 @@ class AuditEntry {
 abstract class FamilyRepository {
   // Tree sync (screens: dashboard, tree, kinship).
   Future<TreeSnapshot> snapshot();
-  Future<TreeDelta> changes(int since);
+  /// [scope]: the hash of the part this device holds ([TreeScopeInfo.hash]);
+  /// the server answers 410 when the account's part is no longer that one.
+  Future<TreeDelta> changes(int since, {String? scope});
 
   /// What the app shows besides the tree: private fields, requests, accounts,
   /// history and the list of pictures and recordings. [held] is what the device
@@ -379,5 +397,4 @@ abstract class FamilyRepository {
   Future<ExportJob> exportStatus(int id);
   Future<UserAccount> createUser(Map<String, dynamic> fields, {String? key});
   Future<UserAccount> updateUser(int id, Map<String, dynamic> fields, {String? key});
-  Future<void> changePassword(String current, String next, {String? key});
 }

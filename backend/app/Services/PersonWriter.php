@@ -27,11 +27,25 @@ class PersonWriter
         private readonly LineageService $lineage,
         private readonly TreeVersion $versions,
         private readonly AuditLogger $audit,
+        private readonly TreeScope $scopes,
     ) {}
+
+    /** An account that sees part of the tree names no one outside it. */
+    private function assertSeen(User $user, array $data): void
+    {
+        $ids = array_filter([$data['father_id'] ?? null, $data['mother_id'] ?? null], fn ($id) => $id !== null);
+        $scope = $ids === [] ? null : $this->scopes->for($user);
+        foreach ($ids as $id) {
+            if ($scope !== null && ! $scope->hasPerson((int) $id)) {
+                throw new AuthorizationException(PersonPermissions::OUT_OF_SIGHT);
+            }
+        }
+    }
 
     /** @param array<string,mixed> $data validated fields */
     public function create(User $user, array $data): Person|ChangeRequest
     {
+        $this->assertSeen($user, $data);
         // The parent he is entered under: the father, or the mother alone.
         $parentId = $data['father_id'] ?? $data['mother_id'] ?? null;
         if ($parentId === null) {
@@ -63,6 +77,7 @@ class PersonWriter
     /** @param array<string,mixed> $data validated fields (without version) */
     public function update(User $user, Person $person, array $data, int $version): Person|ChangeRequest
     {
+        $this->assertSeen($user, $data);
         $newFather = array_key_exists('father_id', $data) ? $data['father_id'] : $person->father_id;
         $newMother = array_key_exists('mother_id', $data) ? $data['mother_id'] : $person->mother_id;
         // The parent that places him in the tree: father, else mother.

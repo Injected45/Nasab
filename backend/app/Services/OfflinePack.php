@@ -32,7 +32,7 @@ class OfflinePack
     /** As many as the person page shows. */
     private const HISTORY_PER_PERSON = 20;
 
-    public function __construct(private readonly UserActivity $activity) {}
+    public function __construct(private readonly UserActivity $activity, private readonly TreeScope $scopes) {}
 
     /**
      * @param  array<string, string>  $known  section => hash the device holds
@@ -41,9 +41,12 @@ class OfflinePack
     public function for(Request $request, array $known): array
     {
         $user = $request->user();
-        $sections = ['media' => $this->media(), 'requests' => $this->requests($request)];
+        // An account that sees part of the tree gets the files and phones of that part.
+        $scope = $this->scopes->for($user);
+        $seen = fn (array $rows) => $scope === null ? $rows : array_values(array_filter($rows, fn (array $r) => $scope->hasPerson($r['id'])));
+        $sections = ['media' => $seen($this->media()), 'requests' => $this->requests($request)];
         if (SensitiveFields::visibleTo($user)) {
-            $sections['private'] = $this->private();
+            $sections['private'] = $seen($this->private());
         }
         if ($user->isSuperAdmin()) {
             $sections['users'] = $this->users($request);

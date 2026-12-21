@@ -147,9 +147,6 @@ it('answers a repeated delete, merge or withdrawal like the first time', functio
 
         return ['POST', "change-requests/$id/approve", []];
     }],
-    'password' => [fn () => ['PUT', 'me/password', [
-        'current_password' => 'password', 'password' => 'new-password', 'password_confirmation' => 'new-password',
-    ]]],
 ]);
 
 it('uploads a file once however many times it arrives', function () {

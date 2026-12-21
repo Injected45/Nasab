@@ -7,6 +7,7 @@ use App\Http\Resources\PersonResource;
 use App\Models\Person;
 use App\Services\AuditLogger;
 use App\Services\PersonPermissions;
+use App\Services\TreeScope;
 use App\Services\TreeVersion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -68,8 +69,9 @@ class NarrationController extends Controller
     }
 
     /** The same recording for the signed-in app, which keeps it for use offline. */
-    public function file(Person $person): Response
+    public function file(Request $request, Person $person, TreeScope $scopes): Response
     {
+        abort_unless($scopes->sees($request->user(), $person->id), 403, PersonPermissions::OUT_OF_SIGHT);
         abort_if($person->narration_path === null, 404);
 
         return self::send($person->narration_path);

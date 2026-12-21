@@ -75,4 +75,37 @@ void main() {
       expect(canAddChild(AppRole.member, person(4), g).direct, isFalse);
     },
   );
+
+  // Owner, 2026-12-21: a subscriber adds only in his own branch (himself and
+  // his descendants), directly or through review; a viewer adds nothing.
+  group('a subscriber', () {
+    test('who only views changes nothing, not even under himself', () {
+      for (final d in [
+        canModify(AppRole.viewer, person(7), g, branchRootId: 7),
+        canAddChild(AppRole.viewer, person(7), g, branchRootId: 7),
+        canReparent(AppRole.viewer, person(7), 6, g, branchRootId: 7),
+      ]) {
+        expect((d.ok, d.reason), (false, kViewOnly));
+      }
+    });
+
+    test('who adds with approval proposes in his own branch only', () {
+      final mine = canAddChild(AppRole.member, person(6), g, branchRootId: 6);
+      expect((mine.ok, mine.direct), (true, false), reason: 'his son, for review');
+      expect(canModify(AppRole.member, person(7), g, branchRootId: 6).ok, isTrue);
+      for (final d in [
+        canAddChild(AppRole.member, person(9), g, branchRootId: 6),
+        canModify(AppRole.member, person(9), g, branchRootId: 6),
+        canAddChild(AppRole.member, person(4), g, branchRootId: 6),
+      ]) {
+        expect((d.ok, d.reason), (false, 'خارج نطاق الفرع المخصص لك (فرع عبدالله فقط).'), reason: 'his father and cousins');
+      }
+      expect(canReparent(AppRole.member, person(7), 9, g, branchRootId: 6).ok, isFalse, reason: 'moved out of his branch');
+    });
+
+    test('who adds directly does so in his branch, and nowhere else', () {
+      expect(canAddChild(AppRole.branchSupervisor, person(7), g, branchRootId: 6).direct, isTrue);
+      expect(canAddChild(AppRole.branchSupervisor, person(8), g, branchRootId: 6).ok, isFalse);
+    });
+  });
 }

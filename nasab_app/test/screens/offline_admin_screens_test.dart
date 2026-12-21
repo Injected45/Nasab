@@ -109,19 +109,6 @@ void main() {
     expect(repo.writes.last, {'reject': 5, 'note': 'مكرر'});
   });
 
-  testWidgets('the password dialog says when the new one begins', (tester) async {
-    final store = await admin(tester);
-    await tester.tap(find.text('كلمة المرور'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'password');
-    await tester.enterText(find.byType(TextField).last, 'new-password');
-    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('تبقى كلمة المرور الحالية سارية'), findsOneWidget);
-    await reconnect(tester, store);
-    expect(repo.password, 'new-password');
-  });
-
   testWidgets('the export is made here and handed to the share sheet', (tester) async {
     final share = FakeShare();
     final real = SharePlatform.instance;
@@ -146,18 +133,24 @@ void main() {
     final store = await admin(tester);
     await push(tester, const UsersScreen());
     expect(find.text('عضو'), findsWidgets);
-    await tester.tap(find.text('دعوة عضو'));
+    await tester.tap(find.text('تسجيل مشترك'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'الاسم'), 'جديد');
-    await tester.enterText(find.widgetWithText(TextField, 'رقم الهاتف (للدخول)'), '+218915550102');
-    await tester.enterText(find.widgetWithText(TextField, 'كلمة مرور مؤقتة (8 أحرف على الأقل)'), 'temp12345');
-    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.enterText(find.widgetWithText(TextField, 'رقم الواتساب'), '0915550102');
+    await tester.tap(find.text('تسجيل'));
     await tester.pumpAndSettle();
     expect(find.text('رقم الهاتف مستخدم لحساب آخر.'), findsOneWidget, reason: 'known without asking the server');
-    await tester.enterText(find.widgetWithText(TextField, 'رقم الهاتف (للدخول)'), '+218915550103');
-    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.enterText(find.widgetWithText(TextField, 'رقم الواتساب'), '0915550103');
+    await tester.tap(find.text('تسجيل'));
     await tester.pumpAndSettle();
-    expect(find.text('دعوة عضو جديد'), findsNothing);
+    expect(find.text('اختر اسم المشترك من الشجرة.'), findsOneWidget, reason: 'a subscriber is a person of the tree');
+    await tester.tap(find.text('اسمه في الشجرة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#7'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تسجيل'));
+    await tester.pumpAndSettle();
+    expect(find.text('تسجيل مشترك'), findsOneWidget, reason: 'the sheet closed; the button stays');
     expect(find.text('جديد'), findsOneWidget);
     expect(find.text('لم يُرسل بعد'), findsOneWidget);
     await reconnect(tester, store);
@@ -202,9 +195,8 @@ void main() {
     await store.postEvent(type: EventType.gathering, title: 'لقاء');
     await store.removeEvent(1);
     await store.setHideSensitive(false);
-    await store.changePassword('password', 'new-password');
-    await store.saveAccount(null, {'name': 'جديد', 'phone': '+218915550103', 'role': 'member', 'password': 'temp12345'});
-    await store.saveAccount(store.userById(2), {'phone': '+218915550104', 'password': 'temp54321'});
+    await store.saveAccount(null, {'name': 'جديد', 'phone': '+218915550103', 'role': 'member', 'linked_person_id': 4});
+    await store.saveAccount(store.userById(2), {'phone': '0915550104', 'role': 'viewer', 'linked_person_id': 7});
     await store.deleteNarration(4);
     await push(tester, const UnsentScreen());
     for (final line in [
@@ -215,19 +207,18 @@ void main() {
       'نشر إشعار «لقاء»',
       'حذف الإشعار «لقاء صلة الرحم السنوي»',
       'إتاحة البيانات الحساسة للأعضاء',
-      'تغيير كلمة المرور',
       'إنشاء حساب «جديد»',
       'تعديل حساب «عضو»',
-      'تغيير: الهاتف، كلمة المرور',
+      'تغيير: الهاتف، الإضافة، اسمه في الشجرة',
       'حذف مروية سالم',
     ]) {
       await tester.scrollUntilVisible(find.text(line), 200, scrollable: find.byType(Scrollable).last);
       expect(find.text(line), findsOneWidget);
     }
-    for (final secret in ['new-password', 'temp12345', 'temp54321']) {
-      expect(find.textContaining(secret), findsNothing);
-    }
     await reconnect(tester, store);
     expect(find.text('لا توجد تعديلات بانتظار الإرسال.'), findsOneWidget);
+    final changed = repo.accounts.firstWhere((u) => u.id == 2);
+    expect(changed.phone, '+218915550104', reason: 'one form for every number');
+    expect((changed.role, changed.branchRootPersonId, changed.linkedPersonId), (AppRole.viewer, null, 7));
   });
 }

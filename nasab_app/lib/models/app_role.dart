@@ -1,4 +1,5 @@
-/// Role-based access control, mirroring ROLES_CONFIG from the prototype.
+/// Role-based access control, mirroring backend/app/Enums/Role.php. What an
+/// account sees and where it adds live on the account ([Me]), not here.
 enum AppRole {
   superAdmin(
     label: 'الإدارة العليا',
@@ -7,25 +8,36 @@ enum AppRole {
     canApprove: true,
     canMerge: true,
     canViewSensitive: true,
-    scopeLabel: 'كامل الشجرة',
   ),
+
+  /// Adds and edits in his own branch at once.
   branchSupervisor(
-    label: 'مشرف فرع محدد',
+    label: 'يضيف مباشرة',
     canDirectEdit: true,
     canEditLocked: false,
     canApprove: false,
     canMerge: false,
     canViewSensitive: true,
-    scopeLabel: 'فرع سالم فقط',
   ),
+
+  /// Adds and edits in his own branch through the super admin's approval.
   member(
-    label: 'عضو عائلة',
+    label: 'يضيف بموافقة الإدارة',
     canDirectEdit: false,
     canEditLocked: false,
     canApprove: false,
     canMerge: false,
     canViewSensitive: false,
-    scopeLabel: 'عرض واقتراح للمراجعة',
+  ),
+
+  /// Sees what his account allows and changes nothing (owner, 2026-12-21).
+  viewer(
+    label: 'عرض فقط',
+    canDirectEdit: false,
+    canEditLocked: false,
+    canApprove: false,
+    canMerge: false,
+    canViewSensitive: false,
   );
 
   const AppRole({
@@ -35,13 +47,13 @@ enum AppRole {
     required this.canApprove,
     required this.canMerge,
     required this.canViewSensitive,
-    required this.scopeLabel,
   });
 
   /// Maps the API's role string (`super_admin`, ...).
   static AppRole fromApi(String value) => switch (value) {
         'super_admin' => AppRole.superAdmin,
         'branch_supervisor' => AppRole.branchSupervisor,
+        'viewer' => AppRole.viewer,
         _ => AppRole.member,
       };
 
@@ -49,6 +61,7 @@ enum AppRole {
         AppRole.superAdmin => 'super_admin',
         AppRole.branchSupervisor => 'branch_supervisor',
         AppRole.member => 'member',
+        AppRole.viewer => 'viewer',
       };
 
   final String label;
@@ -57,5 +70,4 @@ enum AppRole {
   final bool canApprove;
   final bool canMerge;
   final bool canViewSensitive;
-  final String scopeLabel;
 }

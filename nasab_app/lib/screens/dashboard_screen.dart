@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../domain/permissions.dart';
 import '../models/family_event.dart';
-import '../models/app_role.dart';
 import '../state/family_store.dart';
 import '../state/outbox.dart' show isLocalId;
 import '../theme/app_theme.dart';
@@ -38,7 +38,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final batnCount = store.marriages.length;
     // Server aggregate; «غير محدد» (no place recorded) is not a place.
     final places = store.knownPlaceCount;
-    final canPost = store.role != AppRole.member;
+    final canPost = store.role.canDirectEdit;
     final living = store.persons.where((p) => p.isAlive).length;
     final searching = _search.text.trim().isNotEmpty;
 
@@ -290,6 +290,8 @@ class _SelectedCard extends StatelessWidget {
     final p = store.selected!;
     final chain = store.genealogy.ancestorsUpToKaab(p.id);
     final nasab = store.genealogy.shownNasabOf(p.id, limit: 5);
+    // Only where this account may add (a viewer, or a name outside his branch, may not).
+    final canAdd = canAddChild(store.role, p, store.genealogy, branchRootId: store.branchRootId).ok;
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -368,20 +370,22 @@ class _SelectedCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => PersonFormScreen(fatherId: p.id),
+          if (canAdd) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PersonFormScreen(fatherId: p.id),
+                  ),
                 ),
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                label: const Text('إضافة فرد'),
               ),
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text('إضافة فرد'),
             ),
-          ),
+          ],
         ],
       ),
     );

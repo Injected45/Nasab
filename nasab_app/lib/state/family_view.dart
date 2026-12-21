@@ -1,5 +1,6 @@
 import '../data/offline_pack.dart';
 import '../data/repositories/family_repository.dart';
+import '../domain/accounts.dart';
 import '../models/app_role.dart';
 import '../models/family_event.dart';
 import '../models/marriage.dart';
@@ -203,34 +204,52 @@ class FamilyView {
     for (final (i, r) in requests.indexed) {
       if (r.payload['father_id'] == dup) requests[i] = r.withPayload({...r.payload, 'father_id': target});
     }
+    // The merge moves the columns as they are (MergeService), not through the form.
     for (final (i, u) in users.indexed) {
-      if (u.branchRootPersonId != dup && u.linkedPersonId != dup) continue;
+      final links = [u.branchRootPersonId, u.linkedPersonId, u.viewRootPersonId];
+      if (!links.contains(dup)) continue;
       users[i] = _account(u.id, {
         if (u.branchRootPersonId == dup) 'branch_root_person_id': target,
         if (u.linkedPersonId == dup) 'linked_person_id': target,
-      }, u);
+        if (u.viewRootPersonId == dup) 'view_root_person_id': target,
+      }, u, placed: false);
     }
   }
 
-  /// The account as the server will describe it.
-  UserAccount _account(int id, Map<String, dynamic> f, UserAccount? old) {
+  /// The account as the server will describe it: a change of what it is
+  /// ([AccountRules.fields]) is [placed] like UserController::place.
+  UserAccount _account(int id, Map<String, dynamic> f, UserAccount? old, {bool placed = true}) {
+    T pick<T>(String k, T now) => f.containsKey(k) ? f[k] as T : now;
     final role = f['role'] == null ? old!.role : AppRole.fromApi(f['role'] as String);
-    final branch = f.containsKey('branch_root_person_id') ? f['branch_root_person_id'] as int? : old?.branchRootPersonId;
-    final root = persons[branch];
+    final linked = pick<int?>('linked_person_id', old?.linkedPersonId);
+    var scope = pick<String?>('view_scope', old?.viewScope) ?? 'all';
+    var ceiling = pick<int?>('view_root_person_id', old?.viewRootPersonId);
+    var branch = pick<int?>('branch_root_person_id', old?.branchRootPersonId);
+    if (placed && (old == null || AccountRules.fields.any(f.containsKey))) {
+      if (role == AppRole.superAdmin) scope = 'all';
+      if (scope != 'line') ceiling = null;
+      // He adds in his own branch: him and his descendants.
+      branch = role == AppRole.superAdmin || role == AppRole.viewer ? null : linked;
+    }
     return UserAccount(
       id: id,
       name: f['name'] as String? ?? old!.name,
       phone: f['phone'] as String? ?? old!.phone,
       role: role,
       roleLabel: role.label,
-      scopeLabel: role != AppRole.branchSupervisor
-          ? role.scopeLabel
-          : root == null
-          ? 'لم يُحدد الفرع'
-          : 'فرع ${root.firstName}',
+      scopeLabel: AccountRules.scopeLabel(
+        role: role,
+        viewScope: scope,
+        linked: linked,
+        viewRoot: ceiling,
+        branch: branch,
+        byId: (id) => persons[id],
+      ),
       isActive: f['is_active'] as bool? ?? old?.isActive ?? true,
       branchRootPersonId: branch,
-      linkedPersonId: f.containsKey('linked_person_id') ? f['linked_person_id'] as int? : old?.linkedPersonId,
+      linkedPersonId: linked,
+      viewScope: scope,
+      viewRootPersonId: ceiling,
       lastLoginAt: old?.lastLoginAt,
       lastSeenAt: old?.lastSeenAt,
     );

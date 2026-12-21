@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:nasab_app/core/api_exception.dart';
 import 'package:nasab_app/data/offline_pack.dart';
 import 'package:nasab_app/data/repositories/family_repository.dart';
+import 'package:nasab_app/domain/accounts.dart';
+import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/models/family_event.dart';
 import 'package:nasab_app/models/marriage.dart';
@@ -36,6 +38,13 @@ class FakeFamilyRepository implements FamilyRepository {
   /// Who is signed in: the server gives the accounts and the history to a super
   /// admin only.
   String role = 'super_admin';
+
+  /// The part of the tree the account sees, sent beside the rows (null: all of
+  /// it). The rows themselves are whatever [persons] holds.
+  TreeScopeInfo? scope;
+
+  /// The scope hashes `changes` was called with.
+  final scopesAsked = <String?>[];
 
   /// Fields the server masks on the person card.
   List<String> maskedOnCard = const [];
@@ -128,13 +137,20 @@ class FakeFamilyRepository implements FamilyRepository {
   Future<TreeSnapshot> snapshot() async {
     _check();
     snapshotCalls++;
-    return TreeSnapshot(version: version, persons: persons.values.map(_row).toList(), marriages: marriages.values.toList());
+    return TreeSnapshot(
+      version: version,
+      persons: persons.values.map(_row).toList(),
+      marriages: marriages.values.toList(),
+      scope: scope,
+    );
   }
 
   @override
-  Future<TreeDelta> changes(int since) async {
+  Future<TreeDelta> changes(int since, {String? scope}) async {
     _check();
     changesCalls++;
+    scopesAsked.add(scope);
+    if (scope != this.scope?.hash) throw const ApiException(410, 'نسخة الشجرة غير معروفة.');
     if (gone || since > version || since < _resetVersion) throw const ApiException(410, 'نسخة الشجرة غير معروفة.');
     final changed = _personVersion.entries.where((e) => e.value > since).map((e) => e.key).toSet();
     return TreeDelta(
@@ -142,6 +158,7 @@ class FakeFamilyRepository implements FamilyRepository {
       persons: [for (final id in changed) if (persons.containsKey(id)) _row(persons[id]!)],
       marriages: [for (final e in _marriageVersion.entries) if (e.value > since) marriages[e.key]!],
       deletedPersons: [for (final id in _deleted) if (changed.contains(id)) id],
+      scope: this.scope,
     );
   }
 
@@ -230,6 +247,8 @@ class FakeFamilyRepository implements FamilyRepository {
               'is_active': u.isActive,
               'branch_root_person_id': u.branchRootPersonId,
               'linked_person_id': u.linkedPersonId,
+              'view_scope': u.viewScope,
+              'view_root_person_id': u.viewRootPersonId,
               'last_login_at': _iso(u.lastLoginAt),
               'last_seen_at': _iso(u.lastSeenAt),
             },
@@ -591,25 +610,50 @@ class FakeFamilyRepository implements FamilyRepository {
   /// What each account did, for the activity screen.
   Map<int, UserActivity> activity = {};
 
-  /// The password the signed-in account has now.
-  String password = 'password';
-
   UserAccount _account(int id, Map<String, dynamic> f, UserAccount? old) {
     if (accounts.any((u) => u.id != id && u.phone == f['phone'])) {
       const taken = 'رقم الهاتف مستخدم لحساب آخر.';
       throw const ApiException(422, taken, fieldErrors: {'phone': [taken]});
     }
+    // Like UserController::place: what the account is, checked as a whole.
+    T pick<T>(String k, T now) => f.containsKey(k) ? f[k] as T : now;
     final role = f['role'] == null ? old!.role : AppRole.fromApi(f['role'] as String);
+    final linked = pick<int?>('linked_person_id', old?.linkedPersonId);
+    var scope = pick<String?>('view_scope', old?.viewScope) ?? 'all';
+    var ceiling = pick<int?>('view_root_person_id', old?.viewRootPersonId);
+    var branch = old?.branchRootPersonId;
+    if (old == null || AccountRules.fields.any(f.containsKey)) {
+      final refusal = AccountRules.refusal(
+        role: role,
+        linked: linked,
+        viewScope: scope,
+        ceiling: ceiling,
+        g: Genealogy(persons.values.toList(), marriages.values.toList()),
+      );
+      if (refusal case (final field, final why)) throw ApiException(422, why, fieldErrors: {field: [why]});
+      if (role == AppRole.superAdmin) scope = 'all';
+      if (scope != 'line') ceiling = null;
+      branch = role == AppRole.superAdmin || role == AppRole.viewer ? null : linked;
+    }
     return UserAccount(
       id: id,
       name: f['name'] as String? ?? old!.name,
       phone: f['phone'] as String? ?? old!.phone,
       role: role,
       roleLabel: role.label,
-      scopeLabel: role.scopeLabel,
+      scopeLabel: AccountRules.scopeLabel(
+        role: role,
+        viewScope: scope,
+        linked: linked,
+        viewRoot: ceiling,
+        branch: branch,
+        byId: (id) => persons[id],
+      ),
       isActive: f['is_active'] as bool? ?? old?.isActive ?? true,
-      branchRootPersonId: f.containsKey('branch_root_person_id') ? f['branch_root_person_id'] as int? : old?.branchRootPersonId,
-      linkedPersonId: f.containsKey('linked_person_id') ? f['linked_person_id'] as int? : old?.linkedPersonId,
+      branchRootPersonId: branch,
+      linkedPersonId: linked,
+      viewScope: scope,
+      viewRootPersonId: ceiling,
     );
   }
 
@@ -628,16 +672,5 @@ class FakeFamilyRepository implements FamilyRepository {
     writes.add({'user': id, 'fields': fields});
     accounts = [for (final a in accounts) a.id == id ? u : a];
     return u;
-  });
-
-  @override
-  Future<void> changePassword(String current, String next, {String? key}) => _once(key, () async {
-    if (current != password) {
-      const wrong = 'كلمة المرور الحالية غير صحيحة.';
-      throw const ApiException(422, wrong, fieldErrors: {'current_password': [wrong]});
-    }
-    writes.add({'password': next});
-    password = next;
-    return true;
   });
 }

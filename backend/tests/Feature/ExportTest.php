@@ -49,7 +49,7 @@ it('queues an export and serves it through a signed url when done', function () 
         ->assertStatus(202)->assertJsonPath('status', 'queued')->json('id');
     Queue::assertPushed(GenerateExport::class);
 
-    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class));
+    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class), app(\App\Services\TreeScope::class));
 
     $res = $this->actingAs($this->member, 'sanctum')->getJson("/api/v1/exports/{$id}")
         ->assertOk()->assertJsonPath('status', 'done');
@@ -59,7 +59,7 @@ it('queues an export and serves it through a signed url when done', function () 
 it('masks member JSON exports when hiding is on', function () {
     Queue::fake();
     $id = $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/exports', ['format' => 'json'])->json('id');
-    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class));
+    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class), app(\App\Services\TreeScope::class));
     $content = Storage::disk('exports')->get(Export::find($id)->path);
     expect($content)->not->toContain('0000001');
 });
@@ -67,7 +67,7 @@ it('masks member JSON exports when hiding is on', function () {
 it('keeps living phones out of member GEDCOM too', function () {
     Queue::fake();
     $id = $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/exports', ['format' => 'gedcom'])->json('id');
-    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class));
+    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class), app(\App\Services\TreeScope::class));
     $content = Storage::disk('exports')->get(Export::find($id)->path);
     // The living person's record carries no residence; the deceased keep theirs.
     preg_match('/0 @I6@ INDI\n(.*?)\n0 @/s', $content, $living);
@@ -86,7 +86,7 @@ it('hides other users exports', function () {
 it('prunes exports older than a day', function () {
     Queue::fake();
     $id = $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/exports', ['format' => 'json'])->json('id');
-    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class));
+    (new GenerateExport($id))->handle(app(JsonExporter::class), app(GedcomExporter::class), app(\App\Services\TreeScope::class));
     $path = Export::find($id)->path;
     Export::whereKey($id)->update(['created_at' => now()->subDays(2)]);
 

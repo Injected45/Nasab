@@ -49,39 +49,76 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> signIn(WidgetTester tester, String password) async {
-    await tester.enterText(find.byKey(const Key('login-phone')), '+218910000000');
-    await tester.enterText(find.byKey(const Key('login-password')), password);
+  // The countdown ticks every second: settle by steps, not pumpAndSettle.
+  Future<void> step(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> askCode(WidgetTester tester, String phone) async {
+    await tester.enterText(find.byKey(const Key('login-phone')), phone);
     await tester.tap(find.byKey(const Key('login-submit')));
-    await tester.pumpAndSettle();
+    await step(tester);
   }
 
   testWidgets('no token → login screen', (tester) async {
     await pump(tester);
     expect(find.byKey(const Key('login-submit')), findsOneWidget);
+    expect(find.byKey(const Key('login-password')), findsNothing, reason: 'there is no password any more');
   });
 
-  testWidgets('empty fields are rejected before calling the server', (tester) async {
+  testWidgets('an empty or wrong phone is refused before calling the server', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(const Key('login-submit')));
-    await tester.pumpAndSettle();
+    await step(tester);
     expect(find.text('يرجى إدخال رقم الهاتف.'), findsOneWidget);
+    await askCode(tester, '12');
+    expect(find.text('رقم الهاتف غير صالح.'), findsOneWidget);
+    expect(api.codesFor, isEmpty);
   });
 
-  testWidgets('wrong password shows the server message', (tester) async {
+  testWidgets('a phone nobody registered gets no code', (tester) async {
     await pump(tester);
-    await signIn(tester, 'bad');
-    expect(find.text('بيانات الدخول غير صحيحة.'), findsOneWidget);
+    await askCode(tester, '0915550199');
+    expect(find.text('هذا الرقم غير مسجل في التطبيق. تواصل مع إدارة التطبيق لتسجيلك.'), findsOneWidget);
+    expect(find.byKey(const Key('login-code')), findsNothing);
+  });
+
+  testWidgets('the code from WhatsApp opens the app; the number is written as at home', (tester) async {
+    await pump(tester);
+    await askCode(tester, '٠٩١٠٠٠٠٠٠٠');
+    expect(api.codesFor, ['+218910000000'], reason: 'one form for every number');
+    expect(find.text('091••••000'), findsOneWidget);
+    expect(find.text('إعادة الإرسال بعد 1:00'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('login-code')), '111111');
+    await step(tester);
+    expect(find.text('رمز التحقق غير صحيح. بقيت لك محاولتان.'), findsOneWidget);
     expect(find.text('HOME'), findsNothing);
-  });
 
-  testWidgets('successful login stores the token and opens the app', (tester) async {
-    await pump(tester);
-    await signIn(tester, 'password');
-    expect(find.text('HOME'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('login-code')), '123456');
+    await step(tester);
+    expect(find.text('HOME'), findsOneWidget, reason: 'sent as soon as the six digits are in');
     expect(await tokens.read(), 't1');
     expect(auth.me!.roleLabel, 'الإدارة العليا');
     expect(auth.me!.capabilities.merge, isTrue);
+  });
+
+  testWidgets('another code after a minute, or another number', (tester) async {
+    await pump(tester);
+    await askCode(tester, '0910000000');
+    expect(find.byKey(const Key('login-resend')), findsNothing);
+    await tester.pump(const Duration(seconds: 61));
+    await tester.tap(find.byKey(const Key('login-resend')));
+    await step(tester);
+    expect(api.codesFor, hasLength(2));
+    expect(find.text('إعادة الإرسال بعد 1:00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('login-change')));
+    await step(tester);
+    expect(find.byKey(const Key('login-phone')), findsOneWidget);
+    expect(find.byKey(const Key('login-code')), findsNothing);
   });
 
   testWidgets('a saved valid token skips login', (tester) async {

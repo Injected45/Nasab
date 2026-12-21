@@ -62,7 +62,7 @@ it('fails cleanly when approving an edit of a merged record', function () {
 // so the device reloads the tree with the new privacy class.
 it('revokes tokens when role or branch changes', function () {
     $this->supervisor->createToken('phone');
-    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$this->supervisor->id}", ['role' => 'member'])->assertOk();
+    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$this->supervisor->id}", ['role' => 'member', 'linked_person_id' => 4])->assertOk();
     expect(PersonalAccessToken::where('tokenable_id', $this->supervisor->id)->count())->toBe(0);
 
     $this->member->createToken('phone');

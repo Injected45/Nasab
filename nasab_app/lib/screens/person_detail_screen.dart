@@ -379,7 +379,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                       InfoRow(
                         icon: Icons.layers_outlined,
                         label: 'الجيل',
-                        value: '${g.generationDepth(p.id)} من ${p.id != g.kaab?.id && g.ancestorsUpToKaab(p.id).last.id == g.kaab?.id ? 'كعب' : 'الجذر'}',
+                        value: '${g.generationDepth(p.id)} من ${g.countsFromKaab(p.id) ? 'كعب' : 'الجذر'}',
                       ),
                     ],
                   ),

@@ -123,9 +123,11 @@ class _UnsentTile extends StatelessWidget {
   static const _accountFields = {
     'name': 'الاسم',
     'phone': 'الهاتف',
-    'role': 'الدور',
+    'role': 'الإضافة',
     'branch_root_person_id': 'الفرع',
-    'linked_person_id': 'الشخص المرتبط',
+    'linked_person_id': 'اسمه في الشجرة',
+    'view_scope': 'ما يراه',
+    'view_root_person_id': 'ما يراه',
     'is_active': 'الحالة',
     'password': 'كلمة المرور',
   };
@@ -148,7 +150,7 @@ class _UnsentTile extends StatelessWidget {
     const small = TextStyle(color: AppColors.ink500, fontSize: 13);
     final conflict = op.current != null;
     final edit = op.kind.versioned || op.kind == OpKind.approveEdit;
-    final account = op.kind == OpKind.updateUser ? [for (final k in op.fields.keys) ?_accountFields[k]] : const <String>[];
+    final account = op.kind == OpKind.updateUser ? {for (final k in op.fields.keys) ?_accountFields[k]}.toList() : const <String>[];
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(

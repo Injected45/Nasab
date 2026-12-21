@@ -3,7 +3,10 @@ import 'package:flutter/foundation.dart';
 import '../core/api_exception.dart';
 import '../core/token_store.dart';
 import '../data/api/auth_api.dart';
+import '../domain/phone.dart';
 import '../models/me.dart';
+
+export '../data/api/auth_api.dart' show CodeSent;
 
 enum AuthStatus { unknown, signedOut, signedIn }
 
@@ -67,21 +70,37 @@ class AuthStore extends ChangeNotifier {
     }
   }
 
-  /// Returns an Arabic error message, or null on success.
-  Future<String?> login(String phone, String password) async {
-    _busy = true;
-    notifyListeners();
+  /// Asks for a code on WhatsApp. Returns where it went, or throws
+  /// [ApiException] with the server's message («هذا الرقم غير مسجل…»).
+  Future<CodeSent> requestCode(String phone) => _working(() => _api.requestCode(normalizePhone(phone) ?? phone.trim()));
+
+  /// Signs in with the code. Returns an Arabic error message, or null.
+  Future<String?> verify(String phone, String code) =>
+      _signIn(() => _api.verify(normalizePhone(phone) ?? phone.trim(), code.trim()));
+
+  /// By password: the debug auto-login only. Returns an Arabic error message, or null.
+  Future<String?> login(String phone, String password) => _signIn(() => _api.login(phone.trim(), password));
+
+  Future<String?> _signIn(Future<(String, Me)> Function() ask) async {
     try {
-      final (token, me) = await _api.login(phone.trim(), password);
+      final (token, me) = await _working(ask);
       await _tokens.write(token);
       await _tokens.writeMe(me.toJson());
-      _busy = false;
       _set(AuthStatus.signedIn, me);
       return null;
     } on ApiException catch (e) {
+      return e.message;
+    }
+  }
+
+  Future<T> _working<T>(Future<T> Function() ask) async {
+    _busy = true;
+    notifyListeners();
+    try {
+      return await ask();
+    } finally {
       _busy = false;
       notifyListeners();
-      return e.message;
     }
   }
 

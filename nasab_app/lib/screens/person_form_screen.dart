@@ -377,7 +377,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${store.role.label} • ${store.role.scopeLabel}\n'
+                      '${store.role.label}${store.me == null ? '' : ' • ${store.me!.scopeLabel}'}\n'
                       '${direct ? 'سيتم الحفظ مباشرة في الشجرة.' : 'سيُرسل الطلب للمراجعة المركزية.'}',
                       style: const TextStyle(
                         fontSize: 12.5,

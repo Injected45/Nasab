@@ -42,11 +42,13 @@ it('is admin only', function () {
 });
 
 it('never stores passwords', function () {
+    // Accounts have none any more (sign-in by WhatsApp code): one sent is not kept.
     $u = User::factory()->member()->create();
     $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['password' => 'newsecret1'])->assertOk();
     $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/users', [
-        'name' => 'أ', 'phone' => '+218911119999', 'role' => 'member', 'password' => 'temp12345',
+        'name' => 'أ', 'phone' => '+218911119999', 'role' => 'member', 'password' => 'temp12345', 'linked_person_id' => 6,
     ])->assertCreated();
+    expect(User::query()->where('phone', '+218911119999')->value('password'))->toBeNull();
 
     foreach (AuditLog::all() as $log) {
         expect($log->before ?? [])->not->toHaveKey('password')

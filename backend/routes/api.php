@@ -22,7 +22,11 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
     Route::get('health', fn () => ['status' => 'ok']);
-    Route::post('auth/login', [AuthController::class, 'login']);
+    Route::middleware('throttle:sign-in')->group(function () {
+        Route::post('auth/code', [AuthController::class, 'code']);
+        Route::post('auth/verify', [AuthController::class, 'verify']);
+        Route::post('auth/login', [AuthController::class, 'login']);
+    });
     Route::get('narrations/{person}', [NarrationController::class, 'stream'])
         ->whereNumber('person')->middleware('signed')->name('narrations.stream');
     Route::get('person-images/{image}', [PersonImageController::class, 'stream'])
@@ -33,7 +37,6 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', RecordLastSeen::class, Idempotency::class])->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
         Route::get('me', [MeController::class, 'show']);
-        Route::put('me/password', [MeController::class, 'updatePassword']);
 
         Route::get('tree/snapshot', [TreeController::class, 'snapshot']);
         Route::get('tree/changes', [TreeController::class, 'changes']);

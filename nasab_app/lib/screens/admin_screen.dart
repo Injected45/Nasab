@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
+import '../domain/phone.dart';
 import '../models/me.dart';
 import '../state/auth_store.dart';
 import '../state/family_store.dart';
@@ -90,7 +91,7 @@ class _AdminScreenState extends State<AdminScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.manage_accounts_rounded, color: AppColors.emerald800),
                       title: const Text('إدارة المستخدمين', style: TextStyle(fontWeight: FontWeight.w800)),
-                      subtitle: const Text('دعوة الأعضاء وتحديد الأدوار وفروع المشرفين'),
+                      subtitle: const Text('تسجيل المشتركين وما يرونه وما يضيفونه'),
                       trailing: const Icon(Icons.chevron_left_rounded),
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UsersScreen())),
                     ),
@@ -337,7 +338,7 @@ class _AccountCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(me.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                    Text(me.phone, textDirection: TextDirection.ltr, style: const TextStyle(color: AppColors.ink500, fontSize: 12.5)),
+                    Text(localPhone(me.phone), textDirection: TextDirection.ltr, style: const TextStyle(color: AppColors.ink500, fontSize: 12.5)),
                   ],
                 ),
               ),
@@ -345,25 +346,11 @@ class _AccountCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _changePassword(context),
-                  icon: const Icon(Icons.key_rounded),
-                  label: const Text('كلمة المرور'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger),
-                  onPressed: () => _logout(context),
-                  icon: const Icon(Icons.logout_rounded),
-                  label: const Text('تسجيل الخروج'),
-                ),
-              ),
-            ],
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger),
+            onPressed: () => _logout(context),
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('تسجيل الخروج'),
           ),
         ],
       ),
@@ -396,37 +383,6 @@ class _AccountCard extends StatelessWidget {
     await store.clear();
   }
 
-  Future<void> _changePassword(BuildContext context) async {
-    final current = TextEditingController();
-    final next = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تغيير كلمة المرور'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: current, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الحالية')),
-            const SizedBox(height: 8),
-            TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة (8 أحرف على الأقل)')),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (ok != true || !context.mounted) return;
-    try {
-      final done = await context.read<FamilyStore>().changePassword(current.text, next.text);
-      if (context.mounted) showToast(context, done);
-    } on ApiException catch (e) {
-      if (context.mounted) {
-        showToast(context, e.fieldError('current_password') ?? e.fieldError('password') ?? e.message);
-      }
-    }
-  }
 }
 
 /// Approvers: the pending queue with approve/reject and a field diff.

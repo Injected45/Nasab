@@ -32,7 +32,8 @@ class Capabilities {
       );
 }
 
-/// The signed-in account (GET /me). Branch scope lives here, not on [AppRole].
+/// The signed-in account (GET /me). Branch and view scope live here, not on
+/// [AppRole].
 class Me {
   const Me({
     required this.id,
@@ -44,6 +45,8 @@ class Me {
     required this.capabilities,
     this.branchRootPersonId,
     this.linkedPersonId,
+    this.viewScope = 'all',
+    this.viewRootPersonId,
   });
 
   final int id;
@@ -56,6 +59,11 @@ class Me {
   final int? branchRootPersonId;
   final int? linkedPersonId;
 
+  /// 'all', or 'line': his own line up to [viewRootPersonId] and his
+  /// descendants, all that the server sends him (owner, 2026-12-21).
+  final String viewScope;
+  final int? viewRootPersonId;
+
   /// Same shape as `GET /me`.
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -66,11 +74,16 @@ class Me {
         'scope_label': scopeLabel,
         'branch_root_person_id': branchRootPersonId,
         'linked_person_id': linkedPersonId,
+        'view_scope': viewScope,
+        'view_root_person_id': viewRootPersonId,
         'capabilities': capabilities.toJson(),
       };
 
-  /// Which cached tree this account may reuse: same user, same privacy view.
-  String get cacheOwner => '$id:${role.apiValue}:${capabilities.viewSensitive ? 's' : 'm'}';
+  /// Which cached tree this account may reuse: same user, same privacy view,
+  /// same part of the tree.
+  String get cacheOwner =>
+      '$id:${role.apiValue}:${capabilities.viewSensitive ? 's' : 'm'}'
+      '${viewScope == 'line' ? ':$linkedPersonId-$viewRootPersonId' : ''}';
 
   factory Me.fromJson(Map<String, dynamic> j) => Me(
         id: j['id'] as int,
@@ -82,5 +95,7 @@ class Me {
         capabilities: Capabilities.fromJson((j['capabilities'] as Map).cast<String, dynamic>()),
         branchRootPersonId: j['branch_root_person_id'] as int?,
         linkedPersonId: j['linked_person_id'] as int?,
+        viewScope: j['view_scope'] as String? ?? 'all',
+        viewRootPersonId: j['view_root_person_id'] as int?,
       );
 }

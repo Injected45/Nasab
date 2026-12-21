@@ -6,6 +6,7 @@ use App\Models\Person;
 use App\Models\PersonImage;
 use App\Models\User;
 use App\Services\PersonPermissions;
+use App\Services\TreeScope;
 use App\Support\SensitiveFields;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -27,7 +28,14 @@ class PersonResource extends JsonResource
         $user = $request->user();
         $masked = SensitiveFields::maskedFor($user, $this->resource, includePhone: true);
         $hidden = fn (string $f) => in_array($f, $masked, true);
+        $scope = $user ? app(TreeScope::class)->for($user) : null;
+        $row = $this->card($user, $masked, $hidden);
 
+        return $scope === null ? $row : $scope->row($row);
+    }
+
+    private function card(?User $user, array $masked, \Closure $hidden): array
+    {
         return [
             'id' => $this->id,
             'first_name' => $this->first_name,
