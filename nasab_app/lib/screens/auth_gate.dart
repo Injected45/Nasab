@@ -6,6 +6,7 @@ import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import 'login_screen.dart';
 import 'splash_screen.dart';
+import 'welcome_screen.dart';
 
 /// Shows splash while the session is checked, then login or the app.
 ///
@@ -13,6 +14,12 @@ import 'splash_screen.dart';
 /// before the app was even shown) must leave nothing of the account's tree,
 /// phones and pictures in memory or on the device, so it is done here, above
 /// both. The writes not sent yet stay (see [FamilyStore.clear]).
+///
+/// Signed in just now with the code, the account is first welcomed
+/// ([WelcomeScreen], owner 2026-12-22) while the app already reads the tree
+/// behind it. The code screen is the only way from signed out to signed in: a
+/// saved session at launch (and the debug sign-in) comes from unknown, so it
+/// opens the app straight away.
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.signedIn});
   final Widget signedIn;
@@ -24,6 +31,7 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   late final AuthStore _auth = context.read<AuthStore>();
   AuthStatus? _seen;
+  bool _welcome = false;
 
   void _onAuth() {
     final status = _auth.status;
@@ -31,7 +39,12 @@ class _AuthGateState extends State<AuthGate> {
       context.read<FamilyStore>().clear();
       context.read<ChatStore?>()?.clear(); // absent in tests of the gate alone
     }
+    final welcome = status == AuthStatus.signedIn && (_welcome || _seen == AuthStatus.signedOut);
     _seen = status;
+    if (welcome == _welcome || !mounted) return;
+    // The code's field would keep the keyboard up over the welcome.
+    if (welcome) FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _welcome = welcome);
   }
 
   @override
@@ -57,7 +70,21 @@ class _AuthGateState extends State<AuthGate> {
       child: switch (status) {
         AuthStatus.unknown => const SplashScreen(key: ValueKey('splash')),
         AuthStatus.signedOut => const LoginScreen(key: ValueKey('login')),
-        AuthStatus.signedIn => KeyedSubtree(key: const ValueKey('app'), child: widget.signedIn),
+        // The app keeps its place when the welcome goes, or its session would
+        // start again.
+        AuthStatus.signedIn => Stack(
+          key: const ValueKey('app'),
+          fit: StackFit.expand,
+          children: [
+            ExcludeSemantics(excluding: _welcome, child: widget.signedIn),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 350),
+              child: _welcome
+                  ? WelcomeScreen(key: const ValueKey('welcome'), onEnter: () => setState(() => _welcome = false))
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
       },
     );
   }

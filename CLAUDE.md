@@ -213,6 +213,9 @@ Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Ara
 - `screens/`:
   - The home shell has 5 tabs (dashboard, tree, kinship, chat, admin). The tree tab includes the large `person_chart.dart`.
   - Pushed screens: person detail, person form, users, login, splash.
+  - The welcome (`welcome_screen.dart`, owner 2026-12-22) has the verse, «مرحباً بك في تطبيق نسب يا <the account's name>» and the maker's credit at the bottom.
+    - It shows only after a sign-in by code: `AuthGate` lays it over the app, which loads the tree behind it, until «دخول».
+    - Opening with a saved session never shows it.
   - The person card trusts the server's `can{update, direct, add_child, reason}`.
   - Edits send only `Person.changedFields()`, which never includes masked fields, so a hidden phone or national number can't be overwritten.
 - `state/ui_memory.dart`: remembers UI state (last tab, expanded branches) in shared_preferences.

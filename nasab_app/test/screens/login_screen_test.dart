@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/core/token_store.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/screens/auth_gate.dart';
+import 'package:nasab_app/screens/welcome_screen.dart';
 import 'package:nasab_app/state/auth_store.dart';
 import 'package:nasab_app/state/family_store.dart';
 import 'package:nasab_app/theme/app_theme.dart';
@@ -31,7 +32,12 @@ void main() {
   late MemoryTokenStore tokens;
   late FakeAuthApi api;
 
-  Future<void> pump(WidgetTester tester, {String? savedToken, bool tokenValid = true}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    String? savedToken,
+    bool tokenValid = true,
+    Widget home = const Scaffold(body: Text('HOME')),
+  }) async {
     tokens = MemoryTokenStore();
     if (savedToken != null) await tokens.write(savedToken);
     api = FakeAuthApi()..tokenValid = tokenValid;
@@ -39,9 +45,9 @@ void main() {
     await tester.pumpWidget(
       app(
         auth,
-        const Directionality(
+        Directionality(
           textDirection: TextDirection.rtl,
-          child: AuthGate(signedIn: Scaffold(body: Text('HOME'))),
+          child: AuthGate(signedIn: home),
         ),
       ),
     );
@@ -99,10 +105,73 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('login-code')), '123456');
     await step(tester);
-    expect(find.text('HOME'), findsOneWidget, reason: 'sent as soon as the six digits are in');
+    expect(find.byKey(const Key('welcome-enter')), findsOneWidget, reason: 'sent as soon as the six digits are in');
     expect(await tokens.read(), 't1');
     expect(auth.me!.roleLabel, 'الإدارة العليا');
     expect(auth.me!.capabilities.merge, isTrue);
+  });
+
+  // Owner, 2026-12-22: after the code and before the app, a welcome only.
+  testWidgets('signed in with the code, he is welcomed by his name before the app', (tester) async {
+    _Session.started = 0;
+    // A tall phone, where the welcome has room to spare.
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(tester, home: const _Session());
+    await askCode(tester, '0910000000');
+    // The keyboard is up for the code, and goes down as the welcome comes.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.enterText(find.byKey(const Key('login-code')), '123456');
+    await step(tester);
+    final verseAt = tester.getTopLeft(find.byKey(const Key('welcome-verse')));
+    tester.view.resetViewInsets();
+    await step(tester);
+    expect(tester.getTopLeft(find.byKey(const Key('welcome-verse'))), verseAt, reason: 'it does not slide down');
+
+    expect(find.text(WelcomeScreen.verseLines), findsOneWidget);
+    expect(find.text(WelcomeScreen.welcome), findsOneWidget);
+    expect(find.text('يا مدير'), findsOneWidget, reason: 'the name the account signed in with');
+    expect(find.text(WelcomeScreen.maker), findsOneWidget);
+    expect(find.text('${WelcomeScreen.charity}\n${WelcomeScreen.prayer}'), findsOneWidget);
+    // The app is already there under it, reading the tree.
+    expect(_Session.started, 1);
+
+    await tester.tap(find.byKey(const Key('welcome-enter')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('welcome-enter')), findsNothing);
+    expect(find.text(WelcomeScreen.verseLines), findsNothing);
+    expect(find.text('HOME'), findsOneWidget);
+    expect(_Session.started, 1, reason: 'the session that began behind it goes on, it is not started again');
+
+    // Nothing the account does afterwards brings it back.
+    await auth.recheck();
+    await step(tester);
+    expect(find.byKey(const Key('welcome-enter')), findsNothing);
+  });
+
+  testWidgets('signed out while welcomed: the login screen, and the next code welcomes him again', (tester) async {
+    await pump(tester);
+    await askCode(tester, '0910000000');
+    await tester.enterText(find.byKey(const Key('login-code')), '123456');
+    await step(tester);
+    expect(find.byKey(const Key('welcome-enter')), findsOneWidget);
+    // Once the code screen has faded out (within it, the gate would bring the
+    // same code screen back).
+    await tester.pump(const Duration(milliseconds: 400));
+
+    auth.onUnauthorized();
+    await step(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('welcome-enter')), findsNothing);
+    expect(find.byKey(const Key('login-phone')), findsOneWidget);
+
+    await askCode(tester, '0910000000');
+    await tester.enterText(find.byKey(const Key('login-code')), '123456');
+    await step(tester);
+    expect(find.byKey(const Key('welcome-enter')), findsOneWidget);
   });
 
   testWidgets('another code after a minute, or another number', (tester) async {
@@ -124,6 +193,7 @@ void main() {
   testWidgets('a saved valid token skips login', (tester) async {
     await pump(tester, savedToken: 'saved');
     expect(find.text('HOME'), findsOneWidget);
+    expect(find.byKey(const Key('welcome-enter')), findsNothing, reason: 'the welcome follows the code only');
   });
 
   testWidgets('a saved expired token goes to login', (tester) async {
@@ -181,4 +251,24 @@ void main() {
     expect(await tokens.read(), isNull);
     expect(await tokens.readMe(), isNull);
   });
+}
+
+/// Stands for the app's session: counts how often it is started.
+class _Session extends StatefulWidget {
+  const _Session();
+  static int started = 0;
+
+  @override
+  State<_Session> createState() => _SessionState();
+}
+
+class _SessionState extends State<_Session> {
+  @override
+  void initState() {
+    super.initState();
+    _Session.started++;
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Text('HOME'));
 }
