@@ -59,7 +59,10 @@ class TreeController extends Controller
         $since = (int) $data['since'];
         $version = $this->versions->current();
         $scope = $this->scopes->for($request->user());
-        if ($since > $version || $since < $this->versions->resetVersion()
+        // A device read under the account as it was (another role, another
+        // part): it reads the whole tree again, without signing in again.
+        $floor = max($this->versions->resetVersion(), (int) $request->user()->tree_reset_version);
+        if ($since > $version || $since < $floor
             || ($scope?->hash() ?? '') !== (string) ($data['scope'] ?? '')) {
             return response()->json(['message' => 'نسخة الشجرة غير معروفة، يلزم تحميل الشجرة كاملة.'], 410);
         }

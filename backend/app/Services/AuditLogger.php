@@ -13,7 +13,7 @@ class AuditLogger
 {
     private const SECRET_KEYS = ['password', 'remember_token'];
 
-    private const NOISE_KEYS = ['first_name_normalized', 'nickname_normalized', 'updated_at', 'created_at'];
+    private const NOISE_KEYS = ['first_name_normalized', 'nickname_normalized', 'updated_at', 'created_at', 'tree_reset_version'];
 
     public function log(?User $user, string $action, Model|string $subject, ?int $subjectId = null, ?array $before = null, ?array $after = null): AuditLog
     {

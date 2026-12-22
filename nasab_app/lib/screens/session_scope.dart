@@ -43,6 +43,10 @@ class _SessionScopeState extends State<SessionScope> {
   bool get _needsConnection => _store.offline || _store.canSendUnsent || _store.state == LoadState.error;
 
   void _onResume() {
+    // The administration may have changed this account meanwhile: going back
+    // to the app is enough to get it (owner, 2026-12-22), however recent the
+    // last sync was.
+    unawaited(_auth.recheck());
     final last = _store.syncedAt;
     final stale = last == null || DateTime.now().difference(last) > const Duration(minutes: 5);
     if (!_store.syncing && (_needsConnection || (_store.state == LoadState.ready && stale))) _store.refresh();
@@ -63,10 +67,11 @@ class _SessionScopeState extends State<SessionScope> {
       _store.attachMe(me);
       return;
     }
-    // Another role sees another tree: nothing of the old one may stay.
+    // Another role or another part, given by the administration without
+    // signing the account out (owner, 2026-12-22), perhaps in the middle of
+    // use: the tree is read again under it, and nothing of the old one stays.
     _me = me;
-    await _store.clear();
-    if (mounted) _start(me);
+    await _store.adopt(me);
   }
 
   @override
@@ -75,6 +80,7 @@ class _SessionScopeState extends State<SessionScope> {
     _lifecycle; // start listening
     _store = context.read<FamilyStore>();
     _auth = context.read<AuthStore>()..addListener(_onAuth);
+    _store.checkAccount = _auth.recheck;
     _retry = Timer.periodic(_retryEvery, (_) {
       if (_inFront && _needsConnection && !_store.syncing) _store.refresh(quiet: true);
     });
@@ -87,6 +93,7 @@ class _SessionScopeState extends State<SessionScope> {
   void dispose() {
     _retry.cancel();
     _auth.removeListener(_onAuth);
+    if (_store.checkAccount == _auth.recheck) _store.checkAccount = null;
     _lifecycle.dispose();
     super.dispose();
   }

@@ -3,6 +3,7 @@
 use App\Models\ChangeRequest;
 use App\Models\Person;
 use App\Models\User;
+use App\Services\TreeVersion;
 use Database\Seeders\DevFamilySeeder;
 use Laravel\Sanctum\PersonalAccessToken;
 
@@ -58,14 +59,17 @@ it('fails cleanly when approving an edit of a merged record', function () {
     expect(ChangeRequest::find($cr)->status->value)->toBe('pending');
 });
 
-// Final review #2 (server side): a role or branch change must end old sessions,
-// so the device reloads the tree with the new privacy class.
-it('revokes tokens when role or branch changes', function () {
+// Final review #2 (server side): after a role or branch change the device must
+// reload the tree with the new privacy class. Since 2026-12-22 (owner) it does
+// so on the same session: its old deltas answer 410, and nobody is signed out.
+it('makes the devices reload when role or branch changes, without signing out', function () {
     $this->supervisor->createToken('phone');
     $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$this->supervisor->id}", ['role' => 'member', 'linked_person_id' => 4])->assertOk();
-    expect(PersonalAccessToken::where('tokenable_id', $this->supervisor->id)->count())->toBe(0);
+    expect(PersonalAccessToken::where('tokenable_id', $this->supervisor->id)->count())->toBe(1)
+        ->and($this->supervisor->fresh()->tree_reset_version)->toBe(app(TreeVersion::class)->current());
 
     $this->member->createToken('phone');
     $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$this->member->id}", ['name' => 'اسم جديد'])->assertOk();
-    expect(PersonalAccessToken::where('tokenable_id', $this->member->id)->count())->toBe(1);
+    expect(PersonalAccessToken::where('tokenable_id', $this->member->id)->count())->toBe(1)
+        ->and($this->member->fresh()->tree_reset_version)->toBe(0);
 });

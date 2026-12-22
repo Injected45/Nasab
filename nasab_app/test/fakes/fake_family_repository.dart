@@ -32,6 +32,11 @@ class FakeFamilyRepository implements FamilyRepository {
   /// Answer `changes` with 410 (privacy changed → full reload).
   bool gone = false;
 
+  /// The administration changed the signed-in account (another role or part),
+  /// as `UserController::update` does: its deltas from before answer 410, and
+  /// it stays signed in (owner, 2026-12-22).
+  void accountChanged() => _resetVersion = ++version;
+
   /// Writes queue instead of applying (member behaviour).
   bool queueWrites = false;
 

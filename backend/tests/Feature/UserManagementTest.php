@@ -98,11 +98,12 @@ it('narrows a branch the ceiling no longer covers', function () {
         ->assertJsonPath('view_branch_person_id', null);
     $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['view_branch_person_id' => 6])->assertOk()
         ->assertJsonPath('view_branch_person_id', 6);
-    // What he sees changed each time: his devices reload.
-    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(0);
-    $u->createToken('phone');
+    // What he sees changed each time: his devices reload, still signed in.
+    $reset = $u->fresh()->tree_reset_version;
+    expect($reset)->toBeGreaterThan(0)
+        ->and(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(1);
     $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['view_branch_person_id' => 4])->assertOk();
-    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(0);
+    expect($u->fresh()->tree_reset_version)->toBeGreaterThan($reset);
 });
 
 it('rejects duplicate phones, in any form', function () {
@@ -126,15 +127,51 @@ it('updates role and deactivates, revoking tokens', function () {
         ->assertOk()->assertJsonPath('role', 'super_admin');
 });
 
-it('revokes tokens when what the account sees changes', function () {
-    $u = User::factory()->member()->create(['linked_person_id' => 7, 'branch_root_person_id' => 7]);
-    $u->createToken('phone');
-    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['view_scope' => 'line', 'view_root_person_id' => 4])->assertOk();
-    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(0);
+// Owner, 2026-12-22: a new role or a new part never signs the account out (no
+// new code on WhatsApp). The same session reads /me and the whole tree again,
+// so nothing of what it saw before stays: no delta from before the change.
+it('keeps the account signed in when what it is changes, and its devices read the whole tree again', function () {
+    $u = User::factory()->member()->create(['linked_person_id' => 6, 'branch_root_person_id' => 6]);
+    $token = $u->createToken('phone')->plainTextToken;
+    $as = function () use ($token) {
+        $this->app['auth']->forgetGuards();
 
-    $u->createToken('phone');
-    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$u->id}", ['view_root_person_id' => 6])->assertOk();
-    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(0);
+        return $this->withToken($token);
+    };
+    $admin = function () {
+        $this->app['auth']->forgetGuards();
+
+        return $this->actingAs($this->admin, 'sanctum');
+    };
+    $living = fn ($snap) => collect($snap->json('persons'))->firstWhere('id', 8)['current_place'];
+
+    $snap = $as()->getJson('/api/v1/tree/snapshot')->assertOk();
+    expect($living($snap))->toBeNull();
+    $since = $snap->json('version');
+    $as()->getJson("/api/v1/tree/changes?since={$since}")->assertOk();
+
+    // Wider: he sees the places of the living now. The part is the same (the
+    // whole tree), so only the account's own reset makes the delta refuse.
+    $admin()->putJson("/api/v1/users/{$u->id}", ['role' => 'branch_supervisor'])->assertOk();
+    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(1);
+    $as()->getJson('/api/v1/me')->assertOk()->assertJsonPath('role', 'branch_supervisor');
+    $as()->getJson("/api/v1/tree/changes?since={$since}")->assertStatus(410);
+    $wide = $as()->getJson('/api/v1/tree/snapshot')->assertOk();
+    expect($living($wide))->toBe('طرابلس');
+    $as()->getJson('/api/v1/tree/changes?since='.$wide->json('version'))->assertOk();
+
+    // Narrower: his line up to سالم, and the places of the living hidden again.
+    $admin()->putJson("/api/v1/users/{$u->id}", ['role' => 'member', 'view_scope' => 'line', 'view_root_person_id' => 4])->assertOk();
+    $as()->getJson('/api/v1/tree/changes?since='.$wide->json('version'))->assertStatus(410);
+    $narrow = $as()->getJson('/api/v1/tree/snapshot')->assertOk();
+    expect(collect($narrow->json('persons'))->pluck('id')->all())->not->toContain(8);
+    $scope = $narrow->json('scope.hash');
+    $as()->getJson('/api/v1/tree/changes?since='.$narrow->json('version')."&scope={$scope}")->assertOk();
+
+    // Another name changes nothing of what he sees: no reload for it.
+    $admin()->putJson("/api/v1/users/{$u->id}", ['name' => 'اسم جديد'])->assertOk();
+    $as()->getJson('/api/v1/tree/changes?since='.$narrow->json('version')."&scope={$scope}")->assertOk();
+    expect(PersonalAccessToken::where('tokenable_id', $u->id)->count())->toBe(1);
 });
 
 it('protects the last active super admin', function () {

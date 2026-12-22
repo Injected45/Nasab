@@ -8,6 +8,7 @@ use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\LineageService;
+use App\Services\TreeVersion;
 use App\Services\UserActivity;
 use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
@@ -28,7 +29,11 @@ use Illuminate\Validation\ValidationException;
  */
 class UserController extends Controller
 {
-    public function __construct(private readonly AuditLogger $audit, private readonly LineageService $lineage) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly LineageService $lineage,
+        private readonly TreeVersion $versions,
+    ) {}
 
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -77,11 +82,14 @@ class UserController extends Controller
 
             $before = $user->attributesToArray();
             $user->fill($data);
-            // What this account may see or change is different: end its
-            // sessions so devices reload the tree under the new scope.
-            $scopeChanged = $user->isDirty(['role', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id']);
+            // What this account may see or change is different. It stays signed
+            // in (owner, 2026-12-22): its next delta answers 410, and the app
+            // reads /me and the whole tree again, under the new role and part.
+            if ($user->isDirty(['role', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id'])) {
+                $user->tree_reset_version = $this->versions->bump();
+            }
             $user->save();
-            if ($user->is_active === false || $scopeChanged) {
+            if ($user->is_active === false) {
                 $user->tokens()->delete();
             }
             $this->audit->log($request->user(), 'user.updated', $user, before: $before, after: $user->attributesToArray());

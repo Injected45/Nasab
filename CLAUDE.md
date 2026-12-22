@@ -148,9 +148,12 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
 The app holds the whole tree on the device:
 - `GET /tree/snapshot` downloads it, with an ETag per privacy class.
 - `GET /tree/changes?since=<version>` then returns only the changed rows plus `deleted.persons`.
-- A `410` means the client must re-download the snapshot. It happens when `since` is in the future, or older than `tree_reset_version`, which is bumped when the privacy setting changes.
+- A `410` means the client must re-download the snapshot. It happens when `since` is in the future, or older than `tree_reset_version` (bumped when the privacy setting changes) or than the account's own `users.tree_reset_version`.
 
-Changing a user's role or branch revokes their tokens, so devices reload under the new privacy class.
+Changing a user's role, person or what he sees does not sign him out (owner, 2026-12-22: no new WhatsApp code for it).
+- `UserController::update` raises his `users.tree_reset_version` (`TreeVersion::bump()`), so his devices' old deltas answer 410 on the same session.
+- On that 410 the app first reads `/me` again (`FamilyStore.checkAccount` → `AuthStore.recheck`), and it does so on every return to the app too, so a pull, a resume or a restart is enough. When `Me.cacheOwner` differs, `SessionScope` hands it to `FamilyStore.adopt`, which reads the tree and the offline lists once under the new account, in place. No screen is closed, because a form may still be awaiting its write. The outbox stays.
+- Only deactivating an account revokes its tokens.
 
 **A snapshot/delta row carries every field of the person card except the private ones** (`phone`, `national_id`), the narration, the source pictures (`images`) and `can`. The app keeps the row as the person's record, and screens read from it: the Prophet's chart reads his foster brothers from `bio`, and the info panel reads `birth_place` and `burial_place`. A row without them once emptied those screens while the card still looked right.
 - `PersonLiteResource` (backend) and `Person.toApiLite()` (app) must list the same fields. `TreeSyncTest` pins the backend side: a new card field has to be added to the row or listed there as card-only.

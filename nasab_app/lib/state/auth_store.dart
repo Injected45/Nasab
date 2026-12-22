@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/api_exception.dart';
@@ -115,9 +117,24 @@ class AuthStore extends ChangeNotifier {
   }
 
 
-  Future<void> refreshMe() async {
-    _me = await _api.me();
-    notifyListeners();
+  /// Reads `/me` again while signed in: the administration may have given this
+  /// account another role or another part of the tree. That no longer signs
+  /// it out (owner, 2026-12-22): the session takes the new account and the
+  /// tree is read again under it ([SessionScope]). No connection leaves things
+  /// as they are; a 401 signs out through the client, as everywhere.
+  Future<void> recheck() async {
+    final token = await _tokens.read();
+    if (token == null || _status != AuthStatus.signedIn) return;
+    try {
+      final me = await _api.me();
+      // Signed out, or in as someone else, while this was on its way.
+      if (await _tokens.read() != token || _status != AuthStatus.signedIn) return;
+      if (jsonEncode(me.toJson()) == jsonEncode(_me?.toJson())) return;
+      await _tokens.writeMe(me.toJson());
+      _set(AuthStatus.signedIn, me);
+    } on ApiException {
+      // Asked again by the next sync that reaches the server.
+    }
   }
 
   /// Called by ApiClient on any 401.

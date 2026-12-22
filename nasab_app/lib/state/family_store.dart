@@ -220,6 +220,29 @@ class FamilyStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reads the account again ([AuthStore.recheck], set by the session). The
+  /// server answers a delta with 410 when the administration changed what the
+  /// account is, so this runs then, before the tree is read again, and the
+  /// session hands a changed account to [adopt].
+  Future<void> Function()? checkAccount;
+
+  /// The administration gave this account another role or another part of
+  /// the tree while it is in use ([Me.cacheOwner] differs; owner, 2026-12-22:
+  /// no new sign-in for that). The whole tree and the lists beside it are read
+  /// again under it, in place: the rows the server sends replace all the old
+  /// ones, and no screen is closed under a write that is still on its way.
+  /// What was not sent yet stays (its file is the account's, not the role's).
+  Future<void> adopt(Me me) async {
+    _me = me;
+    _owner = me.cacheOwner;
+    _needsFullReload = true;
+    _pack = null;
+    _packDue = true;
+    notifyListeners();
+    await _clearPack();
+    await refresh();
+  }
+
   /// Cache first (instant, offline-capable), then sync with the server.
   Future<void> start({int? preferredSelectedId, String? owner}) async {
     final epoch = _epoch;
@@ -361,6 +384,12 @@ class FamilyStore extends ChangeNotifier {
         return;
       } on ApiException catch (e) {
         if (!e.isGone) rethrow;
+        if (epoch != _epoch) return;
+        // Perhaps the account itself changed (another role, another part):
+        // that comes first, or the tree would be read twice.
+        await _quietly(() async {
+          await checkAccount?.call();
+        });
         if (epoch != _epoch) return;
         // What this account may see changed: nothing read before it may stay.
         _pack = null;
