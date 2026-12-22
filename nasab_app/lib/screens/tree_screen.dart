@@ -197,48 +197,39 @@ class _TreeScreenState extends State<TreeScreen> {
               if (!_stepBack()) widget.onBack?.call();
             },
             subtitle: 'المحدد: ${g.nameOf(selected)}',
+            // The five views in one row, then the starts of the chain in one row.
             bottom: Column(
-             crossAxisAlignment: CrossAxisAlignment.stretch,
-             children: [
-              if (anchors.isNotEmpty) ...[
-                Row(
-                  children: [
-                    for (var i = 0; i < anchors.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: _AnchorButton(
-                          key: Key('anchor-${anchors[i].$1}'),
-                          label: anchors[i].$2,
-                          selected:
-                              _view == TreeView.trunk &&
-                              anchorPerson?.id == anchors[i].$3.id,
-                          onTap: () => _pickAnchor(anchors[i].$1),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 8),
-              ],
-              Wrap(
-              spacing: 8,
-              runSpacing: 6,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final (v, label) in const [
-                  (TreeView.trunk, 'السلسلة'),
-                  (TreeView.chart, 'المخطط'),
-                  (TreeView.lineage, 'النسب'),
-                  (TreeView.batn, 'البطون'),
-                  (TreeView.full, 'الفروع'),
-                ])
-                  _TabChip(
-                    label: label,
-                    selected: _view == v,
-                    onTap: () => _setView(v),
+                _ViewBar(selected: _view, onTap: _setView),
+                if (anchors.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  // Equal heights: a long name shrinks on its line, never breaks.
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < anchors.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          Expanded(
+                            // The long name gets the room of two, so all three
+                            // read at one size.
+                            flex: anchors[i].$1 == 'baras' ? 2 : 1,
+                            child: _AnchorButton(
+                              key: Key('anchor-${anchors[i].$1}'),
+                              label: anchors[i].$2,
+                              selected:
+                                  _view == TreeView.trunk &&
+                                  anchorPerson?.id == anchors[i].$3.id,
+                              onTap: () => _pickAnchor(anchors[i].$1),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
+                ],
               ],
-            ),
-             ],
             ),
           )),
           Padding(
@@ -705,25 +696,33 @@ class _AnchorButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.gold500 : Colors.white.withValues(alpha: 0.92),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: AppColors.gold500, width: selected ? 0 : 1.5),
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(
+        color: AppColors.gold400.withValues(alpha: selected ? 0 : 0.45),
       ),
+    );
+    return Material(
+      color: selected ? AppColors.gold500 : Colors.white.withValues(alpha: 0.08),
+      shape: shape,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        customBorder: shape,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: AppTheme.naskh(
-              size: 15,
-              weight: FontWeight.w800,
-              color: selected ? AppColors.ink900 : AppColors.emerald800,
-              height: 1.25,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: AppTheme.naskh(
+                  size: 15,
+                  weight: FontWeight.w800,
+                  color: selected ? AppColors.emerald950 : AppColors.gold400,
+                  height: 1.3,
+                ),
+              ),
             ),
           ),
         ),
@@ -732,36 +731,92 @@ class _AnchorButton extends StatelessWidget {
   }
 }
 
-class _TabChip extends StatelessWidget {
-  const _TabChip({
+/// The five views of the tree tab, side by side in one bar.
+class _ViewBar extends StatelessWidget {
+  const _ViewBar({required this.selected, required this.onTap});
+  final TreeView selected;
+  final ValueChanged<TreeView> onTap;
+
+  static const _views = [
+    (TreeView.trunk, 'السلسلة', Icons.link_rounded),
+    (TreeView.chart, 'المخطط', Icons.account_tree_rounded),
+    (TreeView.lineage, 'النسب', Icons.format_list_numbered_rtl_rounded),
+    (TreeView.batn, 'البطون', Icons.call_split_rounded),
+    (TreeView.full, 'الفروع', Icons.park_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.gold400.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          for (final (v, label, icon) in _views)
+            Expanded(
+              child: _ViewTab(
+                label: label,
+                icon: icon,
+                selected: selected == v,
+                onTap: () => onTap(v),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ViewTab extends StatelessWidget {
+  const _ViewTab({
     required this.label,
+    required this.icon,
     required this.selected,
     required this.onTap,
   });
   final String label;
+  final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final shape = StadiumBorder(
-      side: BorderSide(color: AppColors.gold400.withValues(alpha: 0.45)),
-    );
-    return Material(
-      color: selected
-          ? AppColors.gold500
-          : Colors.white.withValues(alpha: 0.12),
-      shape: shape,
-      child: InkWell(
-        customBorder: shape,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? AppColors.emerald950 : Colors.white,
-              fontWeight: FontWeight.w800,
+    final color = selected ? AppColors.emerald950 : Colors.white;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? AppColors.gold500 : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 7),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 20, color: selected ? color : AppColors.gold400),
+                const SizedBox(height: 2),
+                // A label too wide for its fifth of the bar shrinks on its line.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

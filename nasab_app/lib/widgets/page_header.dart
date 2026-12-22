@@ -47,6 +47,9 @@ class PageHeader extends StatelessWidget {
         18,
         18,
       ),
+      // Two lines, each whole on one line even with the phone's font enlarged:
+      // the title beside the logo, then the subtitle with the account's role.
+      // (The role once sat beside the title and broke it, and the subtitle, in two.)
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -67,28 +70,44 @@ class PageHeader extends StatelessWidget {
               const NasabLogo(size: 44),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: AppTheme.brand(context, size: 24)),
-                    if (subtitle != null)
-                      Text(
-                        subtitle!,
-                        style: const TextStyle(
-                          color: Color(0xFFD6EBE2),
-                          fontSize: 12,
-                        ),
-                      ),
-                  ],
+                // A title too long for the line shrinks rather than breaking.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    style: AppTheme.brand(context, size: 24),
+                  ),
                 ),
               ),
-              // A long role («يضيف بموافقة الإدارة») gives way to the title.
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 210),
-                child: Container(
+            ],
+          ),
+          if (subtitle != null || role.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          // Side by side when both fit, else the role goes under the subtitle.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              if (subtitle != null)
+                Text(
+                  subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFFD6EBE2),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              if (role.isNotEmpty)
+                Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 4,
+                    vertical: 3,
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.gold500.withValues(alpha: 0.16),
@@ -109,8 +128,6 @@ class PageHeader extends StatelessWidget {
                       Flexible(
                         child: Text(
                           role,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: AppColors.gold400,
                             fontSize: 11.5,
@@ -121,9 +138,9 @@ class PageHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-              ),
             ],
           ),
+          ],
           if (lines.isNotEmpty) ...[
             const SizedBox(height: 10),
             Material(
