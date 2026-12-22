@@ -13,11 +13,10 @@ class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, required this.onEnter});
   final VoidCallback onEnter;
 
-  /// The verse as the owner sent it. Its reference below was added here, and
-  /// in his lines only «تطيبيق» and «انتاج» were corrected.
+  /// The verse as the owner sent it, with no reference under it (owner,
+  /// 2026-12-22). In his lines only «تطيبيق» and «انتاج» were corrected.
   static const verse =
       '﴿وَجَعَلْنَاكُمْ شُعُوبًا وَقَبَائِلَ لِتَعَارَفُوا إِنَّ أَكْرَمَكُمْ عِنْدَ اللَّهِ أَتْقَاكُمْ إِنَّ اللَّهَ عَلِيمٌ خَبِيرٌ﴾';
-  static const verseRef = '[الحجرات: 13]';
 
   /// The verse in three lines, broken where its pauses are (before each
   /// «إِنَّ»), so no word is left alone on a line.
@@ -42,27 +41,21 @@ class WelcomeScreen extends StatelessWidget {
         Container(
           key: const Key('welcome-verse'),
           width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: AppColors.gold400.withValues(alpha: 0.55)),
           ),
-          child: Column(
-            children: [
-              // Smaller rather than broken again on a narrow phone with
-              // large letters.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  verseLines,
-                  textAlign: TextAlign.center,
-                  style: AppTheme.naskh(size: 22, color: Colors.white, height: 1.85),
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(verseRef, style: TextStyle(color: AppColors.gold400, fontSize: 12.5)),
-            ],
+          // Smaller rather than broken again on a narrow phone with large
+          // letters.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              verseLines,
+              textAlign: TextAlign.center,
+              style: AppTheme.naskh(size: 22, color: Colors.white, height: 1.85),
+            ),
           ),
         ),
         const SizedBox(height: 22),
