@@ -132,37 +132,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              GridView.count(
-                crossAxisCount: 2,
-                padding: EdgeInsets.zero,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.75,
-                children: [
-                  _StatTile(
-                    icon: Icons.groups_rounded,
-                    value: '${store.persons.length}',
-                    label: 'فرد مسجل',
-                    sub: '$living على قيد الحياة',
-                  ),
-                  _StatTile(
-                    icon: Icons.stacked_line_chart_rounded,
-                    value: '${g.maxDepth + 1}',
-                    label: 'جيل في العمود',
-                  ),
-                  _StatTile(
-                    icon: Icons.diversity_3_rounded,
-                    value: '$batnCount',
-                    label: 'بطن / زواج',
-                  ),
-                  _StatTile(
-                    icon: Icons.place_rounded,
-                    value: '$places',
-                    label: 'موطن للفروع',
-                  ),
-                ],
+              // Two by two. A tile is as tall as its words (a grid of fixed
+              // heights cut them off with the phone's font enlarged), and the
+              // two of a row stay equal.
+              _StatRow(
+                _StatTile(
+                  icon: Icons.groups_rounded,
+                  value: '${store.persons.length}',
+                  label: 'فرد مسجل',
+                  sub: '$living على قيد الحياة',
+                ),
+                _StatTile(
+                  icon: Icons.stacked_line_chart_rounded,
+                  value: '${g.maxDepth + 1}',
+                  label: 'جيل في العمود',
+                ),
+              ),
+              const SizedBox(height: 10),
+              _StatRow(
+                _StatTile(
+                  icon: Icons.diversity_3_rounded,
+                  value: '$batnCount',
+                  label: 'بطن / زواج',
+                ),
+                _StatTile(
+                  icon: Icons.place_rounded,
+                  value: '$places',
+                  label: 'موطن للفروع',
+                ),
               ),
               const SizedBox(height: 12),
               _SelectedCard(onOpenTree: widget.onOpenTree),
@@ -210,6 +207,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
+/// Two tiles side by side, of one height: the taller one's.
+class _StatRow extends StatelessWidget {
+  const _StatRow(this.start, this.end);
+  final Widget start;
+  final Widget end;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: start),
+          const SizedBox(width: 10),
+          Expanded(child: end),
+        ],
+      ),
+    );
+  }
+}
+
+/// The icon and the number on the first line, the words under them across the
+/// whole tile, so they have room even with the phone's font enlarged.
 class _StatTile extends StatelessWidget {
   const _StatTile({
     required this.icon,
@@ -225,55 +245,62 @@ class _StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.emerald100,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, color: AppColors.emerald800),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.emerald900,
-                    height: 1.1,
-                  ),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.emerald100,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                Text(
-                  label,
-                  style: const TextStyle(fontSize: 12, color: AppColors.ink500),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (sub != null)
-                  Text(
-                    sub!,
+                child: Icon(icon, size: 22, color: AppColors.emerald800),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    value,
+                    maxLines: 1,
                     style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.gold600,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.emerald900,
+                      height: 1.1,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-              ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: AppColors.ink700,
+              fontWeight: FontWeight.w700,
             ),
           ),
+          if (sub != null)
+            Text(
+              sub!,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.gold600,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
         ],
       ),
     );
