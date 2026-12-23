@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/data/repositories/family_repository.dart';
+import 'package:nasab_app/domain/accounts.dart';
+import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/screens/person_detail_screen.dart';
 import 'package:nasab_app/screens/users_screen.dart';
+import 'package:nasab_app/widgets/person_picker.dart';
 
 import '../fakes/fake_family_repository.dart';
+import '../fixtures/real_tree.dart';
 import '../helpers.dart';
 
 void main() {
@@ -191,5 +195,84 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('من جهاز آخر'), findsOneWidget);
+  });
+
+  // Owner, 2026-12-23: «لما يفتح أي عضو جديد يكون مثبت على هذه الصلاحية …
+  // يرى نسبه حتى محمد (برعاص) ويرى من الفروع ذرية أبوفراج»; a change after
+  // that is made for him alone. Of أبوفراج's offspring always, else his
+  // father's grandfather («أعمام أبيه وفروعهم»).
+  group('a new subscriber sees, until told otherwise:', () {
+    test('up to برعاص, with the offspring of أبوفراج (152) when he is of it, else of his father\'s grandfather', () {
+      final t = RealTree.load();
+      final g = Genealogy(t.persons, t.marriages);
+      ({int ceiling, int branch})? of(int id) => AccountRules.newcomerView(g, id);
+      expect(g.baras?.id, 66);
+      expect(of(219), (ceiling: 66, branch: 152), reason: 'المهدي: أبوفراج is his father\'s grandfather');
+      expect(of(228), (ceiling: 66, branch: 152), reason: 'ابوفراج بن الغرياني, a grandson: all of أبوفراج, not his uncles only');
+      expect(of(206), (ceiling: 66, branch: 152), reason: 'the other أبوفراج is not the one meant');
+      expect(of(162), (ceiling: 66, branch: 132), reason: 'عبدالرسول, of المبروك: his father\'s grandfather محمود');
+      expect(of(119), (ceiling: 66, branch: 66), reason: 'a son of برعاص: never above him');
+      expect(of(152), (ceiling: 66, branch: 128), reason: 'أبوفراج himself is not of his own offspring');
+      expect(of(66), isNull, reason: 'برعاص and those above him: up to كعب, as before');
+      expect(of(65), isNull);
+    });
+
+    testWidgets('the form opens on it, follows the name picked, and keeps a choice made by hand', (tester) async {
+      tester.view.physicalSize = const Size(430, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final t = RealTree.load();
+      final store = memoryStore(persons: t.persons, marriages: t.marriages);
+      await tester.pumpWidget(await testApp(store));
+      await tester.pumpAndSettle();
+      final ctx = tester.element(find.byType(Scaffold).first);
+      Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
+      await tester.pumpAndSettle();
+      Future<void> pick(String name, int id) async {
+        await tester.tap(find.byType(PersonField));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.widgetWithText(TextField, 'ابحث بالاسم أو اللقب...'), name);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('#$id'));
+        await tester.pumpAndSettle();
+      }
+
+      final reach = find.byType(DropdownButtonFormField<int?>).first;
+      final branches = find.widgetWithText(DropdownButtonFormField<int?>, 'ويرى من الفروع');
+      (int?, int?) shown() => (
+        tester.widget<DropdownButtonFormField<int?>>(reach).initialValue,
+        tester.widget<DropdownButtonFormField<int?>>(branches).initialValue,
+      );
+
+      await tester.tap(find.text('تسجيل مشترك'));
+      await tester.pumpAndSettle();
+      await pick('عبدالرسول', 162);
+      expect(shown(), (66, 132));
+      // «والإضافة في ذريته بموافقتي يكون دائماً … والإدارة العليا مغلقة».
+      expect(tester.widget<SegmentedButton<AppRole>>(find.byType(SegmentedButton<AppRole>)).selected, {AppRole.member});
+      expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'الإدارة العليا')).value, isFalse);
+      await pick('المهدي', 219);
+      expect(shown(), (66, 152), reason: 'another name picked instead: what he sees follows him');
+      await tester.enterText(find.widgetWithText(TextField, 'رقم الواتساب'), '0915550126');
+      await tester.tap(find.text('تسجيل'));
+      await tester.pumpAndSettle();
+      final made = fakeOf(store).accounts.single;
+      expect((made.role, made.linkedPersonId, made.viewScope, made.viewRootPersonId, made.viewBranchPersonId),
+          (AppRole.member, 219, 'line', 66, 152));
+      expect(find.textContaining('يرى نسبه حتى محمد وأعمام أبيه وفروعهم'), findsOneWidget);
+
+      // Set by hand, it stays when the name is changed (narrowed where it no
+      // longer fits).
+      await tester.tap(find.text('تسجيل مشترك'));
+      await tester.pumpAndSettle();
+      await pick('المهدي', 219);
+      await tester.tap(branches);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('إخوته وفروعهم').last);
+      await tester.pumpAndSettle();
+      expect(shown(), (66, 205));
+      await pick('عبدالرسول', 162);
+      expect(shown(), (66, null), reason: 'his brothers\' branch is not on this line: his own');
+    });
   });
 }

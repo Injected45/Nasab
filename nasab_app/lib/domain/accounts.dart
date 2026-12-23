@@ -24,6 +24,26 @@ abstract final class AccountRules {
     return line;
   }
 
+  /// أبوفراج بن محمود بن الشوبكي: a new subscriber of his offspring sees all
+  /// of it at first (owner, 2026-12-23). The name repeats under him (206,
+  /// 228), so he is named by his id.
+  static const abuFarajId = 152;
+
+  /// What a new subscriber sees until the administration sets it for him
+  /// (owner, 2026-12-23): his line up to محمد «برعاص», and the whole
+  /// offspring of أبوفراج when he is of it, else of his father's grandfather
+  /// («أعمام أبيه وفروعهم»), never above برعاص. Null when he is not of
+  /// برعاص's offspring: the form then gives his line up to كعب, as before.
+  static ({int ceiling, int branch})? newcomerView(Genealogy g, int linked) {
+    final top = g.baras;
+    if (top == null) return null;
+    final up = lineOf(linked, g.byId);
+    final at = up.indexOf(top.id);
+    if (at < 1) return null;
+    final faraj = up.indexOf(abuFarajId);
+    return (ceiling: top.id, branch: up[faraj > 0 && faraj < at ? faraj : (at < 3 ? at : 3)]);
+  }
+
   /// The field and the message where the server would refuse the account.
   /// [branchSent]: the branch is in what is saved (an old value that no
   /// longer fits is narrowed by [branchFor] instead).

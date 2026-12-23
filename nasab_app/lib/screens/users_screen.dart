@@ -170,6 +170,9 @@ class _UserFormState extends State<_UserForm> {
   /// The one of his line whose whole offspring he sees; null: his own.
   late int? _wide = widget.user?.viewScope == 'line' ? widget.user!.viewBranchPersonId : null;
   late bool _active = widget.user?.isActive ?? true;
+
+  /// The reach or the branches were chosen by hand on this form.
+  bool _reachSet = false;
   Map<String, List<String>> _errors = const {};
   bool _saving = false;
 
@@ -187,13 +190,15 @@ class _UserFormState extends State<_UserForm> {
   int? _top(Genealogy g, int id) => g.ancestorsUpToKaab(id).lastOrNull?.id;
 
   void _pickLinked(Genealogy g, int id) => setState(() {
-    final first = _linked == null;
     _linked = id;
     if (_name.text.trim().isEmpty) _name.text = g.shownNasabOf(id, limit: 4);
-    // A new subscriber sees his line up to كعب; one who was moved keeps his
-    // reach where it is still above him.
-    if (first && _isNew) {
-      _ceiling = _top(g, id);
+    // A new subscriber sees what every new one sees (owner, 2026-12-23: up to
+    // برعاص, with أبوفراج's offspring) until it is set by hand; one who was
+    // moved keeps his reach where it is still above him.
+    if (_isNew && !_reachSet) {
+      final view = AccountRules.newcomerView(g, id);
+      _ceiling = view?.ceiling ?? _top(g, id);
+      _wide = view?.branch;
     } else if (_ceiling != null && !g.isUnder(id, _ceiling!)) {
       _ceiling = _top(g, id);
     }
@@ -300,6 +305,7 @@ class _UserFormState extends State<_UserForm> {
                 linked: linked,
                 value: _ceiling,
                 onChanged: (v) => setState(() {
+                  _reachSet = true;
                   _ceiling = v;
                   _narrow(g);
                 }),
@@ -307,7 +313,16 @@ class _UserFormState extends State<_UserForm> {
               _error('view_root_person_id'),
               if (linked != null && _ceiling != null && _ceiling != linked.id) ...[
                 const SizedBox(height: 10),
-                _Branches(g: g, linked: linked, ceiling: _ceiling!, value: _wide, onChanged: (v) => setState(() => _wide = v)),
+                _Branches(
+                  g: g,
+                  linked: linked,
+                  ceiling: _ceiling!,
+                  value: _wide,
+                  onChanged: (v) => setState(() {
+                    _reachSet = true;
+                    _wide = v;
+                  }),
+                ),
                 _error('view_branch_person_id'),
               ],
               if (linked != null) _Seen(g: g, linked: linked.id, ceiling: _ceiling, wide: _wide),

@@ -118,6 +118,12 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
   - It includes every marriage in that branch (a half-brother keeps his mother), and of an ancestor above it only the marriage the line passes through.
   - A branch that no longer fits (off his line, or above the ceiling) leaves him his own. `place()` refuses one that is sent, and narrows an old one to null when an app that does not know the field changes the person or the ceiling.
   - Seeing wider never widens where he adds: that stays his own branch.
+  - A new subscriber's form opens on one default for everyone (owner, 2026-12-23):
+    - What he sees (`AccountRules.newcomerView`): up to برعاص, and from the branches all of أبوفراج's offspring when he is of it, else his father's grandfather's («أعمام أبيه وفروعهم»), never above برعاص.
+    - أبوفراج is pinned as `abuFarajId` = 152, because the name repeats under him (206, 228).
+    - He adds «بموافقتي» (`member`), and «الإدارة العليا» is off.
+    - One not of برعاص's offspring keeps his line up to كعب.
+    - A change made by hand on the form stays; existing accounts are not touched. It is the form's default only; the server keeps what is sent.
   - Above الحسن the tree draws two routes to عبدالمطلب: الحسن → فاطمة → the Prophet ﷺ → عبدالله, and beside it the fathers' route الحسن → علي → أبو طالب. When the ceiling is عبدالمطلب or above, both are shown; generations still count along the fathers' route. The ceiling is chosen along the fathers only (`isUnder`), so فاطمة and the Prophet ﷺ are refused as ceilings with «هذا الاسم ليس من أجداده.». `seenPart` (`lib/domain/tree_cut.dart`) is the app's twin of it: the users form counts with it the names an account will see, and `test/fixtures/scoped_tree.dart` cuts the tree with it. `TreeScopeRealTest` pins it on the real tree.
   - Every read path filters through it: the snapshot and delta (sanitized by `ScopeSet::row`), the card, search, files, `/offline`, stats and exports. `PersonWriter` and `MarriageController` refuse links to a hidden person with «هذا الاسم خارج ما يُسمح لك برؤيته.».
   - The snapshot carries `scope {hash, top_id, top_depth, through_kaab, above}`. The app sends the `scope` hash with every delta, and a different part answers 410.
