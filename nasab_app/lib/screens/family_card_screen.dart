@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../domain/family_card.dart';
 import '../domain/genealogy.dart';
+import '../domain/permissions.dart';
 import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -111,6 +112,10 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
     final ancestry = AncestryCard.of(g, p);
     final up = !_up || ancestry == null ? null : (_bare ? ancestry.bare : ancestry);
     final editor = store.role.canDirectEdit;
+    // A member proposes sons and daughters in a family of his branch, for the
+    // administration to approve (owner, 2026-12-23: «كيف يمكن لاي عضو ان يظيف
+    // ابن او بنت بموافقة الادارة»).
+    final proposer = !editor && canAddChild(store.role, p, g, branchRootId: store.branchRootId).ok;
     final choosable = editor && card.people.any((x) => LivingBranches.canChoose(g, x.id));
     return Scaffold(
       backgroundColor: AppColors.emerald950,
@@ -176,7 +181,7 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
               ),
             ),
             CardShareBar(button: _shareButton, busy: _busy, onShare: () => _share(card, g, up)),
-            if (choosable || editor)
+            if (choosable || editor || proposer)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: Row(
@@ -200,6 +205,16 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
                           onPressed: _busy ? null : () => openFamilyEdit(context, p.id),
                           icon: const Icon(Icons.edit_rounded),
                           label: const FittedBox(child: Text('تعديل الأسرة')),
+                        ),
+                      ),
+                    if (proposer)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const Key('family-add-child'),
+                          style: _goldOutline,
+                          onPressed: _busy ? null : () => openFamilyEdit(context, p.id),
+                          icon: const Icon(Icons.person_add_alt_1_rounded),
+                          label: const FittedBox(child: Text('إضافة ابن أو بنت')),
                         ),
                       ),
                   ],

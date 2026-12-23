@@ -55,9 +55,9 @@ String chatDayStamp(DateTime? t, {DateTime? now}) {
   return chatDate(t);
 }
 
-String chatCount(int n) => n > 99 ? '٩٩+' : '$n';
+String chatCount(int n) => n > 99 ? '99+' : '$n';
 
-/// «رسالة جديدة» / «رسالتان جديدتان» / «٣ رسائل جديدة» / «١١ رسالة جديدة».
+/// «رسالة جديدة» / «رسالتان جديدتان» / «3 رسائل جديدة» / «11 رسالة جديدة».
 String chatUnreadLabel(int n) => switch (n) {
   1 => 'رسالة جديدة',
   2 => 'رسالتان جديدتان',

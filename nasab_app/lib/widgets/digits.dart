@@ -1,4 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+// The app writes its digits 0-9 only, never ٠-٩ (owner, 2026-12-23): in what it
+// shows, in what is typed into it, and in what it stores.
 
 /// Converts Arabic-Indic (٠-٩) and Persian (۰-۹) digits typed on an Arabic
 /// keyboard into Western digits (0-9), so the app only ever stores/shows 0-9.
@@ -29,4 +35,28 @@ class WesternDigitsFormatter extends TextInputFormatter {
   }
 }
 
+/// Every text field of the app has it (`test/latin_digits_test.dart` checks).
 const List<TextInputFormatter> kWesternDigits = [WesternDigitsFormatter()];
+
+/// Material's texts in Arabic with their dates in 0-9. Flutter brings its own
+/// Arabic dates, written ٠-٩ (the date picker's days and years, for one);
+/// the Arabic numbers of intl are 0-9 already.
+class LatinDigitsMaterialLocalizations extends LocalizationsDelegate<MaterialLocalizations> {
+  const LatinDigitsMaterialLocalizations._();
+
+  static const LocalizationsDelegate<MaterialLocalizations> delegate = LatinDigitsMaterialLocalizations._();
+
+  @override
+  bool isSupported(Locale locale) => GlobalMaterialLocalizations.delegate.isSupported(locale);
+
+  @override
+  Future<MaterialLocalizations> load(Locale locale) {
+    // Read by each date format when it first writes a date, so set before.
+    intl.DateFormat.useNativeDigitsByDefaultFor(intl.Intl.canonicalizedLocale(locale.toString()), false);
+    intl.DateFormat.useNativeDigitsByDefaultFor(locale.languageCode, false);
+    return GlobalMaterialLocalizations.delegate.load(locale);
+  }
+
+  @override
+  bool shouldReload(LatinDigitsMaterialLocalizations old) => false;
+}

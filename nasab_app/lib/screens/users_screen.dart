@@ -12,6 +12,7 @@ import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/digits.dart';
 import '../widgets/person_picker.dart';
 import 'user_activity_screen.dart';
 
@@ -324,11 +325,16 @@ class _UserFormState extends State<_UserForm> {
             ),
             _error('linked_person_id'),
             const SizedBox(height: 10),
-            TextField(controller: _name, decoration: InputDecoration(labelText: 'الاسم', errorText: _err('name'))),
+            TextField(
+              controller: _name,
+              inputFormatters: kWesternDigits,
+              decoration: InputDecoration(labelText: 'الاسم', errorText: _err('name')),
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: _phone,
               keyboardType: TextInputType.phone,
+              inputFormatters: kWesternDigits,
               textDirection: TextDirection.ltr,
               decoration: InputDecoration(
                 labelText: 'رقم الواتساب',

@@ -947,7 +947,7 @@ class FamilyStore extends ChangeNotifier {
         }
         if (op.kind == OpKind.uploadImage) {
           if ((_view.media[p.id]?.images.length ?? 0) >= 20) {
-            throw const ApiException(422, 'بلغ هذا السجل الحد الأقصى: ٢٠ صورة.');
+            throw const ApiException(422, 'بلغ هذا السجل الحد الأقصى: 20 صورة.');
           }
           final ext = (op.fields['filename'] as String).split('.').last.toLowerCase();
           if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(ext)) {

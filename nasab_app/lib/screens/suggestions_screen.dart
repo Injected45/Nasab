@@ -9,6 +9,7 @@ import '../state/family_store.dart';
 import '../state/outbox.dart' show isLocalId;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/digits.dart';
 
 /// No letter past [most], counted as the server counts them.
 TextInputFormatter _atMost(int most) =>
@@ -130,7 +131,7 @@ class _SuggestionFormState extends State<_SuggestionForm> {
           TextField(
             key: const Key('suggestion-title'),
             controller: _title,
-            inputFormatters: [_atMost(Suggestion.maxTitle)],
+            inputFormatters: [...kWesternDigits, _atMost(Suggestion.maxTitle)],
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: 'عنوان المقترح',
@@ -145,7 +146,7 @@ class _SuggestionFormState extends State<_SuggestionForm> {
             minLines: 5,
             maxLines: 10,
             keyboardType: TextInputType.multiline,
-            inputFormatters: [_atMost(Suggestion.maxBody)],
+            inputFormatters: [...kWesternDigits, _atMost(Suggestion.maxBody)],
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: 'المقترح',
@@ -266,7 +267,7 @@ class _SuggestionDetailState extends State<_SuggestionDetail> {
                   minLines: 3,
                   maxLines: 8,
                   keyboardType: TextInputType.multiline,
-                  inputFormatters: [_atMost(Suggestion.maxReply)],
+                  inputFormatters: [...kWesternDigits, _atMost(Suggestion.maxReply)],
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText: 'الرد على العضو',

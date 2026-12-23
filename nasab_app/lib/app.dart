@@ -11,6 +11,7 @@ import 'state/auth_store.dart';
 import 'state/family_store.dart';
 import 'theme/app_theme.dart';
 import 'update/update_gate.dart';
+import 'widgets/digits.dart';
 
 class NasabApp extends StatelessWidget {
   const NasabApp({super.key, required this.auth, required this.store, this.chat});
@@ -36,7 +37,8 @@ class NasabApp extends StatelessWidget {
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],
         localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
+          // Arabic, with the dates in 0-9 like the rest of the app.
+          LatinDigitsMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],

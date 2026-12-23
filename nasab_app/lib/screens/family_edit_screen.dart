@@ -32,6 +32,10 @@ void openFamilyEdit(BuildContext context, int personId) {
 /// with his or her branch (the super admin only, as on the person page) or moved
 /// with it to another mother. Any family in the tree, for the roles that edit
 /// directly. Adding never moves the selected person.
+///
+/// A member opens it for a family of his branch (owner, 2026-12-23) with «ابن»
+/// and «بنت» only: what he adds is sent for the administration to approve, and
+/// shows in the tree once approved. The rest stays with those who write directly.
 class FamilyEditScreen extends StatelessWidget {
   const FamilyEditScreen({super.key, required this.personId});
   final int personId;
@@ -52,20 +56,23 @@ class FamilyEditScreen extends StatelessWidget {
     // Nobody recorded yet (no spouse, no child): still a place to add the
     // forgotten children, under him (or her) alone.
     if (branches.isEmpty) branches.add(null);
+    final proposer = !store.role.canDirectEdit;
     return Scaffold(
-      appBar: AppBar(title: Text('تعديل أسرة ${g.nameOf(p)}')),
+      appBar: AppBar(title: Text(proposer ? 'إضافة إلى أسرة ${g.nameOf(p)}' : 'تعديل أسرة ${g.nameOf(p)}')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
           Text(
-            store.role == AppRole.superAdmin
+            proposer
+                ? 'أضف ابناً أو بنتاً تحت أمّه. يُرسل للإدارة، ويظهر في الشجرة بعد اعتماده.'
+                : store.role == AppRole.superAdmin
                 ? 'أضف ابناً أو بنتاً تحت أمّه، أو أضف زوجة. حذف الابن أو البنت يحذف ذريته معه.'
                 : 'أضف ابناً أو بنتاً تحت أمّه، أو أضف زوجة. الحذف للإدارة العليا فقط.',
             style: const TextStyle(color: AppColors.ink700),
           ),
-          if (!card.mainIsFemale && branches.any((b) => b?.marriage != null))
+          if (!proposer && !card.mainIsFemale && branches.any((b) => b?.marriage != null))
             const Text('اضغط اسم الزوجة لتظهر معلوماتها.', style: TextStyle(color: AppColors.ink700)),
-          if (branches.any((b) => (b?.childCount ?? 0) > 0))
+          if (!proposer && branches.any((b) => (b?.childCount ?? 0) > 0))
             Wrap(
               spacing: 16,
               children: [
@@ -83,7 +90,7 @@ class FamilyEditScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
-          if (!card.mainIsFemale)
+          if (!proposer && !card.mainIsFemale)
             OutlinedButton.icon(
               key: const Key('add-wife'),
               onPressed: () => _addWife(context, p),
@@ -258,6 +265,8 @@ class _BranchSectionState extends State<_BranchSection> {
     final store = context.watch<FamilyStore>();
     final g = store.genealogy;
     final admin = store.role == AppRole.superAdmin;
+    // A member only adds sons and daughters here, for approval.
+    final proposer = !store.role.canDirectEdit;
     final kids = [...?branch?.sons, ...?branch?.daughters];
     final m = branch?.marriage;
     final wife = card.mainIsFemale ? null : m;
@@ -265,8 +274,8 @@ class _BranchSectionState extends State<_BranchSection> {
       title: _title,
       icon: Icons.family_restroom_rounded,
       titleOpen: _notesOpen,
-      onTitleTap: wife == null ? null : () => setState(() => _notesOpen = !_notesOpen),
-      trailing: wife == null
+      onTitleTap: wife == null || proposer ? null : () => setState(() => _notesOpen = !_notesOpen),
+      trailing: wife == null || proposer
           ? null
           : IconButton(
               key: ValueKey('wife-rename-${wife.id}'),
@@ -278,8 +287,8 @@ class _BranchSectionState extends State<_BranchSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (wife != null && _notesOpen) _WifeNotes(marriage: wife),
-          if (wife != null) _WifeStatus(marriage: wife),
-          if (!card.mainIsFemale && (branch?.unclassified ?? false) && kids.isNotEmpty)
+          if (wife != null && !proposer) _WifeStatus(marriage: wife),
+          if (!proposer && !card.mainIsFemale && (branch?.unclassified ?? false) && kids.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: FilledButton.tonalIcon(
@@ -309,7 +318,9 @@ class _BranchSectionState extends State<_BranchSection> {
                 '${g.descendantCount(k.id) == 0 ? '' : ' · الذرية: ${g.descendantCount(k.id)}'}',
               ),
               onTap: () => openPerson(context, k.id),
-              trailing: Row(
+              trailing: proposer
+                  ? null
+                  : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(

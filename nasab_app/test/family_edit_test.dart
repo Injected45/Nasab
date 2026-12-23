@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nasab_app/app.dart';
 import 'package:nasab_app/core/api_exception.dart';
 import 'package:nasab_app/data/repositories/family_repository.dart';
 import 'package:nasab_app/domain/family_card.dart';
@@ -12,6 +13,7 @@ import 'package:nasab_app/screens/family_edit_screen.dart';
 import 'package:nasab_app/state/family_store.dart';
 import 'package:nasab_app/widgets/family_card_view.dart';
 
+import 'fakes/fake_auth_api.dart';
 import 'fakes/fake_family_repository.dart';
 import 'fixtures/real_tree.dart';
 import 'helpers.dart';
@@ -198,10 +200,50 @@ void main() {
     expect(find.byType(FamilyEditScreen), findsOneWidget);
   });
 
-  testWidgets('a member gets no editor', (tester) async {
-    await open(tester, 205, role: 'member', viaCard: true);
+  // Owner, 2026-12-23: «كيف يمكن لاي عضو ان يظيف ابن او بنت بموافقة الادارة».
+  testWidgets('a member adds sons and daughters in his branch for approval, and nothing else', (tester) async {
+    tester.view.physicalSize = const Size(430, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final t = RealTree.load();
+    store = memoryStore(persons: t.persons, marriages: t.marriages);
+    repo = fakeOf(store)
+      ..role = 'member'
+      ..queueWrites = true;
+    final auth = await signedInAuth(me: {...meFor('member', branchRoot: 205), 'linked_person_id': 205});
+    await tester.pumpWidget(NasabApp(auth: auth, store: store));
+    await tester.pumpAndSettle();
+
+    // Above his branch (his father): nothing to add.
+    openFamilyCard(tester.element(find.byType(Scaffold).first), 152);
+    await tester.pumpAndSettle();
     expect(find.text('مشاركة الصورة'), findsOneWidget);
+    expect(find.byKey(const Key('family-add-child')), findsNothing);
     expect(find.text('تعديل الأسرة'), findsNothing);
+    Navigator.pop(tester.element(find.byType(FamilyCardScreen)));
+    await tester.pumpAndSettle();
+
+    // His own family: the card offers it, and the page has «ابن» and «بنت» only.
+    openFamilyCard(tester.element(find.byType(Scaffold).first), 205);
+    await tester.pumpAndSettle();
+    expect(find.text('تعديل الأسرة'), findsNothing);
+    await tester.tap(find.byKey(const Key('family-add-child')));
+    await tester.pumpAndSettle();
+    expect(find.byType(FamilyEditScreen), findsOneWidget);
+    expect(find.textContaining('يُرسل للإدارة، ويظهر في الشجرة بعد اعتماده'), findsOneWidget);
+    expect(find.byTooltip('تعديل الاسم'), findsNothing);
+    expect(find.byTooltip('نقل إلى أم أخرى'), findsNothing);
+    expect(find.byTooltip('حذف'), findsNothing);
+    expect(find.byKey(const Key('add-wife')), findsNothing);
+
+    await addChild(tester, sectionOf('الزوجة: كاملة يونس فضيل محمود الشوبكي'), 'ابن', 'سالم');
+    final c = creates().single;
+    expect(c['first_name'], 'سالم');
+    expect(c['father_id'], 205);
+    expect(c['marriage_id'], 136);
+    expect(find.text('تم إرسال الطلب إلى قائمة الاعتماد المركزي.'), findsOneWidget);
+    expect(store.genealogy.kidsOf(store.genealogy.byId(205)!).where((k) => k.firstName == 'سالم'), isEmpty,
+        reason: 'it shows once the administration approves it');
   });
 
   testWidgets('a large family (3 wives × 15 children) still fits the card', (tester) async {

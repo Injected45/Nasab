@@ -30,6 +30,8 @@ void main() {
     expect(find.descendant(of: find.byType(Badge), matching: find.text('1')), findsOneWidget);
     await openChat(tester);
     expect(find.textContaining('مرحبا بالجميع', findRichText: true), findsOneWidget);
+    // Owner, 2026-12-23: the keyboard of the chat opens in Arabic.
+    expect(tester.widget<TextField>(find.byType(TextField)).hintLocales, const [Locale('ar')]);
     expect(find.text('عمر'), findsOneWidget); // the author's name above his bubble
 
     await say(tester, 'وعليكم السلام');

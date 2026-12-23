@@ -39,11 +39,13 @@ void main() {
     expect(find.text('لا توجد صور مصادر بعد'), findsOneWidget);
     await tester.tap(find.text('رفع صورة'));
     await tester.pumpAndSettle();
+    // Typed on an Arabic keyboard; the app keeps its digits 0-9 (owner,
+    // 2026-12-23).
     await tester.enterText(find.byKey(const Key('source-title')), 'كتاب الأنساب ص ١٢');
     await tester.tap(find.text('رفع'));
     await tester.pumpAndSettle();
-    expect(repo.persons[7]!.images.single.title, 'كتاب الأنساب ص ١٢');
-    expect(find.text('كتاب الأنساب ص ١٢'), findsOneWidget);
+    expect(repo.persons[7]!.images.single.title, 'كتاب الأنساب ص 12');
+    expect(find.text('كتاب الأنساب ص 12'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('source-image-1')));
     await tester.pumpAndSettle();

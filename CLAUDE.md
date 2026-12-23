@@ -16,6 +16,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 All user-facing text, including API error messages, is Arabic. Reuse existing wording rather than inventing new strings.
 
+Digits are always 0-9, never ٠-٩ (owner, 2026-12-23), in what the app shows, takes and stores:
+- Every text field converts what an Arabic keyboard types (`kWesternDigits` in `lib/widgets/digits.dart`).
+- Material's texts load through `LatinDigitsMaterialLocalizations`, because Flutter's own Arabic dates (the date picker) are written ٠-٩.
+- `test/latin_digits_test.dart` reads `lib/` for both and opens the date picker.
+
 ## Commands
 
 ### Backend (run in `backend/`)
@@ -110,6 +115,7 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
   - What he adds is set by the role. The app shows these labels:
     - `branch_supervisor`: «يضيف مباشرة», writes directly inside the branch.
     - `member`: «يضيف بموافقة الإدارة». Writes become `change_requests` (HTTP 202) that a super admin approves, and approval re-validates the payload against the *current* tree (`ChangeRequestReviewer`). A legacy member with no branch still proposes anywhere.
+      - His way to add a son or daughter (owner, 2026-12-23): «بطاقة الأسرة» of a family in his branch → «إضافة ابن أو بنت». It opens the family editor with «ابن» and «بنت» only; renaming, moving, deleting and wives stay with direct writers. The «ابن / ابنة» on the person card still works too.
     - `viewer`: «عرض فقط», writes nothing.
   - `super_admin` writes directly and sees everything.
   - When re-parenting, both the old and the new parent must be in the branch.
@@ -215,6 +221,7 @@ Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Ara
 - **Routes:** `/chat/*` run under their own limiter `throttle:chat` (300/min per account) instead of `throttle:api`, because an open room polls. Voices are served through `/chat/messages/{id}/voice` (under the account's sign-in, kept by the app) or a 30-minute signed URL (web).
 - **App (`lib/chat/`):**
   - `ChatStore` holds the rooms, the lists and the unread count.
+  - The typing field asks for the Arabic keyboard (`hintLocales`, owner 2026-12-23). Android 7 and later honour it where the phone has Arabic; iOS and browsers keep the user's keyboard.
   - It keeps a copy and its own outbox in the vault (`chat_<id>`, `chat_outbox_<id>`) and voices in `MediaStore`.
   - On sign-in it warms المجلس, his thread and the lists, so they open offline.
   - In a browser the recorder asks for the microphone itself (`mic_access_web.dart`), never through `record`'s `hasPermission`: that one asks `navigator.permissions` first, which Safari may refuse to answer, and the page then said permission was missing without the browser asking. It records WebM, else AAC (Safari), else WAV, and says the browser's reason when it cannot.

@@ -9,6 +9,7 @@ import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
+import 'digits.dart';
 
 /// The largest picture the server accepts (15 MB).
 const kMaxSourceImageBytes = 15 * 1024 * 1024;
@@ -56,7 +57,7 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
     if (picked == null || !mounted) return;
     final (name, bytes) = picked;
     if (bytes.length > kMaxSourceImageBytes) {
-      showToast(context, 'الصورة أكبر من ١٥ ميغابايت. اختر صورة أصغر.');
+      showToast(context, 'الصورة أكبر من 15 ميغابايت. اختر صورة أصغر.');
       return;
     }
     final title = await showDialog<String>(context: context, builder: (_) => const _SourceTitleDialog());
@@ -320,6 +321,7 @@ class _SourceTitleDialogState extends State<_SourceTitleDialog> {
       controller: _title,
       autofocus: true,
       maxLength: 150,
+      inputFormatters: kWesternDigits,
       decoration: const InputDecoration(hintText: 'مثال: اسم الكتاب أو المجلة والصفحة'),
     ),
     actions: [

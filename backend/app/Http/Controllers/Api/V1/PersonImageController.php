@@ -46,7 +46,7 @@ class PersonImageController extends Controller
         try {
             $this->write($request, $person, 'image.uploaded', function (Person $p) use ($request, $data, $path) {
                 if (PersonImage::query()->where('person_id', $p->id)->count() >= self::MAX_PER_PERSON) {
-                    throw ValidationException::withMessages(['file' => 'بلغ هذا السجل الحد الأقصى: ٢٠ صورة.']);
+                    throw ValidationException::withMessages(['file' => 'بلغ هذا السجل الحد الأقصى: 20 صورة.']);
                 }
                 $image = PersonImage::create([
                     'person_id' => $p->id,

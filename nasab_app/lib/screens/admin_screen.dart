@@ -15,6 +15,7 @@ import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../update/build_info.dart';
 import '../widgets/common.dart';
+import '../widgets/digits.dart';
 import '../widgets/logo.dart';
 import '../widgets/page_header.dart';
 import '../widgets/person_picker.dart';
@@ -573,7 +574,11 @@ class _RequestTile extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('رفض الطلب'),
-        content: TextField(controller: note, decoration: const InputDecoration(labelText: 'سبب الرفض (اختياري)')),
+        content: TextField(
+          controller: note,
+          inputFormatters: kWesternDigits,
+          decoration: const InputDecoration(labelText: 'سبب الرفض (اختياري)'),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('رفض')),

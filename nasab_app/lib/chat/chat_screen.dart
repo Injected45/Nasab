@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/digits.dart';
 import '../widgets/page_header.dart';
 import 'chat_models.dart';
 import 'chat_store.dart';
@@ -1055,8 +1056,13 @@ class _ComposerState extends State<_Composer> {
                       minLines: 1,
                       maxLines: 4,
                       maxLength: 1000,
+                      inputFormatters: kWesternDigits,
                       textInputAction: TextInputAction.newline,
                       keyboardType: TextInputType.multiline,
+                      // The keyboard opens in Arabic (owner, 2026-12-23), where
+                      // the phone has it: Android 7 and later; iOS and the
+                      // browser keep the keyboard the user chose.
+                      hintLocales: const [Locale('ar')],
                       decoration: const InputDecoration(hintText: 'اكتب رسالتك…', counterText: ''),
                     ),
                   ),

@@ -356,7 +356,7 @@ class ChatUnread {
   });
 
   /// What came, in all rooms, after [ChatMarks.read]: since المحادثات was last
-  /// open. The tab's circle shows it, at most 100 («٩٩+» above 99); the rooms
+  /// open. The tab's circle shows it, at most 100 («99+» above 99); the rooms
   /// inside keep their own counts until each is read.
   final int count;
 

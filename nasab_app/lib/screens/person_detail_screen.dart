@@ -15,6 +15,7 @@ import '../state/outbox.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/delete_person_dialog.dart';
+import '../widgets/digits.dart';
 import '../widgets/source_images_card.dart';
 import 'family_card_screen.dart';
 import 'person_form_screen.dart';
@@ -461,6 +462,7 @@ Future<void> _addFather(
       content: TextField(
         controller: name,
         autofocus: true,
+        inputFormatters: kWesternDigits,
         decoration: const InputDecoration(labelText: 'اسم الأب'),
       ),
       actions: [
@@ -577,7 +579,7 @@ class _NarrationCardState extends State<_NarrationCard> {
     final bytes = await file.readAsBytes();
     if (!mounted) return;
     if (bytes.length > _maxNarrationBytes) {
-      showToast(context, 'المروية أكبر من ٢٠ ميغابايت. اختر ملفًا أصغر.');
+      showToast(context, 'المروية أكبر من 20 ميغابايت. اختر ملفًا أصغر.');
       return;
     }
     final title = await _askTitle(widget.person.audioTitle ?? '');
@@ -603,7 +605,12 @@ class _NarrationCardState extends State<_NarrationCard> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('عنوان المروية'),
-        content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(hintText: 'مثال: وصية الجد')),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          inputFormatters: kWesternDigits,
+          decoration: const InputDecoration(hintText: 'مثال: وصية الجد'),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('رفع')),
