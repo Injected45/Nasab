@@ -9,9 +9,9 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
 import '../widgets/page_header.dart';
-import '../widgets/person_picker.dart' show personLineage;
 import 'person_detail_screen.dart';
 import 'person_form_screen.dart';
+import 'person_search.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key, required this.onOpenTree});
@@ -65,67 +65,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
         )]),
-        // One letter matches nearly everyone: the rows are made as they are
-        // reached, or every key pressed would stop the app for a moment.
-        if (searching)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            sliver: results.isEmpty
-                ? const SliverToBoxAdapter(
-                    child: SectionCard(
-                      title: 'نتائج البحث',
-                      icon: Icons.manage_search_rounded,
-                      trailing: PillBadge('0'),
-                      child: EmptyHint('لا توجد نتائج مطابقة.'),
-                    ),
-                  )
-                : SliverSectionCard(
-                  title: 'نتائج البحث',
-                  icon: Icons.manage_search_rounded,
-                  trailing: PillBadge('${results.length}'),
-                  itemCount: results.length,
-                  itemBuilder: (_, i) {
-                    final p = results[i];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: PersonAvatar(p, size: 40),
-                      title: Text(
-                        store.genealogy.nameOf(p),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      // the line of fathers tells two people of the
-                      // same name apart
-                      subtitle: Text(
-                        [
-                          personLineage(store.genealogy, p),
-                          p.currentPlace,
-                        ].whereType<String>().join('\n'),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '#${p.id}',
-                            style: const TextStyle(
-                              color: AppColors.ink500,
-                            ),
-                          ),
-                          const Icon(Icons.chevron_left_rounded),
-                        ],
-                      ),
-                      onTap: () {
-                        store.select(p.id);
-                        setState(_search.clear);
-                        openPerson(context, p.id);
-                      },
-                    );
-                  },
-                ),
-          ),
+        // The same results as the tree's search (person_search.dart).
+        if (searching) PersonSearchResults(results: results, onPicked: () => setState(_search.clear)),
         SliverList.list(children: [Padding(
           padding: EdgeInsets.fromLTRB(16, searching ? 12 : 16, 16, 116),
           child: Column(

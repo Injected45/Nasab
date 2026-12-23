@@ -8,11 +8,13 @@ import '../models/app_role.dart';
 import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../state/ui_memory.dart';
+import '../theme/app_theme.dart';
 import '../widgets/logo.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
 import 'kinship_screen.dart';
 import 'person_form_screen.dart';
+import 'person_search.dart';
 import 'tree_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -88,6 +90,22 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
         ),
+        // The tree's search (owner, 2026-12-23), outside its page: the page
+        // opens where the user left it, often far below its header.
+        floatingActionButton: index == 1
+            ? FloatingActionButton.extended(
+                key: const Key('tree-search'),
+                heroTag: null,
+                backgroundColor: AppColors.gold500,
+                foregroundColor: AppColors.emerald950,
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const TreeSearchScreen()),
+                ),
+                icon: const Icon(Icons.search_rounded),
+                label: const Text('بحث'),
+              )
+            : null,
         bottomNavigationBar: NavigationBar(
           selectedIndex: tabs.indexOf(index),
           onDestinationSelected: (i) => _goTo(tabs[i]),

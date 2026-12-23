@@ -106,6 +106,26 @@ void main() {
     expect(g.search('هاشم').map((p) => p.id), contains(1));
   });
 
+  testWidgets('the tree\'s search does not find them either', (tester) async {
+    phone(tester, height: 1200);
+    await tester.pumpWidget(
+      await testApp(memoryStore(persons: g.persons, marriages: g.marriages, selectedId: 66)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الشجرة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tree-search')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('tree-search-field'));
+    await tester.enterText(field, 'لؤي');
+    await tester.pumpAndSettle();
+    expect(find.text('لا توجد نتائج مطابقة.'), findsOneWidget);
+    await tester.enterText(field, 'كعب');
+    await tester.pumpAndSettle();
+    expect(find.text('#${g.kaab!.id}'), findsOneWidget);
+    expect(find.textContaining('لؤي'), findsNothing);
+  });
+
   testWidgets('no screen of the first names writes a name above كعب', (tester) async {
     phone(tester, height: 6000);
     final kaab = g.kaab!;

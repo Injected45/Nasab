@@ -5,6 +5,7 @@ import 'package:nasab_app/core/token_store.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/models/person.dart';
 import 'package:nasab_app/models/suggestion.dart';
+import 'package:nasab_app/screens/person_detail_screen.dart';
 import 'package:nasab_app/screens/tree_screen.dart';
 import 'package:nasab_app/screens/users_screen.dart';
 import 'package:nasab_app/state/auth_store.dart';
@@ -123,6 +124,46 @@ void main() {
       await tester.tap(find.text('حفظ'));
       await tester.pumpAndSettle();
       expect(repo.accounts.single.simpleUi, isFalse);
+    });
+
+    // Owner, 2026-12-23: with no home page, the search moved to the tree.
+    testWidgets('the tree has the search: a name found opens his card and becomes the selected', (tester) async {
+      final (store, _, _) = await open(tester);
+      final search = find.byKey(const Key('tree-search'));
+      expect(search, findsOneWidget);
+
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const Key('tree-search-field'));
+      await tester.enterText(field, 'لا أحد بهذا');
+      await tester.pumpAndSettle();
+      expect(find.text('لا توجد نتائج مطابقة.'), findsOneWidget);
+
+      await tester.enterText(field, 'شيخ الفرع');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#5'));
+      await tester.pumpAndSettle();
+      expect(store.selectedId, 5);
+      expect(find.byType(PersonDetailScreen), findsOneWidget, reason: 'his card');
+
+      // Back: the same results, for another of the same name, then the tree.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('#5'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('المحدد: ${store.genealogy.nameOf(store.genealogy.byId(5)!)}'), findsOneWidget);
+
+      // Only on the tree.
+      await openTab(tester, 'القرابة');
+      expect(search, findsNothing);
+    });
+
+    testWidgets('the whole app has it on the tree too, beside the home page\'s', (tester) async {
+      await open(tester, simple: false);
+      expect(find.byKey(const Key('tree-search')), findsNothing, reason: 'the home page has its own');
+      await openTab(tester, 'الشجرة');
+      expect(find.byKey(const Key('tree-search')), findsOneWidget);
     });
   });
 
