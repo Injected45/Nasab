@@ -82,10 +82,11 @@ class UserController extends Controller
 
             $before = $user->attributesToArray();
             $user->fill($data);
-            // What this account may see or change is different. It stays signed
-            // in (owner, 2026-12-22): its next delta answers 410, and the app
-            // reads /me and the whole tree again, under the new role and part.
-            if ($user->isDirty(['role', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id'])) {
+            // What this account may see or change, or how much of the app it
+            // shows (simple_ui), is different. It stays signed in (owner,
+            // 2026-12-22): its next delta answers 410, and the app reads /me
+            // and the whole tree again, under the new role and part.
+            if ($user->isDirty(['role', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id', 'simple_ui'])) {
                 $user->tree_reset_version = $this->versions->bump();
             }
             $user->save();
@@ -116,6 +117,7 @@ class UserController extends Controller
             'view_root_person_id' => ['nullable', 'integer', $personExists],
             'view_branch_person_id' => ['nullable', 'integer', $personExists],
             'is_active' => ['sometimes', 'boolean'],
+            'simple_ui' => ['sometimes', 'boolean'],
         ], [
             'phone.regex' => 'رقم الهاتف غير صالح.',
             'phone.unique' => 'رقم الهاتف مستخدم لحساب آخر.',

@@ -20,6 +20,7 @@ import '../models/family_event.dart';
 import '../models/marriage.dart';
 import '../models/me.dart';
 import '../models/person.dart';
+import '../models/suggestion.dart';
 import '../models/stage.dart';
 import 'family_view.dart';
 import 'outbox.dart';
@@ -140,6 +141,14 @@ class FamilyStore extends ChangeNotifier {
 
   /// An approver: the requests waiting for a decision. Anyone else: his own.
   List<ChangeRequestItem> get requests => List.unmodifiable(_view.requests);
+
+  /// A super admin: every suggestion. Anyone else: his own. Newest first.
+  List<Suggestion> get suggestions => List.unmodifiable(_view.suggestions);
+
+  Suggestion? suggestionById(int id) => _view.suggestions.where((s) => s.id == (_aliases[id] ?? id)).firstOrNull;
+
+  /// The suggestions the administration has not opened yet.
+  int get newSuggestions => _view.suggestions.where((s) => s.status == SuggestionStatus.fresh).length;
 
   /// The accounts (super admin).
   List<UserAccount> get users => List.unmodifiable(_view.users);
@@ -631,6 +640,7 @@ class FamilyStore extends ChangeNotifier {
       pack: _pack,
       hideSensitive: _hideSensitiveForMembers,
       author: _me?.name,
+      authorId: _me?.id,
     );
     for (final r in _recent) {
       view.apply(r.op, rows: r.rows);
@@ -909,6 +919,13 @@ class FamilyStore extends ChangeNotifier {
         return false;
       case OpKind.deleteEvent:
         return false;
+      case OpKind.sendSuggestion:
+        _checkSuggestion(op.fields);
+        return false;
+      case OpKind.markSuggestion:
+        adminOnly('متابعة المقترحات للإدارة العليا فقط.');
+        _checkSuggestion(op.fields);
+        return false;
       case OpKind.uploadImage || OpKind.deleteImage || OpKind.uploadNarration || OpKind.deleteNarration:
         final p = g.byId(op.personId);
         if (p == null) throw gone;
@@ -958,6 +975,24 @@ class FamilyStore extends ChangeNotifier {
     }
     if (!decision.ok) throw ApiException(403, decision.reason!);
     return !decision.direct;
+  }
+
+  /// The server's checks of a suggestion (SuggestionController), by its
+  /// messages, with the letters counted as it counts them.
+  static void _checkSuggestion(Map<String, dynamic> f) {
+    final errors = <String, List<String>>{};
+    for (final (field, most, empty, long) in const [
+      ('title', Suggestion.maxTitle, 'اكتب عنوان المقترح.', 'عنوان المقترح لا يزيد على 30 حرفاً.'),
+      ('body', Suggestion.maxBody, 'اكتب المقترح.', 'المقترح لا يزيد على 400 حرف.'),
+      ('reply', Suggestion.maxReply, null, 'الرد لا يزيد على 400 حرف.'),
+    ]) {
+      if (!f.containsKey(field)) continue;
+      final text = ((f[field] as String?) ?? '').trim();
+      final why = text.isEmpty ? empty : (Suggestion.letters(text) > most ? long : null);
+      if (why != null) errors[field] = [why];
+    }
+    // Every field at once, as the server answers.
+    if (errors.isNotEmpty) throw ApiException(422, errors.values.first.first, fieldErrors: errors);
   }
 
   /// The server's checks of an account (UserController), by its messages.
@@ -1086,6 +1121,17 @@ class FamilyStore extends ChangeNotifier {
       case OpKind.deleteNarration:
         await repo.deleteNarration(op.id, key: key);
         return const _Answer(message: 'تم حذف المروية.');
+      case OpKind.sendSuggestion:
+        return _Answer(id: (await repo.sendSuggestion(f, key: key)).id, message: 'وصل مقترحك إلى الإدارة.');
+      case OpKind.markSuggestion:
+        await repo.markSuggestion(op.id, f, key: key);
+        return _Answer(
+          message: f.containsKey('reply')
+              ? 'تم حفظ الرد.'
+              : f['status'] == SuggestionStatus.done.apiValue
+              ? 'تمت متابعة المقترح.'
+              : 'تم.',
+        );
     }
   }
 
@@ -1569,6 +1615,7 @@ class FamilyStore extends ChangeNotifier {
         'view_root_person_id': account.viewRootPersonId,
         'view_branch_person_id': account.viewBranchPersonId,
         'is_active': account.isActive,
+        'simple_ui': account.simpleUi,
       };
       fields = {
         for (final e in fields.entries)
@@ -1853,6 +1900,29 @@ class FamilyStore extends ChangeNotifier {
   }
 
   Future<StoreResult> removeEvent(int id) => _dropOr(id, 'تم حذف الإشعار.', OpKind.deleteEvent, const {});
+
+  /// «مقترحاتي» (owner, 2026-12-23): a title and a suggestion to the
+  /// administration. Throws [ApiException] so that the form can show the
+  /// error in place.
+  Future<String> sendSuggestion({required String title, required String body}) async {
+    final answer = await _submit(OpKind.sendSuggestion, fields: {'title': title.trim(), 'body': body.trim()});
+    if (!answer.local) await refresh();
+    return answer.message!;
+  }
+
+  /// «مقترحات الأعضاء»: [id] was opened (read), followed up ([done]), or
+  /// answered ([reply]; an empty one takes the answer away).
+  Future<StoreResult> markSuggestion(int id, {bool done = false, String? reply}) => _do(
+    () => _submit(
+      OpKind.markSuggestion,
+      id: id,
+      fields: {
+        if (done) 'status': SuggestionStatus.done.apiValue,
+        if (!done && reply == null) 'status': SuggestionStatus.read.apiValue,
+        if (reply != null) 'reply': reply.trim(),
+      },
+    ),
+  );
 
   // ---- Cache ----
 

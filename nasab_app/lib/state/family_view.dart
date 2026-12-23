@@ -5,6 +5,7 @@ import '../models/app_role.dart';
 import '../models/family_event.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
+import '../models/suggestion.dart';
 import 'outbox.dart';
 
 /// What the app shows: the server's rows and lists, with the writes that are
@@ -18,13 +19,15 @@ class FamilyView {
     OfflinePack? pack,
     this.hideSensitive = true,
     this.author,
+    this.authorId,
   }) : persons = {...persons},
        marriages = {...marriages},
        events = [...events],
        private = {...?pack?.private},
        media = {...?pack?.media},
        requests = [...?pack?.requests],
-       users = [...?pack?.users];
+       users = [...?pack?.users],
+       suggestions = [...?pack?.suggestions];
 
   final Map<int, Person> persons;
   final Map<int, Marriage> marriages;
@@ -35,10 +38,16 @@ class FamilyView {
   final Map<int, PersonMedia> media;
   final List<ChangeRequestItem> requests;
   final List<UserAccount> users;
+
+  /// A super admin: every suggestion. Anyone else: his own. Newest first.
+  final List<Suggestion> suggestions;
   bool hideSensitive;
 
   /// The signed-in account's name, for the events posted here.
   final String? author;
+
+  /// The signed-in account, for the suggestions sent here.
+  final int? authorId;
 
   /// Whether the local record [id] made here is on show: a write that hangs on
   /// one that is not (refused, or a proposal) is not shown either.
@@ -47,6 +56,7 @@ class FamilyView {
       marriages.containsKey(id) ||
       events.any((e) => e.id == id) ||
       users.any((u) => u.id == id) ||
+      suggestions.any((s) => s.id == id) ||
       media.values.any((m) => m.images.any((i) => i.id == id));
 
   /// Ids of [id] and everyone beneath it (through fathers, and through mothers
@@ -138,6 +148,29 @@ class FamilyView {
         _narration(op.id, NarrationInfo(title: f['title'] as String, file: f['file'] as String?));
       case OpKind.deleteNarration:
         _narration(op.id, null);
+      case OpKind.sendSuggestion:
+        // Its id, once sent, may also be a person's or an account's.
+        if (suggestions.any((s) => s.id == op.id)) break;
+        suggestions.insert(
+          0,
+          Suggestion(
+            id: op.id,
+            title: f['title'] as String,
+            body: f['body'] as String,
+            createdAt: op.createdAt,
+            authorId: authorId,
+            authorName: author,
+          ),
+        );
+      case OpKind.markSuggestion:
+        final i = suggestions.indexWhere((s) => s.id == op.id);
+        if (i < 0) break;
+        suggestions[i] = suggestions[i].marked(
+          status: f['status'] as String?,
+          replies: f.containsKey('reply'),
+          reply: f['reply'] as String?,
+          at: op.createdAt,
+        );
       case OpKind.rejectRequest || OpKind.changePassword:
         break;
     }
@@ -255,6 +288,8 @@ class FamilyView {
       viewScope: scope,
       viewRootPersonId: ceiling,
       viewBranchPersonId: wide,
+      // A new account gets the shorter app unless told otherwise (owner, 2026-12-23).
+      simpleUi: f['simple_ui'] as bool? ?? old?.simpleUi ?? true,
       lastLoginAt: old?.lastLoginAt,
       lastSeenAt: old?.lastSeenAt,
     );

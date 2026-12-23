@@ -5,6 +5,7 @@ import '../chat/chat_screen.dart';
 import '../chat/chat_store.dart';
 import '../chat/chat_widgets.dart';
 import '../models/app_role.dart';
+import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../state/ui_memory.dart';
 import '../widgets/logo.dart';
@@ -21,8 +22,17 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
+/// The five tabs, in their places: 0 الرئيسية, 1 الشجرة, 2 القرابة,
+/// 3 المحادثات, 4 الإدارة. A shorter app (owner, 2026-12-23: [Me.shortApp])
+/// has no الرئيسية, and the tree is its first tab.
 class _HomeShellState extends State<HomeShell> {
   int _index = (UiMemory.getInt('tab') ?? 0).clamp(0, 4);
+
+  /// This account has the shorter app (set in [build]: the administration may
+  /// change it while the app is open).
+  bool _short = false;
+
+  int get _home => _short ? 1 : 0;
   final _treeBack = TreeBackController();
   final _chatBack = ChatBackController();
 
@@ -31,15 +41,18 @@ class _HomeShellState extends State<HomeShell> {
 
   // Made once: changing the tab must not build the pages again.
   late final _dashboard = DashboardScreen(onOpenTree: () => _goTo(1));
-  late final _tree = TreeScreen(controller: _treeBack, onBack: () => _goTo(0));
-  late final _kinship = KinshipScreen(onBack: () => _goTo(0));
-  late final _chat = ChatScreen(onBack: () => _goTo(0), controller: _chatBack);
-  late Widget _admin = AdminScreen(visit: _adminVisits, onBack: () => _goTo(0));
+  late final _tree = TreeScreen(controller: _treeBack, onBack: _goHome);
+  late final _treeFirst = TreeScreen(controller: _treeBack);
+  late final _kinship = KinshipScreen(onBack: _goHome);
+  late final _chat = ChatScreen(onBack: _goHome, controller: _chatBack);
+  late Widget _admin = AdminScreen(visit: _adminVisits, onBack: _goHome);
+
+  void _goHome() => _goTo(_home);
 
   void _goTo(int i) {
     setState(() {
       if (i == 4 && _index != 4) {
-        _admin = AdminScreen(visit: ++_adminVisits, onBack: () => _goTo(0));
+        _admin = AdminScreen(visit: ++_adminVisits, onBack: _goHome);
       }
       _index = i;
     });
@@ -53,33 +66,38 @@ class _HomeShellState extends State<HomeShell> {
     if (isEmpty) return const _EmptyTree();
     // What came since المحادثات was last open; each room inside keeps its own.
     final unread = context.select<ChatStore, int>((c) => c.unread.count);
-    final pages = [_dashboard, _tree, _kinship, _chat, _admin];
+    _short = context.select<AuthStore, bool>((a) => a.me?.shortApp ?? false);
+    final tabs = _short ? const [1, 2, 3, 4] : const [0, 1, 2, 3, 4];
+    final index = tabs.contains(_index) ? _index : _home;
+    // The same tree in its place either way, so that it keeps where it was.
+    final pages = [_short ? const SizedBox.shrink() : _dashboard, _short ? _treeFirst : _tree, _kinship, _chat, _admin];
     return PopScope(
-      canPop: _index == 0,
+      canPop: index == _home,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_index == 1 && _treeBack.handle()) return;
-        if (_index == 3 && _chatBack.handle()) return;
-        _goTo(0);
+        if (index == 1 && _treeBack.handle()) return;
+        if (index == 3 && _chatBack.handle()) return;
+        _goHome();
       },
       child: Scaffold(
         body: NasabBackdrop(
           child: IndexedStack(
-            index: _index,
+            index: index,
             children: [
-              for (var i = 0; i < pages.length; i++) _Tab(shown: i == _index, child: pages[i]),
+              for (var i = 0; i < pages.length; i++) _Tab(shown: i == index, child: pages[i]),
             ],
           ),
         ),
         bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: _goTo,
+          selectedIndex: tabs.indexOf(index),
+          onDestinationSelected: (i) => _goTo(tabs[i]),
           destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: 'الرئيسية',
-            ),
+            if (!_short)
+              const NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
+                label: 'الرئيسية',
+              ),
             const NavigationDestination(
               icon: Icon(Icons.account_tree_outlined),
               selectedIcon: Icon(Icons.account_tree_rounded),

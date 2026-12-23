@@ -18,6 +18,8 @@ import '../widgets/common.dart';
 import '../widgets/logo.dart';
 import '../widgets/page_header.dart';
 import '../widgets/person_picker.dart';
+import 'dashboard_screen.dart' show FamilyEventsCard;
+import 'suggestions_screen.dart';
 import 'users_screen.dart';
 
 class AdminScreen extends StatefulWidget {
@@ -56,6 +58,9 @@ class _AdminScreenState extends State<AdminScreen> {
     if (me == null) return const SizedBox.shrink();
     final caps = me.capabilities;
     final isAdmin = caps.approve;
+    // The shorter app (owner, 2026-12-23): no «صلاحياتك», «الخصوصية» or export
+    // here, and the family's notices come here from the home page it lacks.
+    final short = me.shortApp;
 
     return RefreshIndicator(
       onRefresh: store.refreshLists,
@@ -63,13 +68,34 @@ class _AdminScreenState extends State<AdminScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 40),
         children: [
-          PageHeader(title: 'الإدارة والحساب', subtitle: 'الصلاحيات • الخصوصية • الاعتماد • النسخ', onBack: widget.onBack),
+          PageHeader(
+            title: 'الإدارة والحساب',
+            subtitle: short ? 'الحساب • المناسبات • الطلبات • المقترحات' : 'الصلاحيات • الخصوصية • الاعتماد • النسخ',
+            onBack: widget.onBack,
+          ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _AccountCard(me: me),
+                if (!isAdmin) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.lightbulb_outline_rounded, color: AppColors.emerald800),
+                      title: const Text('مقترحاتي', style: TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: const Text('اكتب مقترحك للإدارة، وتابع ردّها عليه'),
+                      trailing: const Icon(Icons.chevron_left_rounded),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MySuggestionsScreen())),
+                    ),
+                  ),
+                ],
+                if (short) ...[
+                  const SizedBox(height: 12),
+                  const FamilyEventsCard(),
+                ],
+                if (!short) ...[
                 const SizedBox(height: 12),
                 SectionCard(
                   title: 'صلاحياتك',
@@ -85,6 +111,7 @@ class _AdminScreenState extends State<AdminScreen> {
                     ],
                   ),
                 ),
+                ],
                 if (isAdmin) ...[
                   const SizedBox(height: 12),
                   Card(
@@ -96,7 +123,22 @@ class _AdminScreenState extends State<AdminScreen> {
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UsersScreen())),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.lightbulb_rounded, color: AppColors.emerald800),
+                      title: const Text('مقترحات الأعضاء', style: TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: const Text('قراءة مقترحات المشتركين ومتابعتها والرد عليها'),
+                      trailing: Badge(
+                        isLabelVisible: store.newSuggestions > 0,
+                        label: Text('${store.newSuggestions}'),
+                        child: const Icon(Icons.chevron_left_rounded),
+                      ),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MemberSuggestionsScreen())),
+                    ),
+                  ),
                 ],
+                if (!short) ...[
                 const SizedBox(height: 12),
                 SectionCard(
                   title: 'الخصوصية',
@@ -114,12 +156,14 @@ class _AdminScreenState extends State<AdminScreen> {
                           },
                   ),
                 ),
+                ],
                 const SizedBox(height: 12),
                 _RequestsCard(store: store, approver: isAdmin),
                 if (caps.merge) ...[
                   const SizedBox(height: 12),
                   _mergeCard(store),
                 ],
+                if (!short) ...[
                 const SizedBox(height: 12),
                 SectionCard(
                   title: 'التصدير والنسخ الاحتياطي',
@@ -155,6 +199,7 @@ class _AdminScreenState extends State<AdminScreen> {
                     ],
                   ),
                 ),
+                ],
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(

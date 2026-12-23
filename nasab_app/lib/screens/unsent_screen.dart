@@ -116,6 +116,15 @@ class _UnsentTile extends StatelessWidget {
         return 'رفع مروية «${f['title']}» إلى ${_name(store, op.id)}';
       case OpKind.deleteNarration:
         return 'حذف مروية ${_name(store, op.id)}';
+      case OpKind.sendSuggestion:
+        return 'مقترح «${f['title']}» إلى الإدارة';
+      case OpKind.markSuggestion:
+        final title = store.suggestionById(op.id)?.title ?? '—';
+        return f.containsKey('reply')
+            ? 'الرد على المقترح «$title»'
+            : f['status'] == 'done'
+            ? 'متابعة المقترح «$title»'
+            : 'قراءة المقترح «$title»';
     }
   }
 
@@ -130,6 +139,7 @@ class _UnsentTile extends StatelessWidget {
     'view_root_person_id': 'ما يراه',
     'view_branch_person_id': 'ما يراه',
     'is_active': 'الحالة',
+    'simple_ui': 'الواجهة المختصرة',
     'password': 'كلمة المرور',
   };
 

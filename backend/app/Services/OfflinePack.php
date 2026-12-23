@@ -3,12 +3,15 @@
 namespace App\Services;
 
 use App\Enums\ChangeRequestStatus;
+use App\Http\Controllers\Api\V1\SuggestionController;
 use App\Http\Resources\ChangeRequestResource;
+use App\Http\Resources\SuggestionResource;
 use App\Http\Resources\UserResource;
 use App\Models\AuditLog;
 use App\Models\ChangeRequest;
 use App\Models\Person;
 use App\Models\PersonImage;
+use App\Models\Suggestion;
 use App\Models\User;
 use App\Support\SensitiveFields;
 use Illuminate\Http\Request;
@@ -16,7 +19,7 @@ use Illuminate\Http\Request;
 /**
  * Everything the app shows that is not in the tree rows, so that a device
  * without internet has it: private fields, narrations and source pictures,
- * requests, and for a super admin the accounts and the history.
+ * requests, suggestions, and for a super admin the accounts and the history.
  *
  * Each section is filtered for the viewer like the screen it feeds. One he may
  * not see is left out, and the app then drops what it holds of it. A section
@@ -44,7 +47,11 @@ class OfflinePack
         // An account that sees part of the tree gets the files and phones of that part.
         $scope = $this->scopes->for($user);
         $seen = fn (array $rows) => $scope === null ? $rows : array_values(array_filter($rows, fn (array $r) => $scope->hasPerson($r['id'])));
-        $sections = ['media' => $seen($this->media()), 'requests' => $this->requests($request)];
+        $sections = [
+            'media' => $seen($this->media()),
+            'requests' => $this->requests($request),
+            'suggestions' => $this->suggestions($request),
+        ];
         if (SensitiveFields::visibleTo($user)) {
             $sections['private'] = $seen($this->private());
         }
@@ -115,6 +122,14 @@ class OfflinePack
             ->limit(self::REQUESTS)
             ->get()
             ->map(fn (ChangeRequest $cr) => (new ChangeRequestResource($cr))->toArray($request))
+            ->all();
+    }
+
+    /** As `GET /suggestions`: a super admin all of them, anyone else his own. */
+    private function suggestions(Request $request): array
+    {
+        return SuggestionController::listFor($request->user())
+            ->map(fn (Suggestion $s) => (new SuggestionResource($s))->toArray($request))
             ->all();
     }
 

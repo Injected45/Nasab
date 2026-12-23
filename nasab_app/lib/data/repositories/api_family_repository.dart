@@ -6,6 +6,7 @@ import '../../core/api_client.dart';
 import '../../models/family_event.dart';
 import '../../models/marriage.dart';
 import '../../models/person.dart';
+import '../../models/suggestion.dart';
 import '../offline_pack.dart';
 import 'family_repository.dart';
 
@@ -152,6 +153,14 @@ class ApiFamilyRepository implements FamilyRepository {
 
   @override
   Future<void> deleteEvent(int id, {String? key}) async => api.delete('/events/$id', key: key);
+
+  @override
+  Future<Suggestion> sendSuggestion(Map<String, dynamic> fields, {String? key}) async =>
+      Suggestion.fromApi((await api.post('/suggestions', data: fields, key: key)).json);
+
+  @override
+  Future<Suggestion> markSuggestion(int id, Map<String, dynamic> fields, {String? key}) async =>
+      Suggestion.fromApi((await api.put('/suggestions/$id', data: fields, key: key)).json);
 
   @override
   Future<Map<String, int>> locations() async => {

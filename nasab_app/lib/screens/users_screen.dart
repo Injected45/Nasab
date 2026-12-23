@@ -171,6 +171,9 @@ class _UserFormState extends State<_UserForm> {
   late int? _wide = widget.user?.viewScope == 'line' ? widget.user!.viewBranchPersonId : null;
   late bool _active = widget.user?.isActive ?? true;
 
+  /// The shorter app; on for a new subscriber (owner, 2026-12-23).
+  late bool _simple = widget.user?.simpleUi ?? true;
+
   /// The reach or the branches were chosen by hand on this form.
   bool _reachSet = false;
   Map<String, List<String>> _errors = const {};
@@ -228,6 +231,7 @@ class _UserFormState extends State<_UserForm> {
         'view_scope': _ceiling == null ? 'all' : 'line',
         'view_root_person_id': _ceiling,
         'view_branch_person_id': _ceiling == null ? null : _wide,
+        'simple_ui': _simple,
       },
       if (!_isNew) 'is_active': _active,
     };
@@ -348,6 +352,15 @@ class _UserFormState extends State<_UserForm> {
             _error('role'),
             const SizedBox(height: 18),
             _Heading('الحساب'),
+            if (!_admin)
+              SwitchListTile(
+                key: const Key('simple-ui'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('الواجهة المختصرة'),
+                subtitle: const Text('بلا «الرئيسية»، وبلا «صلاحياتك» و«الخصوصية» و«التصدير» في الإدارة'),
+                value: _simple,
+                onChanged: (v) => setState(() => _simple = v),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('الإدارة العليا'),

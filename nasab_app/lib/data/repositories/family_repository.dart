@@ -4,6 +4,7 @@ import '../../models/app_role.dart';
 import '../../models/family_event.dart';
 import '../../models/marriage.dart';
 import '../../models/person.dart';
+import '../../models/suggestion.dart';
 import '../../models/tree_scope.dart';
 import '../offline_pack.dart';
 
@@ -151,6 +152,7 @@ class UserAccount {
     this.viewScope = 'all',
     this.viewRootPersonId,
     this.viewBranchPersonId,
+    this.simpleUi = false,
     this.lastLoginAt,
     this.lastSeenAt,
   });
@@ -170,6 +172,9 @@ class UserAccount {
   final String viewScope;
   final int? viewRootPersonId;
   final int? viewBranchPersonId;
+
+  /// The shorter app: see [Me.simpleUi].
+  final bool simpleUi;
   final DateTime? lastLoginAt;
 
   /// When the account last used the app (the sign-in may be weeks older).
@@ -188,6 +193,7 @@ class UserAccount {
         viewScope: j['view_scope'] as String? ?? 'all',
         viewRootPersonId: j['view_root_person_id'] as int?,
         viewBranchPersonId: j['view_branch_person_id'] as int?,
+        simpleUi: j['simple_ui'] as bool? ?? false,
         lastLoginAt: j['last_login_at'] == null ? null : DateTime.parse(j['last_login_at'] as String).toLocal(),
         lastSeenAt: j['last_seen_at'] == null ? null : DateTime.parse(j['last_seen_at'] as String).toLocal(),
       );
@@ -403,4 +409,12 @@ abstract class FamilyRepository {
   Future<ExportJob> exportStatus(int id);
   Future<UserAccount> createUser(Map<String, dynamic> fields, {String? key});
   Future<UserAccount> updateUser(int id, Map<String, dynamic> fields, {String? key});
+
+  // «مقترحاتي» and «مقترحات الأعضاء»; the lists come in the [OfflinePack].
+
+  /// [fields]: `title` and `body`.
+  Future<Suggestion> sendSuggestion(Map<String, dynamic> fields, {String? key});
+
+  /// A super admin: [fields] `status` (read or done) and/or `reply`.
+  Future<Suggestion> markSuggestion(int id, Map<String, dynamic> fields, {String? key});
 }

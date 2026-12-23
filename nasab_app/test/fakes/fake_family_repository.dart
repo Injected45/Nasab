@@ -10,6 +10,7 @@ import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/models/family_event.dart';
 import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
+import 'package:nasab_app/models/suggestion.dart';
 
 import '../fixtures/seed_data.dart';
 
@@ -234,6 +235,21 @@ class FakeFamilyRepository implements FamilyRepository {
             'created_at': _iso(r.createdAt),
           },
       ],
+      // A super admin all of them, anyone else his own (SuggestionController::listFor).
+      'suggestions': [
+        for (final s in suggestions.reversed)
+          if (admin || s.authorId == accountId)
+            {
+              'id': s.id,
+              'title': s.title,
+              'body': s.body,
+              'status': s.status.apiValue,
+              'reply': s.reply,
+              'replied_at': _iso(s.repliedAt),
+              'created_at': _iso(s.createdAt),
+              'author': {'id': s.authorId, 'name': s.authorName},
+            },
+      ],
       if (!maskedOnCard.contains('phone'))
         'private': [
           for (final p in persons.values)
@@ -255,6 +271,7 @@ class FakeFamilyRepository implements FamilyRepository {
               'view_scope': u.viewScope,
               'view_root_person_id': u.viewRootPersonId,
               'view_branch_person_id': u.viewBranchPersonId,
+              'simple_ui': u.simpleUi,
               'last_login_at': _iso(u.lastLoginAt),
               'last_seen_at': _iso(u.lastSeenAt),
             },
@@ -666,8 +683,64 @@ class FakeFamilyRepository implements FamilyRepository {
       viewScope: scope,
       viewRootPersonId: ceiling,
       viewBranchPersonId: wide,
+      simpleUi: f['simple_ui'] as bool? ?? old?.simpleUi ?? true,
     );
   }
+
+  /// Every suggestion, oldest first.
+  List<Suggestion> suggestions = [];
+
+  /// The signed-in account (meJson's), whose own suggestions he reads.
+  int accountId = 1;
+  String accountName = 'مستخدم';
+
+  static void _checkSuggestion(Map<String, dynamic> f) {
+    final errors = <String, List<String>>{};
+    for (final (field, most, empty, long) in const [
+      ('title', Suggestion.maxTitle, 'اكتب عنوان المقترح.', 'عنوان المقترح لا يزيد على 30 حرفاً.'),
+      ('body', Suggestion.maxBody, 'اكتب المقترح.', 'المقترح لا يزيد على 400 حرف.'),
+      ('reply', Suggestion.maxReply, null, 'الرد لا يزيد على 400 حرف.'),
+    ]) {
+      if (!f.containsKey(field)) continue;
+      final text = ((f[field] as String?) ?? '').trim();
+      final why = text.isEmpty ? empty : (Suggestion.letters(text) > most ? long : null);
+      if (why != null) errors[field] = [why];
+    }
+    // Every field at once, as the server answers.
+    if (errors.isNotEmpty) throw ApiException(422, errors.values.first.first, fieldErrors: errors);
+  }
+
+  @override
+  Future<Suggestion> sendSuggestion(Map<String, dynamic> fields, {String? key}) => _once(key, () async {
+    _checkSuggestion({'title': fields['title'], 'body': fields['body']});
+    final s = Suggestion(
+      id: suggestions.fold(0, (m, s) => s.id > m ? s.id : m) + 1,
+      title: (fields['title'] as String).trim(),
+      body: (fields['body'] as String).trim(),
+      createdAt: DateTime.now(),
+      authorId: accountId,
+      authorName: accountName,
+    );
+    writes.add({'suggestion': s.id, 'fields': fields});
+    suggestions = [...suggestions, s];
+    return s;
+  });
+
+  @override
+  Future<Suggestion> markSuggestion(int id, Map<String, dynamic> fields, {String? key}) => _once(key, () async {
+    if (role != 'super_admin') throw const ApiException(403, 'متابعة المقترحات للإدارة العليا فقط.');
+    _checkSuggestion(fields);
+    final old = suggestions.where((s) => s.id == id).firstOrNull ?? (throw _notFound);
+    final s = old.marked(
+      status: fields['status'] as String?,
+      replies: fields.containsKey('reply'),
+      reply: fields['reply'] as String?,
+      at: DateTime.now(),
+    );
+    writes.add({'suggestion': id, 'fields': fields});
+    suggestions = [for (final x in suggestions) x.id == id ? s : x];
+    return s;
+  });
 
   @override
   Future<UserAccount> createUser(Map<String, dynamic> fields, {String? key}) => _once(key, () async {

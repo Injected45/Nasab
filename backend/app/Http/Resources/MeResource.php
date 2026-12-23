@@ -27,6 +27,7 @@ class MeResource extends JsonResource
             'view_scope' => self::viewScope($this->resource),
             'view_root_person_id' => $this->view_root_person_id,
             'view_branch_person_id' => self::viewBranch($this->resource),
+            'simple_ui' => (bool) $this->simple_ui,
             'capabilities' => $this->role->capabilities(),
         ];
     }

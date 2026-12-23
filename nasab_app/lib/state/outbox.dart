@@ -8,7 +8,7 @@ const kLocalIdBase = 1000000000000;
 bool isLocalId(int? id) => id != null && id >= kLocalIdBase;
 
 /// What [PendingOp.id] is the id of. Two kinds of record may share a number.
-enum OpRecord { person, marriage, request, event, user, image, none }
+enum OpRecord { person, marriage, request, event, user, image, suggestion, none }
 
 enum OpKind {
   createPerson(OpRecord.person, creates: true),
@@ -39,7 +39,13 @@ enum OpKind {
   uploadImage(OpRecord.image, creates: true, media: true),
   deleteImage(OpRecord.image, media: true),
   uploadNarration(OpRecord.person, media: true),
-  deleteNarration(OpRecord.person, media: true);
+  deleteNarration(OpRecord.person, media: true),
+
+  /// «مقترحاتي»: a title and a suggestion to the administration.
+  sendSuggestion(OpRecord.suggestion, creates: true),
+
+  /// The administration read it, followed it up (`status`) or answered (`reply`).
+  markSuggestion(OpRecord.suggestion);
 
   const OpKind(this.record, {this.creates = false, this.versioned = false, this.media = false});
 
@@ -124,7 +130,7 @@ class PendingOp {
 
   /// Never written to the plain file with the rest: they go to the device's
   /// secure storage (see [Outbox.toJson]).
-  static const _private = {'phone', 'national_id', 'password', 'current_password'};
+  static const _private = {'phone', 'national_id', 'password', 'current_password', 'body', 'reply'};
 
   /// Local ids this write needs and that are not its own.
   Iterable<int> get needs => [

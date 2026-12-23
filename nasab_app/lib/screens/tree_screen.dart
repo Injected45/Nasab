@@ -193,9 +193,12 @@ class _TreeScreenState extends State<TreeScreen> {
         children: [
           _WithSelected((selected) => PageHeader(
             title: 'شجرة النسب',
-            onBack: () {
-              if (!_stepBack()) widget.onBack?.call();
-            },
+            // The first tab of a shorter app has nowhere to go back to.
+            onBack: widget.onBack == null && _view == TreeView.trunk
+                ? null
+                : () {
+                    if (!_stepBack()) widget.onBack?.call();
+                  },
             subtitle: 'المحدد: ${g.nameOf(selected)}',
             // The five views in one row, then the starts of the chain in one row.
             bottom: Column(

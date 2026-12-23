@@ -48,6 +48,7 @@ class Me {
     this.viewScope = 'all',
     this.viewRootPersonId,
     this.viewBranchPersonId,
+    this.simpleUi = false,
   });
 
   final int id;
@@ -69,6 +70,14 @@ class Me {
   /// his grandfather: his uncles); null: his own (owner, 2026-12-22).
   final int? viewBranchPersonId;
 
+  /// The shorter app (owner, 2026-12-23): no «الرئيسية» tab, and in «الإدارة»
+  /// no «صلاحياتك», «الخصوصية» or «التصدير والنسخ الاحتياطي». Never for a super
+  /// admin ([shortApp]).
+  final bool simpleUi;
+
+  /// Whether this account sees the shorter app.
+  bool get shortApp => simpleUi && role != AppRole.superAdmin;
+
   /// Same shape as `GET /me`.
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -82,6 +91,7 @@ class Me {
         'view_scope': viewScope,
         'view_root_person_id': viewRootPersonId,
         'view_branch_person_id': viewBranchPersonId,
+        'simple_ui': simpleUi,
         'capabilities': capabilities.toJson(),
       };
 
@@ -104,5 +114,7 @@ class Me {
         viewScope: j['view_scope'] as String? ?? 'all',
         viewRootPersonId: j['view_root_person_id'] as int?,
         viewBranchPersonId: j['view_branch_person_id'] as int?,
+        // An older server knows no such switch: the whole app.
+        simpleUi: j['simple_ui'] as bool? ?? false,
       );
 }

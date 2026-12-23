@@ -38,7 +38,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final batnCount = store.marriages.length;
     // Server aggregate; «غير محدد» (no place recorded) is not a place.
     final places = store.knownPlaceCount;
-    final canPost = store.role.canDirectEdit;
     final living = store.persons.where((p) => p.isAlive).length;
     final searching = _search.text.trim().isNotEmpty;
 
@@ -164,28 +163,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(height: 12),
               _SelectedCard(onOpenTree: widget.onOpenTree),
               const SizedBox(height: 12),
-              SectionCard(
-                title: 'المناسبات الاجتماعية والإشعارات',
-                icon: Icons.campaign_rounded,
-                trailing: canPost
-                    ? IconButton.filledTonal(
-                        tooltip: 'نشر إشعار',
-                        icon: const Icon(Icons.add_rounded),
-                        onPressed: () => _postEvent(context),
-                      )
-                    : null,
-                child: Column(
-                  children: [
-                    if (store.events.isEmpty)
-                      const EmptyHint('لا توجد إشعارات حالياً.'),
-                    for (final ev in store.events) _EventTile(ev),
-                  ],
-                ),
-              ),
+              const FamilyEventsCard(),
             ],
           ),
         )]),
       ],
+      ),
+    );
+  }
+
+}
+
+/// «المناسبات الاجتماعية والإشعارات»: on the home page, and in «الإدارة» of
+/// an app without one (owner, 2026-12-23).
+class FamilyEventsCard extends StatelessWidget {
+  const FamilyEventsCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<FamilyStore>();
+    return SectionCard(
+      title: 'المناسبات الاجتماعية والإشعارات',
+      icon: Icons.campaign_rounded,
+      trailing: store.role.canDirectEdit
+          ? IconButton.filledTonal(
+              tooltip: 'نشر إشعار',
+              icon: const Icon(Icons.add_rounded),
+              onPressed: () => _postEvent(context),
+            )
+          : null,
+      child: Column(
+        children: [
+          if (store.events.isEmpty) const EmptyHint('لا توجد إشعارات حالياً.'),
+          for (final ev in store.events) _EventTile(ev),
+        ],
       ),
     );
   }

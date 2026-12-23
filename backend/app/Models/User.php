@@ -36,6 +36,7 @@ class User extends Authenticatable
         'view_scope',
         'view_root_person_id',
         'view_branch_person_id',
+        'simple_ui',
         'is_active',
         'last_login_at',
         'last_seen_at',
@@ -60,6 +61,7 @@ class User extends Authenticatable
             'view_root_person_id' => 'integer',
             'view_branch_person_id' => 'integer',
             'tree_reset_version' => 'integer',
+            'simple_ui' => 'boolean',
         ];
     }
 

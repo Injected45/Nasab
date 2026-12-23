@@ -32,9 +32,9 @@ beforeEach(function () {
 });
 
 it('gives each role the sections of the screens it can open', function () {
-    expect(array_keys(($this->pack)($this->admin)))->toEqualCanonicalizing(['media', 'requests', 'private', 'users', 'activity', 'history'])
-        ->and(array_keys(($this->pack)($this->supervisor)))->toEqualCanonicalizing(['media', 'requests', 'private'])
-        ->and(array_keys(($this->pack)($this->member)))->toEqualCanonicalizing(['media', 'requests']);
+    expect(array_keys(($this->pack)($this->admin)))->toEqualCanonicalizing(['media', 'requests', 'suggestions', 'private', 'users', 'activity', 'history'])
+        ->and(array_keys(($this->pack)($this->supervisor)))->toEqualCanonicalizing(['media', 'requests', 'suggestions', 'private'])
+        ->and(array_keys(($this->pack)($this->member)))->toEqualCanonicalizing(['media', 'requests', 'suggestions']);
 });
 
 it('gives phones and national ids only to those who may see them', function () {

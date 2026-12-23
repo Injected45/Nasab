@@ -1,4 +1,5 @@
 import '../models/person.dart';
+import '../models/suggestion.dart';
 import 'repositories/family_repository.dart';
 
 /// Pictures and the recording of one person, without links: the device keeps
@@ -51,7 +52,7 @@ class OfflinePack {
   /// name → {hash, data}
   final Map<String, dynamic> _sections;
 
-  static const _secret = {'private', 'requests', 'users'};
+  static const _secret = {'private', 'requests', 'users', 'suggestions'};
 
   Iterable<Map<String, dynamic>> _rows(String name) =>
       [for (final e in ((_sections[name] as Map?)?['data'] as List? ?? const [])) (e as Map).cast<String, dynamic>()];
@@ -75,6 +76,9 @@ class OfflinePack {
   late final List<ChangeRequestItem> requests = _rows('requests').map(ChangeRequestItem.fromApi).toList();
 
   late final List<UserAccount> users = _rows('users').map(UserAccount.fromApi).toList();
+
+  /// A super admin: every suggestion. Anyone else: his own. Newest first.
+  late final List<Suggestion> suggestions = _rows('suggestions').map(Suggestion.fromApi).toList();
 
   late final Map<int, UserActivity> activity = {
     for (final r in _rows('activity')) r['user_id'] as int: UserActivity.fromApi(r),

@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\PersonImageController;
 use App\Http\Controllers\Api\V1\PersonController;
 use App\Http\Controllers\Api\V1\SettingController;
 use App\Http\Controllers\Api\V1\StatsController;
+use App\Http\Controllers\Api\V1\SuggestionController;
 use App\Http\Controllers\Api\V1\TreeController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Middleware\Idempotency;
@@ -73,6 +74,10 @@ Route::prefix('v1')->group(function () {
         Route::get('events', [EventController::class, 'index']);
         Route::post('events', [EventController::class, 'store']);
         Route::delete('events/{event}', [EventController::class, 'destroy'])->whereNumber('event');
+
+        Route::get('suggestions', [SuggestionController::class, 'index']);
+        Route::post('suggestions', [SuggestionController::class, 'store']);
+        Route::put('suggestions/{suggestion}', [SuggestionController::class, 'update'])->whereNumber('suggestion');
 
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);

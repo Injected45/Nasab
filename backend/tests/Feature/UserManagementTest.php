@@ -188,3 +188,24 @@ it('never returns the password', function () {
     $body = $this->actingAs($this->admin, 'sanctum')->getJson('/api/v1/users')->getContent();
     expect($body)->not->toContain('password');
 });
+
+// Owner, 2026-12-23: a new subscriber's app has no «الرئيسية» and no «صلاحياتك»,
+// «الخصوصية» or «التصدير والنسخ الاحتياطي», until the administration shows
+// them to him; the accounts there before keep the whole app (the migration).
+it('gives a new subscriber the shorter app, and the administration a switch per account', function () {
+    $made = $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/users', [
+        'name' => 'جديد', 'phone' => '0911114444', 'role' => 'member', 'linked_person_id' => 6,
+    ])->assertCreated()->assertJsonPath('simple_ui', true);
+    $user = User::query()->findOrFail($made->json('id'));
+    $this->actingAs($user, 'sanctum')->getJson('/api/v1/me')->assertJsonPath('simple_ui', true);
+
+    $this->actingAs($this->admin, 'sanctum')->putJson("/api/v1/users/{$user->id}", ['simple_ui' => false])
+        ->assertOk()->assertJsonPath('simple_ui', false);
+    // Like any change of his account: a pull or a resume brings it.
+    expect($user->fresh()->tree_reset_version)->toBeGreaterThan(0);
+    $this->actingAs($user->fresh(), 'sanctum')->getJson('/api/v1/me')->assertJsonPath('simple_ui', false);
+
+    $made = $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/users', [
+        'name' => 'كامل', 'phone' => '0911115555', 'role' => 'member', 'linked_person_id' => 6, 'simple_ui' => false,
+    ])->assertCreated()->assertJsonPath('simple_ui', false);
+});

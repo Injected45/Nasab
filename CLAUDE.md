@@ -135,6 +135,11 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
   - Phones are kept in one form, `+2189XXXXXXXX` (`Phone::normalize` and `normalizePhone` in the app are twins). There are no passwords to change.
   - The password route `/auth/login` answers only where `config('nasab.password_login')` allows it (the debug auto-login).
 - **Account activity:** `users.last_seen_at` is stamped by the `RecordLastSeen` middleware (at most every 5 minutes; the app syncs on resume). `GET /users/{id}/activity` (super admin) merges the account's audit rows, the changes it proposed and the events it posted (`UserActivity`), with field names only, never values.
+- **The shorter app (owner, 2026-12-23):** `users.simple_ui`.
+  - It is on for every new account: the column defaults to true, and the accounts there before were set to false. The users form has a switch per account («الواجهة المختصرة»).
+  - It hides the «الرئيسية» tab, so the tree is the first tab (`HomeShell`). In «الإدارة» it hides «صلاحياتك», «الخصوصية» and «التصدير والنسخ الاحتياطي», and the family's notices (`FamilyEventsCard`) move there.
+  - It only hides: every endpoint stays as it is. `Me.shortApp` is never true for a super admin.
+  - Changing it raises `users.tree_reset_version`, like any change of the account, so a pull or a resume brings it.
 - **Locked ancestors** (`is_locked`) can only be edited by a super admin, but locking does not block adding children under them.
 - **Super-admin-only tree shaping:** creating a person with no parent (the first ancestor of a line), `POST /persons/{id}/father` (add a father above a root), and `DELETE /persons/{id}` (soft-deletes the whole branch; `BranchService`).
 - **Privacy:** `app/Support/SensitiveFields.php` decides who sees `phone`, `national_id` (الرقم الوطني; both appear only on the full person card) and the `current_place` of *living* persons. The rule is: role `view_sensitive`, or the setting `hide_sensitive_for_members = false`. Resources null out masked fields and list them in `masked`. The setting is memoized per request: call `SensitiveFields::flush()` after changing it; `tests/TestCase.php` does this between tests. `tests/Feature/SensitiveDataLeakTest.php` checks every read path. Extend it whenever you add an endpoint that returns persons.
@@ -178,6 +183,16 @@ Everything works without a connection: viewing (also phones, pictures, recording
 - **Conflicts:** an offline edit of a person someone else changed meanwhile is sent again on the new version when the two touched different fields; on the same field it waits for the user. A deletion carries the branch as the user saw it (`known`): if someone was added to it since, the server answers 409 and nothing is deleted. A request that got the same decision from someone else counts as done.
 - **Session:** `AuthStore.bootstrap()` opens with the saved profile and checks `/me` behind it. Only a 401 signs out.
 
+### المقترحات (suggestions)
+Owner, 2026-12-23.
+- **«مقترحاتي»** (in «الإدارة», for every account but a super admin): a title of at most 30 letters and a suggestion of at most 400.
+  - Both sides count code points (`Suggestion.letters`, Laravel's `max`), and the app's fields refuse a letter past the limit.
+- **«مقترحات الأعضاء»** (super admin): every suggestion, newest first. Its tile counts the ones not yet opened.
+  - Opening one marks it read. «تمت المتابعة» marks it done, and that is final: a late «read» never undoes it.
+  - A written reply (at most 400) shows to its author under the suggestion. An empty one takes it away.
+- **API** (`SuggestionController`): `GET`/`POST /suggestions`, and `PUT /suggestions/{id}` for a super admin. A member reads only his own (`listFor`).
+- **Offline:** the list is the `suggestions` section of `/offline`, kept in the vault. The writes are `OpKind.sendSuggestion` and `markSuggestion`. While unsent, their `body` and `reply` sit in the vault.
+
 ### المحادثات (chat)
 Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Arabic wording, on this API. That app (`D:\ai\Adayl-family`) is read-only from here: never run anything in it and never point Nasab at its services. Not ported: voice calls, and any phone notification outside the open app (in the background or closed), because nothing polls there.
 - **Rooms** (`chat_messages`, `ChatMessage::room()`):
@@ -220,7 +235,7 @@ Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Ara
 - `domain/`: pure client-side queries over the cached tree (`Genealogy`: ancestors, batns, kinship, search) and `arabic_normalizer.dart`. That file must stay identical to `backend/app/Support/ArabicNormalizer.php`; tests on both sides pin the same cases.
 - **The line starts at كعب** (owner, 2026-12-19): the tree page (its start buttons, «صعود», «النسب», «الفروع»), the person card's «سلسلة النسب» and the numbered copy show no one above him, and generations count from him (`generationDepth`, `maxDepth`). The short lines of names, the chart («المخطط»), the search, the calculator, the family and kinship cards and the person pickers stop at him too; `test/kaab_short_lines_test.dart` reads every screen of the first names for one above him. Only the father's field in the form of كعب himself still shows his father, so that saving keeps the link. Use `Genealogy.ancestorsUpToKaab` / `shownRoots` / `lineFromRoot` / `shownNasabOf` for anything shown. The names up to آدم stay in the data, and `ancestorsOf` still returns them for kinship and permissions. A line that does not pass through كعب is shown whole.
 - `screens/`:
-  - The home shell has 5 tabs (dashboard, tree, kinship, chat, admin). The tree tab includes the large `person_chart.dart`.
+  - The home shell has 5 tabs (dashboard, tree, kinship, chat, admin); the shorter app has 4, without the dashboard. The tree tab includes the large `person_chart.dart`.
   - Pushed screens: person detail, person form, users, login, splash.
   - The welcome (`welcome_screen.dart`, owner 2026-12-22) has the verse, «مرحباً بك في تطبيق نسب يا <the account's name>» and the maker's credit at the bottom.
     - It shows only after a sign-in by code: `AuthGate` lays it over the app, which loads the tree behind it, until «دخول».
