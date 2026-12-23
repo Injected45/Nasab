@@ -132,6 +132,8 @@ class FamilyView {
         final account = _account(op.id, f, i < 0 ? null : users[i]);
         i < 0 ? users.add(account) : users[i] = account;
         users.sort((a, b) => a.name.compareTo(b.name));
+      case OpKind.deleteUser:
+        users.removeWhere((u) => u.id == op.id);
       case OpKind.setPrivacy:
         hideSensitive = f['hide_sensitive_for_members'] as bool;
       case OpKind.uploadImage:

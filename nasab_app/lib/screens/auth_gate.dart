@@ -17,12 +17,17 @@ import 'welcome_screen.dart';
 ///
 /// Signed in just now with the code, the account is first welcomed
 /// ([WelcomeScreen], owner 2026-12-22) while the app already reads the tree
-/// behind it. The code screen is the only way from signed out to signed in: a
-/// saved session at launch (and the debug sign-in) comes from unknown, so it
-/// opens the app straight away.
+/// behind it; and so is he each time the app opens with his saved session
+/// (owner, 2026-12-23). Not when he comes back to it from another app, nor
+/// when the session is checked again.
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.signedIn});
   final Widget signedIn;
+
+  /// The welcome at every opening of the app. Tests of anything else open the
+  /// app without it (test/flutter_test_config.dart).
+  @visibleForTesting
+  static bool welcomeAtLaunch = true;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -39,7 +44,10 @@ class _AuthGateState extends State<AuthGate> {
       context.read<FamilyStore>().clear();
       context.read<ChatStore?>()?.clear(); // absent in tests of the gate alone
     }
-    final welcome = status == AuthStatus.signedIn && (_welcome || _seen == AuthStatus.signedOut);
+    // From the code screen, or (at launch) from nothing seen yet.
+    final arrived =
+        _seen == AuthStatus.signedOut || (AuthGate.welcomeAtLaunch && _seen != AuthStatus.signedIn);
+    final welcome = status == AuthStatus.signedIn && (_welcome || arrived);
     _seen = status;
     if (welcome == _welcome || !mounted) return;
     // The code's field would keep the keyboard up over the welcome.

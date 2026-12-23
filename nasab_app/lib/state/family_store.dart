@@ -911,6 +911,12 @@ class FamilyStore extends ChangeNotifier {
         adminOnly('إدارة المستخدمين متاحة للإدارة العليا فقط.');
         _checkAccount(op);
         return false;
+      case OpKind.deleteUser:
+        adminOnly('إدارة المستخدمين متاحة للإدارة العليا فقط.');
+        if (op.id == _me?.id) {
+          throw const ApiException(422, 'لا يمكنك حذف حسابك.', fieldErrors: {'user': ['لا يمكنك حذف حسابك.']});
+        }
+        return false;
       case OpKind.changePassword:
         return false;
       case OpKind.postEvent:
@@ -1088,6 +1094,9 @@ class FamilyStore extends ChangeNotifier {
       case OpKind.updateUser:
         await repo.updateUser(op.id, f, key: key);
         return const _Answer(message: 'تم حفظ الحساب.');
+      case OpKind.deleteUser:
+        await repo.deleteUser(op.id, key: key);
+        return const _Answer(message: 'تم حذف المستخدم.');
       case OpKind.setPrivacy:
         final hide = f['hide_sensitive_for_members'] as bool;
         await repo.setHideSensitiveForMembers(hide, key: key);
@@ -1138,7 +1147,11 @@ class FamilyStore extends ChangeNotifier {
   /// Nothing is left to do for [op]: what was to go is gone, or the request got
   /// the same decision from someone else.
   static bool _alreadyDone(PendingOp op, ApiException e) => switch (op.kind) {
-    OpKind.deletePerson || OpKind.deleteEvent || OpKind.deleteImage || OpKind.deleteNarration => e.isNotFound,
+    OpKind.deletePerson ||
+    OpKind.deleteEvent ||
+    OpKind.deleteImage ||
+    OpKind.deleteNarration ||
+    OpKind.deleteUser => e.isNotFound,
     OpKind.approveAdd || OpKind.approveEdit => e.isConflict && e.body?['status'] == RequestStatus.approved.name,
     OpKind.rejectRequest => e.isConflict && e.body?['status'] == RequestStatus.rejected.name,
     _ => false,
@@ -1682,6 +1695,12 @@ class FamilyStore extends ChangeNotifier {
   }
 
   /// Deletes the record [id]; one made here and never sent is simply dropped.
+  /// Deletes [account] (owner, 2026-12-23): stopped and signed out on every
+  /// device, out of the list; the tree is not touched. One registered here and
+  /// not sent yet is simply not sent.
+  Future<StoreResult> deleteAccount(UserAccount account) =>
+      _dropOr(account.id, 'تم حذف المستخدم.', OpKind.deleteUser, {'name': account.name});
+
   Future<StoreResult> _dropOr(int id, String done, OpKind kind, Map<String, dynamic> fields) async {
     final creation = _outbox.creationOf(_aliases[id] ?? id);
     if (creation != null && !creation.attempted) {

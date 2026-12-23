@@ -275,4 +275,57 @@ void main() {
       expect(shown(), (66, null), reason: 'his brothers\' branch is not on this line: his own');
     });
   });
+
+  // Owner, 2026-12-23: a «حذف» button in each account but his own. The account
+  // is stopped and leaves the list; the tree is not touched.
+  testWidgets('an account is deleted from its form, with or without a connection, never his own', (tester) async {
+    UserAccount account(int id, String name) => UserAccount(
+      id: id,
+      name: name,
+      phone: '+21891555010$id',
+      role: id == 1 ? AppRole.superAdmin : AppRole.member,
+      roleLabel: '',
+      scopeLabel: '',
+      isActive: true,
+    );
+    final repo = FakeFamilyRepository()..accounts = [account(1, 'مدير'), account(2, 'زيد'), account(3, 'عمرو')];
+    final store = await pumpApp(tester, repo: repo, size: const Size(430, 1400));
+    final persons = store.persons.length;
+    final ctx = tester.element(find.byType(Scaffold).first);
+    Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
+    await tester.pumpAndSettle();
+
+    Future<void> delete(String name) async {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('delete-user')));
+      await tester.tap(find.byKey(const Key('delete-user')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('لا يفتح إلا إذا سجّلته من جديد'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('delete-user-confirm')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('مدير'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('delete-user')), findsNothing, reason: 'not his own account');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await delete('زيد');
+    expect(repo.accounts.map((u) => u.id), [1, 3]);
+    expect(find.text('زيد'), findsNothing);
+
+    // Without a connection it leaves the list at once, and goes when it can.
+    repo.offline = true;
+    await delete('عمرو');
+    expect(find.text('عمرو'), findsNothing);
+    expect(repo.accounts.map((u) => u.id), [1, 3]);
+    repo.offline = false;
+    await store.refresh();
+    await tester.pumpAndSettle();
+    expect(repo.accounts.map((u) => u.id), [1]);
+    expect(find.text('عمرو'), findsNothing);
+    expect(store.persons.length, persons, reason: 'the tree is not touched');
+  });
 }

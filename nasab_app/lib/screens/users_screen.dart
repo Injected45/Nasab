@@ -255,6 +255,43 @@ class _UserFormState extends State<_UserForm> {
     }
   }
 
+  /// Deletes the account, once confirmed (owner, 2026-12-23): it is stopped
+  /// and the app closes for him; it opens again only if he is registered
+  /// anew. The tree is not touched.
+  Future<void> _delete() async {
+    final account = widget.user!;
+    final store = context.read<FamilyStore>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف المستخدم'),
+        content: Text(
+          'حذف حساب «${account.name}»؟\n'
+          'يُقفل التطبيق عنده، ولا يفتح إلا إذا سجّلته من جديد. الشجرة لا تتأثر.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(
+            key: const Key('delete-user-confirm'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    final r = await store.deleteAccount(account);
+    if (!mounted) return;
+    showToast(context, r.message);
+    if (r.ok) {
+      Navigator.pop(context);
+    } else {
+      setState(() => _saving = false);
+    }
+  }
+
   String? _err(String k) => _errors[k]?.firstOrNull;
 
   Widget _error(String k) => _err(k) == null
@@ -377,6 +414,20 @@ class _UserFormState extends State<_UserForm> {
               ),
             const SizedBox(height: 16),
             FilledButton(onPressed: _saving ? null : _save, child: Text(_isNew ? 'تسجيل' : 'حفظ')),
+            // Any account but his own (owner, 2026-12-23).
+            if (!_isNew && widget.user!.id != store.me?.id) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: const Key('delete-user'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  side: const BorderSide(color: AppColors.danger),
+                ),
+                onPressed: _saving ? null : _delete,
+                icon: const Icon(Icons.person_remove_rounded),
+                label: const Text('حذف المستخدم'),
+              ),
+            ],
           ],
         ),
       ),

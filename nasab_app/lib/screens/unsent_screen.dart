@@ -102,6 +102,8 @@ class _UnsentTile extends StatelessWidget {
         return 'إنشاء حساب «${f['name']}»';
       case OpKind.updateUser:
         return 'تعديل حساب «${store.userById(op.id)?.name ?? f['name'] ?? '—'}»';
+      case OpKind.deleteUser:
+        return 'حذف حساب «${f['name'] ?? '—'}»';
       case OpKind.setPrivacy:
         return f['hide_sensitive_for_members'] == true
             ? 'إخفاء البيانات الحساسة عن الأعضاء'

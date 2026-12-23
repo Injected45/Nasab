@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/core/token_store.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
@@ -13,6 +14,15 @@ import '../fakes/fake_auth_api.dart';
 import '../fakes/fake_family_repository.dart';
 
 void main() {
+  // The welcome is laid out by the real letters: the test font draws each as
+  // a wide box, and its lines would break where a phone's do not.
+  setUpAll(() async {
+    final amiri = FontLoader('Amiri')
+      ..addFont(rootBundle.load('assets/fonts/Amiri-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Amiri-Bold.ttf'));
+    await amiri.load();
+  });
+
   late MemorySnapshotCache cache;
   late MemorySnapshotCache vault;
   setUp(() {
@@ -114,19 +124,23 @@ void main() {
   // Owner, 2026-12-22: after the code and before the app, a welcome only.
   testWidgets('signed in with the code, he is welcomed by his name before the app', (tester) async {
     _Session.started = 0;
-    // A tall phone, where the welcome has room to spare.
-    tester.view.physicalSize = const Size(430, 900);
+    // A phone where the height sets the size of the welcome, with a bar at
+    // the bottom of the screen.
+    tester.view.physicalSize = const Size(430, 800);
     tester.view.devicePixelRatio = 1;
+    tester.view.viewPadding = const FakeViewPadding(bottom: 34);
     addTearDown(tester.view.reset);
     await pump(tester, home: const _Session());
     await askCode(tester, '0910000000');
-    // The keyboard is up for the code, and goes down as the welcome comes.
+    // The keyboard is up for the code (over the bar), and goes down as the
+    // welcome comes.
     tester.view.viewInsets = const FakeViewPadding(bottom: 320);
-    addTearDown(tester.view.resetViewInsets);
+    tester.view.padding = FakeViewPadding.zero;
     await tester.enterText(find.byKey(const Key('login-code')), '123456');
     await step(tester);
     final verseAt = tester.getTopLeft(find.byKey(const Key('welcome-verse')));
     tester.view.resetViewInsets();
+    tester.view.padding = const FakeViewPadding(bottom: 34);
     await step(tester);
     expect(tester.getTopLeft(find.byKey(const Key('welcome-verse'))), verseAt, reason: 'it does not slide down');
 
@@ -134,7 +148,19 @@ void main() {
     expect(find.text(WelcomeScreen.welcome), findsOneWidget);
     expect(find.text('يا مدير'), findsOneWidget, reason: 'the name the account signed in with');
     expect(find.text(WelcomeScreen.maker), findsOneWidget);
-    expect(find.text('${WelcomeScreen.charity}\n${WelcomeScreen.prayer}'), findsOneWidget);
+    // Owner, 2026-12-23: the verse between the basmala and «صدق الله العظيم»,
+    // and his words at the bottom.
+    for (final words in [
+      WelcomeScreen.basmala,
+      WelcomeScreen.sadaqa,
+      WelcomeScreen.loyalty,
+      WelcomeScreen.madeBy,
+      WelcomeScreen.charity,
+      WelcomeScreen.prayer,
+    ]) {
+      expect(find.text(words), findsOneWidget, reason: words);
+    }
+    expect(tester.getBottomLeft(find.text(WelcomeScreen.prayer)).dy, lessThanOrEqualTo(800 - 34), reason: 'all on the screen');
     // The app is already there under it, reading the tree.
     expect(_Session.started, 1);
 
@@ -193,7 +219,81 @@ void main() {
   testWidgets('a saved valid token skips login', (tester) async {
     await pump(tester, savedToken: 'saved');
     expect(find.text('HOME'), findsOneWidget);
-    expect(find.byKey(const Key('welcome-enter')), findsNothing, reason: 'the welcome follows the code only');
+    expect(find.byKey(const Key('welcome-enter')), findsNothing, reason: 'tests open without the welcome');
+  });
+
+  // Owner, 2026-12-23: the welcome each time the app opens, not only after
+  // the code.
+  testWidgets('each opening of the app with a saved session shows the welcome first', (tester) async {
+    AuthGate.welcomeAtLaunch = true;
+    addTearDown(() => AuthGate.welcomeAtLaunch = false);
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(tester, savedToken: 'saved');
+    expect(find.byKey(const Key('welcome-enter')), findsOneWidget);
+    expect(find.byKey(const Key('login-submit')), findsNothing, reason: 'no new code');
+
+    await tester.tap(find.byKey(const Key('welcome-enter')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('welcome-enter')), findsNothing);
+    expect(find.text('HOME'), findsOneWidget);
+
+    // Back to the app from another, the session is checked again: no welcome.
+    await auth.recheck();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('welcome-enter')), findsNothing);
+  });
+
+  group('the welcome is laid out for the screen:', () {
+    Future<void> show(WidgetTester tester, Size size, {EdgeInsets safe = EdgeInsets.zero, double letters = 1}) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = FakeViewPadding(top: safe.top, bottom: safe.bottom);
+      tester.view.viewPadding = FakeViewPadding(top: safe.top, bottom: safe.bottom);
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = letters;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final tokens = MemoryTokenStore();
+      await tokens.write('t');
+      final auth = AuthStore(FakeAuthApi()..meOverride = {...meFor('member'), 'name': 'يعقوب المهدي عبدالله أبوفراج'}, tokens);
+      await auth.bootstrap();
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: auth,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Directionality(textDirection: TextDirection.rtl, child: WelcomeScreen(onEnter: () {})),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    double scrolls(WidgetTester tester) => tester.state<ScrollableState>(find.byType(Scrollable)).position.maxScrollExtent;
+
+    testWidgets('on an iPhone 16 Pro Max all of it is on the screen, drawn at its own size', (tester) async {
+      await show(tester, const Size(440, 956), safe: const EdgeInsets.only(top: 62, bottom: 34));
+      expect(tester.takeException(), isNull);
+      expect(scrolls(tester), 0);
+      expect(tester.getBottomLeft(find.text(WelcomeScreen.prayer)).dy, lessThanOrEqualTo(956 - 34));
+      expect(tester.getSize(find.byType(Image)).width, closeTo(100, 0.5), reason: 'the size it was laid out for');
+    });
+
+    testWidgets('a smaller phone has the same picture, smaller in step', (tester) async {
+      await show(tester, const Size(360, 640), safe: const EdgeInsets.only(top: 24));
+      expect(tester.takeException(), isNull);
+      expect(scrolls(tester), 0);
+      final logo = tester.getSize(find.byType(Image)).width;
+      expect(logo, closeTo(100 * WelcomeScreen.scaleFor(const Size(360, 616)), 0.5));
+    });
+
+    testWidgets('a small phone with large letters scrolls, and nothing is cut', (tester) async {
+      await show(tester, const Size(360, 640), letters: 1.3);
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text(WelcomeScreen.prayer), 200);
+      expect(find.text(WelcomeScreen.prayer), findsOneWidget);
+    });
   });
 
   testWidgets('a saved expired token goes to login', (tester) async {

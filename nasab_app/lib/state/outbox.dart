@@ -34,6 +34,9 @@ enum OpKind {
   deleteEvent(OpRecord.event),
   createUser(OpRecord.user, creates: true),
   updateUser(OpRecord.user),
+
+  /// Deletes the account (owner, 2026-12-23); `name` only names it here.
+  deleteUser(OpRecord.user),
   setPrivacy(OpRecord.none),
   changePassword(OpRecord.none),
   uploadImage(OpRecord.image, creates: true, media: true),

@@ -92,6 +92,7 @@ Route::prefix('v1')->group(function () {
         Route::get('users', [UserController::class, 'index']);
         Route::post('users', [UserController::class, 'store']);
         Route::put('users/{user}', [UserController::class, 'update'])->whereNumber('user');
+        Route::delete('users/{user}', [UserController::class, 'destroy'])->whereNumber('user');
         Route::get('users/{user}/activity', [UserController::class, 'activity'])->whereNumber('user');
 
         // المحادثات: polled every second or two while open, so a limit of its own.

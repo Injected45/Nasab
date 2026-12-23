@@ -135,6 +135,10 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
   - Phones are kept in one form, `+2189XXXXXXXX` (`Phone::normalize` and `normalizePhone` in the app are twins). There are no passwords to change.
   - The password route `/auth/login` answers only where `config('nasab.password_login')` allows it (the debug auto-login).
 - **Account activity:** `users.last_seen_at` is stamped by the `RecordLastSeen` middleware (at most every 5 minutes; the app syncs on resume). `GET /users/{id}/activity` (super admin) merges the account's audit rows, the changes it proposed and the events it posted (`UserActivity`), with field names only, never values.
+- **Deleting an account (owner, 2026-12-23):** «حذف المستخدم» in the account's form (super admin, never his own: «لا يمكنك حذف حسابك.»). `DELETE /users/{id}` stops it, revokes its tokens and sign-in codes, empties its phone and sets `users.removed_at`. No person and no tree version is touched.
+  - The app closes for him at its next call (401). It opens again only if he is registered anew, which makes a new account: his old chats and suggestions stay with the hidden one.
+  - The row stays, so its name stays on what it wrote. It is not `SoftDeletes` on purpose: a global scope would empty those names. So every list of accounts filters `removed_at` itself (the index and `/offline`); sign-in and chat already need `is_active`.
+  - A removed account answers 404 to `PUT`/`DELETE`. In the app it is `OpKind.deleteUser` (`FamilyStore.deleteAccount`).
 - **The shorter app (owner, 2026-12-23):** `users.simple_ui`.
   - It is on for every new account: the column defaults to true, and the accounts there before were set to false. The users form has a switch per account («الواجهة المختصرة»).
   - It hides the «الرئيسية» tab, so the tree is the first tab (`HomeShell`). In «الإدارة» it hides «صلاحياتك», «الخصوصية» and «التصدير والنسخ الاحتياطي», and the family's notices (`FamilyEventsCard`) move there.
@@ -164,7 +168,7 @@ The app holds the whole tree on the device:
 Changing a user's role, person or what he sees does not sign him out (owner, 2026-12-22: no new WhatsApp code for it).
 - `UserController::update` raises his `users.tree_reset_version` (`TreeVersion::bump()`), so his devices' old deltas answer 410 on the same session.
 - On that 410 the app first reads `/me` again (`FamilyStore.checkAccount` → `AuthStore.recheck`), and it does so on every return to the app too, so a pull, a resume or a restart is enough. When `Me.cacheOwner` differs, `SessionScope` hands it to `FamilyStore.adopt`, which reads the tree and the offline lists once under the new account, in place. No screen is closed, because a form may still be awaiting its write. The outbox stays.
-- Only deactivating an account revokes its tokens.
+- Only deactivating or deleting an account revokes its tokens.
 
 **A snapshot/delta row carries every field of the person card except the private ones** (`phone`, `national_id`), the narration, the source pictures (`images`) and `can`. The app keeps the row as the person's record, and screens read from it: the Prophet's chart reads his foster brothers from `bio`, and the info panel reads `birth_place` and `burial_place`. A row without them once emptied those screens while the card still looked right.
 - `PersonLiteResource` (backend) and `Person.toApiLite()` (app) must list the same fields. `TreeSyncTest` pins the backend side: a new card field has to be added to the row or listed there as card-only.
@@ -238,9 +242,10 @@ Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Ara
   - The home shell has 5 tabs (dashboard, tree, kinship, chat, admin); the shorter app has 4, without the dashboard. The tree tab includes the large `person_chart.dart`.
   - The tree tab has a «بحث» button (`tree-search`, in `HomeShell`, outside the page, which reopens where it was left). It pushes `TreeSearchScreen` (`person_search.dart`), the home page's search on a page of its own (owner, 2026-12-23: the shorter app had no search). Both use `PersonSearchResults`.
   - Pushed screens: person detail, person form, users, login, splash.
-  - The welcome (`welcome_screen.dart`, owner 2026-12-22) has the verse, «مرحباً بك في تطبيق نسب يا <the account's name>» and the maker's credit at the bottom.
-    - It shows only after a sign-in by code: `AuthGate` lays it over the app, which loads the tree behind it, until «دخول».
-    - Opening with a saved session never shows it.
+  - The welcome (`welcome_screen.dart`, owner 2026-12-22) has the verse between «بسم الله الرحمن الرحيم» and «صدق الله العظيم» (owner, 2026-12-23), «مرحباً بك في تطبيق نسب يا <the account's name>», and at the bottom the owner's own words on who made the app and for whom, kept as he wrote them («أبوفراج» is always one word).
+    - It shows after a sign-in by code and every time the app opens with a saved session (owner, 2026-12-23): `AuthGate` lays it over the app, which loads the tree behind it, until «دخول». Not on a return from another app, nor when `/me` is read again.
+    - Drawn in relief (gold rims, metal lettering, shadows) and laid out for an iPhone 16 Pro Max (`WelcomeScreen.designSize`): every size is multiplied by `scaleFor` the screen, so another phone shows the same picture in step; too small even so, it scrolls.
+    - Tests open the app without it: `test/flutter_test_config.dart` sets `AuthGate.welcomeAtLaunch = false`, and the welcome's own tests turn it on. They load the Amiri font, or the test font's wide boxes break the lines.
   - The person card trusts the server's `can{update, direct, add_child, reason}`.
   - Edits send only `Person.changedFields()`, which never includes masked fields, so a hidden phone or national number can't be overwritten.
 - `state/ui_memory.dart`: remembers UI state (last tab, expanded branches) in shared_preferences.

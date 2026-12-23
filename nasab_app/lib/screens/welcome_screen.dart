@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,10 +7,15 @@ import '../state/auth_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/logo.dart';
 
-/// Shown once after signing in with the WhatsApp code, before the app
-/// (owner, 2026-12-22): the verse, a welcome by the account's name, and who
-/// made the app. Only a welcome: it does nothing but lead into the app, which
-/// [AuthGate] keeps loading the tree behind it.
+/// Shown each time the app opens, and after signing in with the WhatsApp code
+/// (owner, 2026-12-22 and 2026-12-23): the verse between «بسم الله الرحمن
+/// الرحيم» and «صدق الله العظيم», a welcome by the account's name, and who made
+/// the app and for whom. Only a welcome: it does nothing but lead into the app,
+/// which [AuthGate] keeps loading the tree behind it.
+///
+/// Drawn in relief (owner, 2026-12-23), and laid out for the screen of an
+/// iPhone 16 Pro Max: on another phone everything is the same picture, larger
+/// or smaller in step (see [scaleFor]).
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, required this.onEnter});
   final VoidCallback onEnter;
@@ -21,92 +28,36 @@ class WelcomeScreen extends StatelessWidget {
   /// The verse in three lines, broken where its pauses are (before each
   /// «إِنَّ»), so no word is left alone on a line.
   static final verseLines = verse.replaceAll(' إِنَّ ', '\nإِنَّ ');
+
+  /// Above the verse and right under it (owner, 2026-12-23).
+  static const basmala = 'بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ';
+  static const sadaqa = 'صَدَقَ اللَّهُ الْعَظِيمُ';
   static const welcome = 'مرحباً بك في تطبيق نسب';
-  static const madeBy = 'هذا العمل من إنتاج';
+
+  /// The words at the bottom as the owner wrote them (2026-12-23), in his
+  /// lines; «أبوفراج» is written as one word, as always.
+  static const loyalty = 'وفاءً لوالدي وبرًّا به بعد وفاته';
+  static const madeBy = 'هذا التطبيق من إعداد وإنتاج';
   static const maker = 'م. المهدي عبدالله محمد أبوفراج';
-  static const charity = 'صدقة جارية على روح والدي';
-  static const prayer = 'أسألكم الدعاء له';
+  static const charity =
+      'أقدّمه صدقةً جاريةً عن والدي عبدالله محمد أبوفراج رحمه الله\n'
+      'مؤسّس هذه الشجرة المباركة في الأول من مارس عام 1978م\n'
+      'وأسأل الله أن يتقبّله ويجعله في ميزان حسناته وأن يجزيه عنّا خير الجزاء.';
+  static const prayer = 'فلا تنسوه من صالح دعائكم بالرحمة والمغفرة.';
+
+  /// The screen it is drawn for: an iPhone 16 Pro Max, inside its safe area.
+  static const designSize = Size(440, 860);
+
+  /// How much larger or smaller than on [designSize] everything is drawn in a
+  /// box of [size]: the whole picture keeps its proportions and fits, and on a
+  /// screen too small even at the least it scrolls.
+  static double scaleFor(Size size) =>
+      math.min(size.width / designSize.width, size.height / designSize.height).clamp(0.62, 1.2);
 
   @override
   Widget build(BuildContext context) {
     // Read without `!`: a sign-out empties it while this is still on screen.
     final name = context.select<AuthStore, String>((a) => a.me?.name.trim() ?? '');
-    const soft = Color(0xFFD6EBE2);
-
-    final greeting = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const NasabLogo(size: 70),
-        const SizedBox(height: 20),
-        Container(
-          key: const Key('welcome-verse'),
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.gold400.withValues(alpha: 0.55)),
-          ),
-          // Smaller rather than broken again on a narrow phone with large
-          // letters.
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              verseLines,
-              textAlign: TextAlign.center,
-              style: AppTheme.naskh(size: 22, color: Colors.white, height: 1.85),
-            ),
-          ),
-        ),
-        const SizedBox(height: 22),
-        Text(
-          welcome,
-          textAlign: TextAlign.center,
-          style: AppTheme.brand(context, size: 26, color: Colors.white),
-        ),
-        if (name.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          // A four-part name stays on one line, smaller if need be, so the
-          // credit below fits on the screen.
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text('يا $name', key: const Key('welcome-name'), style: AppTheme.brand(context, size: 23)),
-          ),
-        ],
-        const SizedBox(height: 22),
-        SizedBox(
-          width: 220,
-          child: FilledButton.icon(
-            key: const Key('welcome-enter'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.gold500,
-              foregroundColor: AppColors.emerald950,
-            ),
-            onPressed: onEnter,
-            icon: const Icon(Icons.login_rounded),
-            label: const Text('دخول'),
-          ),
-        ),
-      ],
-    );
-
-    final credit = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SizedBox(height: 16),
-        Container(width: 56, height: 1.2, color: AppColors.gold400.withValues(alpha: 0.6)),
-        const SizedBox(height: 12),
-        const Text(madeBy, style: TextStyle(color: soft, fontSize: 12.5)),
-        const SizedBox(height: 2),
-        Text(maker, textAlign: TextAlign.center, style: AppTheme.naskh(size: 17, color: AppColors.gold400)),
-        const SizedBox(height: 4),
-        const Text(
-          '$charity\n$prayer',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: soft, fontSize: 13, height: 1.6),
-        ),
-      ],
-    );
 
     return Scaffold(
       // It opens as the keyboard of the code closes: laid out for the whole
@@ -114,32 +65,322 @@ class WelcomeScreen extends StatelessWidget {
       resizeToAvoidBottomInset: false,
       body: Container(
         decoration: const BoxDecoration(gradient: AppColors.heroGradient),
+        // The bottom of the safe area stays counted while the keyboard is up,
+        // or the scale would change, and the picture move, as it goes down.
         child: SafeArea(
+          maintainBottomViewPadding: true,
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              // The greeting in the middle and the credit at the bottom of the
-              // screen; on a small phone with large letters it scrolls. Laid
-              // out, not measured beforehand: a measure counts the shrunk
+              constraints: const BoxConstraints(maxWidth: 480),
+              // Laid out, not measured beforehand: a measure counts the shrunk
               // lines at full size and pushed the credit off the screen.
               child: LayoutBuilder(
-                builder: (context, c) => SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: c.maxHeight),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [const SizedBox.shrink(), greeting, credit],
+                builder: (context, c) {
+                  final s = scaleFor(c.biggest);
+                  return SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: c.maxHeight),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(24 * s, 10 * s, 24 * s, 12 * s),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _Top(s: s),
+                            _Greeting(s: s, name: name, onEnter: onEnter),
+                            _Credit(s: s),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+const _lightGold = Color(0xFFFFF0B8);
+const _darkGold = Color(0xFF8A6415);
+const _soft = Color(0xFFD6EBE2);
+
+/// Gold letters in relief: a metal from light to dark down each line, a lit
+/// edge above and a dark one below, and a shadow on the ground. In a
+/// [RepaintBoundary] of its own, so that the metal is laid on the letters and
+/// not on wherever they stand on the screen.
+class _GoldText extends StatelessWidget {
+  const _GoldText(this.text, {required this.size, required this.s, this.height = 1.5, this.textKey});
+  final String text;
+  final double size;
+  final double s;
+  final double height;
+  final Key? textKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = MediaQuery.textScalerOf(context).scale(size) * height;
+    final metal = const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [_lightGold, AppColors.gold400, AppColors.gold600],
+      stops: [0.15, 0.55, 0.95],
+      tileMode: TileMode.repeated,
+    ).createShader(Rect.fromLTWH(0, 0, 1, line));
+    return RepaintBoundary(
+      child: Text(
+        text,
+        key: textKey,
+        textAlign: TextAlign.center,
+        style: AppTheme.naskh(size: size, height: height).copyWith(
+          foreground: Paint()..shader = metal,
+          shadows: [
+            Shadow(color: _lightGold.withValues(alpha: 0.55), offset: Offset(0, -0.7 * s)),
+            Shadow(color: const Color(0xFF3B2705), offset: Offset(0, 1.3 * s)),
+            Shadow(color: Colors.black.withValues(alpha: 0.5), offset: Offset(0, 3 * s), blurRadius: 6 * s),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The logo, and the verse on its raised plaque.
+class _Top extends StatelessWidget {
+  const _Top({required this.s});
+  final double s;
+
+  @override
+  Widget build(BuildContext context) {
+    final logo = 100 * s;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // The logo set in a gold frame, standing off the page.
+        Container(
+          padding: EdgeInsets.all(3 * s),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(logo * 0.26),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [_lightGold, AppColors.gold500, _darkGold],
+            ),
+            boxShadow: [
+              BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 22 * s, offset: Offset(0, 12 * s)),
+              BoxShadow(color: AppColors.gold400.withValues(alpha: 0.22), blurRadius: 26 * s),
+            ],
+          ),
+          child: NasabLogo(size: logo),
+        ),
+        SizedBox(height: 22 * s),
+        _Plaque(s: s),
+      ],
+    );
+  }
+}
+
+/// The verse on a raised plaque: a gold rim lit from above, a face that falls
+/// from light to dark, a fine line cut inside it, and a shadow under it all.
+class _Plaque extends StatelessWidget {
+  const _Plaque({required this.s});
+  final double s;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = 24 * s;
+    return Container(
+      key: const Key('welcome-verse'),
+      width: double.infinity,
+      padding: EdgeInsets.all(2.6 * s),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(r),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [_lightGold, AppColors.gold500, _darkGold, AppColors.gold400],
+          stops: [0, 0.35, 0.75, 1],
+        ),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 30 * s, offset: Offset(0, 16 * s)),
+          BoxShadow(color: AppColors.gold400.withValues(alpha: 0.16), blurRadius: 34 * s, spreadRadius: 1 * s),
+        ],
+      ),
+      child: Container(
+        padding: EdgeInsets.all(7 * s),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(r - 2.6 * s),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1F6E52), AppColors.emerald800, Color(0xFF052A1D)],
+          ),
+        ),
+        // Light falling on the upper part of the face.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(r - 2.6 * s),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: const Alignment(0, -0.1),
+            colors: [Colors.white.withValues(alpha: 0.12), Colors.white.withValues(alpha: 0)],
+          ),
+        ),
+        child: Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(horizontal: 12 * s, vertical: 14 * s),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(r - 9 * s),
+            border: Border.all(color: AppColors.gold400.withValues(alpha: 0.4), width: math.max(1, 1.1 * s)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _GoldText(WelcomeScreen.basmala, size: 23 * s, s: s, height: 1.6),
+              SizedBox(height: 4 * s),
+              // Smaller rather than broken again on a narrow phone with large
+              // letters.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  WelcomeScreen.verseLines,
+                  textAlign: TextAlign.center,
+                  style: AppTheme.naskh(size: 27 * s, color: Colors.white, height: 1.8).copyWith(
+                    shadows: [
+                      Shadow(color: Colors.black.withValues(alpha: 0.6), offset: Offset(0, 2 * s), blurRadius: 4 * s),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: 4 * s),
+              _GoldText(WelcomeScreen.sadaqa, size: 19 * s, s: s, height: 1.6),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The welcome by name and the way in.
+class _Greeting extends StatelessWidget {
+  const _Greeting({required this.s, required this.name, required this.onEnter});
+  final double s;
+  final String name;
+  final VoidCallback onEnter;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(18 * s);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 18 * s),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            WelcomeScreen.welcome,
+            textAlign: TextAlign.center,
+            style: AppTheme.brand(context, size: 31 * s, color: Colors.white).copyWith(
+              shadows: [
+                Shadow(color: Colors.black.withValues(alpha: 0.55), offset: Offset(0, 2.5 * s), blurRadius: 5 * s),
+              ],
+            ),
+          ),
+          if (name.isNotEmpty) ...[
+            SizedBox(height: 6 * s),
+            // A four-part name stays on one line, smaller if need be.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _GoldText('يا $name', size: 26 * s, s: s, height: 1.35, textKey: const Key('welcome-name')),
+            ),
+          ],
+          SizedBox(height: 22 * s),
+          // A gold button that stands off the page.
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFFF6D886), AppColors.gold500, Color(0xFFA8781F)],
+              ),
+              border: Border.all(color: _lightGold.withValues(alpha: 0.7), width: 1),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 16 * s, offset: Offset(0, 8 * s)),
+              ],
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: const Key('welcome-enter'),
+                borderRadius: radius,
+                onTap: onEnter,
+                child: SizedBox(
+                  width: 250 * s,
+                  height: 56 * s,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.login_rounded, size: 24 * s, color: AppColors.emerald950),
+                      SizedBox(width: 10 * s),
+                      Text(
+                        'دخول',
+                        style: AppTheme.naskh(size: 21 * s, color: AppColors.emerald950, height: 1.2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Who made the app and for whom, at the bottom of the screen.
+class _Credit extends StatelessWidget {
+  const _Credit({required this.s});
+  final double s;
+
+  @override
+  Widget build(BuildContext context) {
+    // Never so small that it cannot be read: a narrow phone breaks the line.
+    final small = math.max(12.0, 14 * s);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 70 * s,
+          height: 1.4 * s,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(colors: [Color(0x00E7BE5B), AppColors.gold400, Color(0x00E7BE5B)]),
+          ),
+        ),
+        SizedBox(height: 12 * s),
+        Text(
+          WelcomeScreen.loyalty,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: _soft, fontSize: small + 0.5, height: 1.6),
+        ),
+        Text(
+          WelcomeScreen.madeBy,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: _soft, fontSize: small, height: 1.6),
+        ),
+        SizedBox(height: 2 * s),
+        _GoldText(WelcomeScreen.maker, size: math.max(16, 20 * s), s: s),
+        SizedBox(height: 4 * s),
+        Text(
+          WelcomeScreen.charity,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: _soft, fontSize: small, height: 1.65),
+        ),
+        SizedBox(height: 10 * s),
+        _GoldText(WelcomeScreen.prayer, size: math.max(15, 18 * s), s: s),
+      ],
     );
   }
 }

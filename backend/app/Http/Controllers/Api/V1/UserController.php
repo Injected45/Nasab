@@ -14,6 +14,7 @@ use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -39,7 +40,7 @@ class UserController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        return UserResource::collection(User::query()->with(['branchRoot', 'viewRoot', 'viewBranch'])->orderBy('name')->paginate(100));
+        return UserResource::collection(User::query()->whereNull('removed_at')->with(['branchRoot', 'viewRoot', 'viewBranch'])->orderBy('name')->paginate(100));
     }
 
     public function activity(Request $request, User $user, UserActivity $activity): JsonResponse
@@ -64,6 +65,7 @@ class UserController extends Controller
     public function update(Request $request, User $user): UserResource
     {
         $this->authorizeAdmin($request);
+        abort_if($user->removed_at !== null, 404);
         $data = $this->validated($request, $user);
         $role = isset($data['role']) ? Role::from($data['role']) : $user->role;
 
@@ -97,6 +99,31 @@ class UserController extends Controller
         });
 
         return new UserResource($user->fresh()->load(['branchRoot', 'viewRoot', 'viewBranch']));
+    }
+
+    /**
+     * Deletes an account (owner, 2026-12-23): it is stopped and signed out on
+     * every device, so the app closes for him and opens again only if he is
+     * registered anew; its phone is freed for that. Nothing of the tree moves.
+     * The row stays (removed_at), so that its name stays on what it wrote.
+     */
+    public function destroy(Request $request, User $user): Response
+    {
+        $this->authorizeAdmin($request);
+        abort_if($user->removed_at !== null, 404);
+        if ($user->id === $request->user()->id) {
+            throw ValidationException::withMessages(['user' => 'لا يمكنك حذف حسابك.']);
+        }
+
+        DB::transaction(function () use ($request, $user) {
+            $before = $user->attributesToArray();
+            $user->tokens()->delete();
+            DB::table('login_codes')->where('user_id', $user->id)->delete();
+            $user->forceFill(['is_active' => false, 'removed_at' => now(), 'phone' => null])->save();
+            $this->audit->log($request->user(), 'user.deleted', $user, before: $before, after: $user->attributesToArray());
+        });
+
+        return response()->noContent();
     }
 
     private function validated(Request $request, ?User $user): array

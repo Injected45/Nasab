@@ -409,6 +409,7 @@ abstract class FamilyRepository {
   Future<ExportJob> exportStatus(int id);
   Future<UserAccount> createUser(Map<String, dynamic> fields, {String? key});
   Future<UserAccount> updateUser(int id, Map<String, dynamic> fields, {String? key});
+  Future<void> deleteUser(int id, {String? key});
 
   // «مقترحاتي» and «مقترحات الأعضاء»; the lists come in the [OfflinePack].
 

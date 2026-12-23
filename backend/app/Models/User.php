@@ -18,6 +18,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property ?int $view_root_person_id
  * @property ?int $view_branch_person_id one of his line up to the ceiling whose whole offspring he sees too; null: his own (TreeScope)
  * @property bool $is_active
+ * @property ?\Illuminate\Support\Carbon $removed_at deleted by the administration (owner, 2026-12-23): stopped, its phone emptied, out of every list; the row stays for its name on what it wrote
  * @property int $tree_reset_version deltas of this account from before it answer 410: raised when what it is changes, instead of signing it out
  */
 class User extends Authenticatable
@@ -62,6 +63,7 @@ class User extends Authenticatable
             'view_branch_person_id' => 'integer',
             'tree_reset_version' => 'integer',
             'simple_ui' => 'boolean',
+            'removed_at' => 'datetime',
         ];
     }
 

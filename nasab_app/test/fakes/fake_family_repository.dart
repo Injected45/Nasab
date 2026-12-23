@@ -758,4 +758,13 @@ class FakeFamilyRepository implements FamilyRepository {
     accounts = [for (final a in accounts) a.id == id ? u : a];
     return u;
   });
+
+  @override
+  Future<void> deleteUser(int id, {String? key}) => _once(key, () async {
+    if (!accounts.any((u) => u.id == id)) throw _notFound;
+    if (id == accountId) throw const ApiException(422, 'لا يمكنك حذف حسابك.');
+    writes.add({'deleted_user': id});
+    accounts = [for (final a in accounts) if (a.id != id) a];
+    return true;
+  });
 }

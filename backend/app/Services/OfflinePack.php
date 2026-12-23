@@ -135,14 +135,14 @@ class OfflinePack
 
     private function users(Request $request): array
     {
-        return User::query()->with(['branchRoot', 'viewRoot', 'viewBranch'])->orderBy('name')->get()
+        return User::query()->whereNull('removed_at')->with(['branchRoot', 'viewRoot', 'viewBranch'])->orderBy('name')->get()
             ->map(fn (User $u) => (new UserResource($u))->toArray($request))
             ->all();
     }
 
     private function activities(): array
     {
-        return User::query()->orderBy('id')->get()
+        return User::query()->whereNull('removed_at')->orderBy('id')->get()
             ->map(fn (User $u) => ['user_id' => $u->id, ...$this->activity->for($u)])
             ->filter(fn (array $a) => $a['data'] !== [])
             ->values()
