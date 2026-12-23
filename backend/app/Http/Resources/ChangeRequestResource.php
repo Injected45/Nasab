@@ -2,14 +2,17 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\ChangeRequestType;
 use App\Models\ChangeRequest;
+use App\Models\Marriage;
 use App\Models\Person;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A queued change. `current` (the person's present values of the changed
- * fields, for a diff view) is only given to approvers: it may hold phone.
+ * fields, for a diff view) is only given to approvers: it may hold phone. For
+ * a wife's name, the marriage's present values.
  *
  * @mixin ChangeRequest
  */
@@ -37,7 +40,12 @@ class ChangeRequestResource extends JsonResource
 
     private function current(): ?array
     {
-        if ($this->person_id === null) {
+        if ($this->type === ChangeRequestType::WifeEdit) {
+            $marriage = Marriage::withTrashed()->find($this->payload['marriage_id'] ?? null);
+
+            return $marriage === null ? null : $marriage->only(array_diff(array_keys($this->payload), ['marriage_id']));
+        }
+        if ($this->person_id === null || $this->type === ChangeRequestType::WifeAdd) {
             return null;
         }
         $person = Person::withTrashed()->find($this->person_id);

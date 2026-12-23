@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
 import '../domain/genealogy.dart';
+import '../domain/permissions.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
 import '../models/stage.dart';
@@ -14,8 +15,14 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
 import '../widgets/person_picker.dart';
+import 'family_edit_screen.dart';
 
 /// Add a new person (child of [fatherId]) or edit [editing].
+///
+/// A member's «اقتراح تعديل» (owner, 2026-12-23) keeps the person where he is:
+/// his father, stage and batn are not in it, and moving him stays with the
+/// administration. In their place, «الأسرة» opens the family editor, where he
+/// proposes a son, a daughter or a wife and corrects their names.
 class PersonFormScreen extends StatefulWidget {
   const PersonFormScreen({super.key, this.fatherId, this.editing, this.stage});
   final int? fatherId;
@@ -346,6 +353,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       marriages.add(stored);
     }
     final direct = store.role.canDirectEdit;
+    final placed = _isEdit && !direct;
+    final family = placed && canAddChild(store.role, widget.editing!, store.genealogy, branchRootId: store.branchRootId).ok;
     // a woman chosen here is the mother (the father is then not recorded)
     final parentIsMother =
         store.genealogy.byId(_fatherId)?.gender == Gender.female;
@@ -423,6 +432,30 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                 ],
               ),
             ),
+            if (family) ...[
+              gap,
+              SectionCard(
+                title: 'الأسرة',
+                icon: Icons.family_restroom_rounded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'أضف ابناً أو بنتاً أو زوجة، أو صحّح أسماءهم. يُرسل كل طلب للإدارة وحده.',
+                      style: TextStyle(color: AppColors.ink700, fontSize: 13),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const Key('form-family'),
+                      onPressed: () => openFamilyEdit(context, widget.editing!.id),
+                      icon: const Icon(Icons.family_restroom_rounded),
+                      label: const Text('الأبناء والبنات والزوجات'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (!placed) ...[
             gap,
             SectionCard(
               title: 'الموقع في الشجرة',
@@ -506,6 +539,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                 ],
               ),
             ),
+            ],
             gap,
             SectionCard(
               title: 'التواريخ والأماكن',

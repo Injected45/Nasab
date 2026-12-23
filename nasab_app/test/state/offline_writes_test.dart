@@ -339,6 +339,36 @@ void main() {
     expect(repo.writes.where((w) => w.containsKey('create')), hasLength(1));
   });
 
+  // Owner, 2026-12-23: «اظافة وتعديل اسم زوجته او زوجة ثانية».
+  test("a member's wife and her corrected name wait for the connection, then for approval", () async {
+    final s = await openThenLoseConnection(role: 'member', branchRoot: 4);
+    final wives = s.genealogy.marriagesOf(6).length;
+    final added = await s.addWife(husbandId: 6, wifeName: 'سعاد', originType: Marriage.outsideLabel, wifeInfo: 'القبيلة: العواقير');
+    expect((added.ok, added.queued, added.message), (true, true, kProposalSavedOnDevice));
+    final m = s.genealogy.marriageById(103)!;
+    final renamed = await s.renameWife(m, 'كريمة');
+    expect((renamed.ok, renamed.queued, renamed.message), (true, true, kProposalSavedOnDevice));
+    expect(s.genealogy.marriagesOf(6).length, wives, reason: 'it shows once approved');
+    expect(s.genealogy.marriageById(103)!.wifeName, m.wifeName);
+    expect(s.unsentCount, 2);
+
+    // What is written about her, and her own record, stay with direct writers.
+    expect(await s.setWifeInfo(m, 'أ'), isA<StoreResult>().having((r) => (r.ok, r.message), 'r', (false, kWifeDirectOnly)));
+    // Outside his branch: refused at once.
+    expect((await s.addWife(husbandId: 8, wifeName: 'هند', originType: Marriage.outsideLabel)).ok, isFalse);
+    expect(s.unsentCount, 2);
+
+    repo.queueWrites = true;
+    await reconnect(s);
+    expect(s.unsent, isEmpty);
+    expect(repo.writes.where((w) => w.containsKey('propose_wife')).single, {
+      'propose_wife': 6,
+      'fields': {'wife_name': 'سعاد', 'origin_type': 'outside', 'wife_info': 'القبيلة: العواقير'},
+    });
+    expect(repo.writes.where((w) => w.containsKey('propose_marriage')).single['fields'], {'wife_name': 'كريمة'});
+    expect(repo.marriages.values.where((x) => x.husbandId == 6), hasLength(wives));
+  });
+
   test('a supervisor is told at once that a person is outside the branch', () async {
     final s = await openThenLoseConnection(role: 'branch_supervisor', branchRoot: 4);
     final out = await s.addPerson(const Person(id: 0, firstName: 'يوسف', fatherId: 9));

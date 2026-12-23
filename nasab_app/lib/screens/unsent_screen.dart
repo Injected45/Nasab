@@ -90,10 +90,19 @@ class _UnsentTile extends StatelessWidget {
         return 'اعتماد طلب: ${_adding(store, f)}';
       case OpKind.approveEdit:
         return 'اعتماد طلب: تعديل «${_name(store, op.id)}»';
+      case OpKind.approveWifeAdd:
+        return 'اعتماد طلب: إضافة الزوجة «${f['wife_name']}» إلى ${_name(store, f['husband_id'])}';
+      case OpKind.approveWifeEdit:
+        return 'اعتماد طلب: تعديل اسم الزوجة «${store.genealogy.marriageById(op.id)?.wifeName ?? '—'}»';
       case OpKind.rejectRequest:
         final r = store.requestById(op.id);
         if (r == null) return 'رفض طلب';
-        return 'رفض طلب: ${r.kind == RequestKind.add ? _adding(store, r.payload) : 'تعديل «${_name(store, r.personId)}»'}';
+        return 'رفض طلب: ${switch (r.kind) {
+          RequestKind.add => _adding(store, r.payload),
+          RequestKind.edit => 'تعديل «${_name(store, r.personId)}»',
+          RequestKind.wifeAdd => 'إضافة الزوجة «${r.payload['wife_name']}» إلى ${_name(store, r.personId)}',
+          RequestKind.wifeEdit => 'تعديل اسم الزوجة «${store.genealogy.marriageById(r.payload['marriage_id'] as int?)?.wifeName ?? '—'}»',
+        }}';
       case OpKind.postEvent:
         return 'نشر إشعار «${f['title']}»';
       case OpKind.deleteEvent:
@@ -162,7 +171,7 @@ class _UnsentTile extends StatelessWidget {
     final store = context.watch<FamilyStore>();
     const small = TextStyle(color: AppColors.ink500, fontSize: 13);
     final conflict = op.current != null;
-    final edit = op.kind.versioned || op.kind == OpKind.approveEdit;
+    final edit = op.kind.versioned || op.kind == OpKind.approveEdit || op.kind == OpKind.approveWifeEdit;
     final account = op.kind == OpKind.updateUser ? {for (final k in op.fields.keys) ?_accountFields[k]}.toList() : const <String>[];
     return Container(
       padding: const EdgeInsets.all(12),

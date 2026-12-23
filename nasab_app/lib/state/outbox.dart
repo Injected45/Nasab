@@ -29,6 +29,11 @@ enum OpKind {
   /// shows the result however long the approval waits.
   approveAdd(OpRecord.person, creates: true),
   approveEdit(OpRecord.person),
+
+  /// A member's wife: added to `husband_id`, or her `wife_name` corrected in
+  /// the marriage [PendingOp.id] (owner, 2026-12-23).
+  approveWifeAdd(OpRecord.marriage, creates: true),
+  approveWifeEdit(OpRecord.marriage),
   rejectRequest(OpRecord.request),
   postEvent(OpRecord.event, creates: true),
   deleteEvent(OpRecord.event),
@@ -65,7 +70,7 @@ enum OpKind {
   final bool media;
 
   bool get uploads => this == uploadImage || this == uploadNarration;
-  bool get isApproval => this == approveAdd || this == approveEdit;
+  bool get isApproval => this == approveAdd || this == approveEdit || this == approveWifeAdd || this == approveWifeEdit;
 }
 
 /// One write saved on the device and not yet accepted by the server.

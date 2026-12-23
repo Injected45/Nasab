@@ -31,6 +31,9 @@ enum LoadState { loading, ready, error }
 const kSavedOnDevice = 'حُفظ على الجهاز، وسيُرسل تلقائيًا عند عودة الاتصال.';
 const kProposalSavedOnDevice = 'حُفظ على الجهاز، وسيُرسل للمراجعة المركزية عند عودة الاتصال.';
 
+/// What a member may not propose about a wife (the server's MarriageWriter::DIRECT_ONLY).
+const kWifeDirectOnly = 'تعديل معلومات الزوجة وربطها بسجلها متاح للمشرفين والإدارة.';
+
 /// Outcome of a UI action: success flag and the Arabic message to show.
 class StoreResult {
   const StoreResult(this.ok, this.message, {this.queued = false});
@@ -901,6 +904,16 @@ class FamilyStore extends ChangeNotifier {
         adminOnly('الاعتماد متاح للإدارة العليا فقط.');
         if (g.byId(op.id) == null) throw const ApiException(422, 'السجل لم يعد موجوداً (ربما تم دمجه).');
         return false;
+      case OpKind.approveWifeAdd:
+        adminOnly('الاعتماد متاح للإدارة العليا فقط.');
+        if (g.byId(op.fields['husband_id'] as int?) == null) {
+          throw const ApiException(422, 'السجل لم يعد موجوداً (ربما تم دمجه).');
+        }
+        return false;
+      case OpKind.approveWifeEdit:
+        adminOnly('الاعتماد متاح للإدارة العليا فقط.');
+        if (g.marriageById(op.id) == null) throw const ApiException(422, 'السجل لم يعد موجوداً (ربما تم دمجه).');
+        return false;
       case OpKind.rejectRequest:
         adminOnly('الاعتماد متاح للإدارة العليا فقط.');
         return false;
@@ -975,8 +988,10 @@ class FamilyStore extends ChangeNotifier {
         final husband = g.byId(op.fields['husband_id'] as int? ?? g.marriageById(op.id)?.husbandId);
         if (husband == null) throw gone;
         decision = canAddChild(role, husband, g, branchRootId: branchRootId);
-        if (decision.ok && !decision.direct) {
-          throw const ApiException(403, 'إضافة البطون متاحة للمشرفين والإدارة.');
+        // A member proposes a wife, or her name (owner, 2026-12-23); the rest
+        // stays with direct writers (MarriageWriter::DIRECT_ONLY).
+        if (decision.ok && !decision.direct && op.kind == OpKind.updateMarriage && op.fields.keys.any((k) => k != 'wife_name')) {
+          throw const ApiException(403, kWifeDirectOnly);
         }
     }
     if (!decision.ok) throw ApiException(403, decision.reason!);
@@ -1048,18 +1063,18 @@ class FamilyStore extends ChangeNotifier {
       case OpKind.updatePerson:
         return _Answer(person: await repo.updatePerson(op.id, f, op.version, key: key));
       case OpKind.addMarriage:
-        return _Answer(
-          marriage: await repo.addMarriage(
-            f['husband_id'] as int,
-            f['wife_name'] as String,
-            inside: f['origin_type'] != 'outside',
-            wifeId: f['wife_id'] as int?,
-            wifeInfo: f['wife_info'] as String?,
-            key: key,
-          ),
+        final w = await repo.addMarriage(
+          f['husband_id'] as int,
+          f['wife_name'] as String,
+          inside: f['origin_type'] != 'outside',
+          wifeId: f['wife_id'] as int?,
+          wifeInfo: f['wife_info'] as String?,
+          key: key,
         );
+        return _Answer(marriage: w.marriage, person: w.queued);
       case OpKind.updateMarriage:
-        return _Answer(marriage: await repo.updateMarriage(op.id, f, op.version, key: key));
+        final w = await repo.updateMarriage(op.id, f, op.version, key: key);
+        return _Answer(marriage: w.marriage, person: w.queued);
       case OpKind.addFather:
         return _Answer(
           person: await repo.addFatherOf(
@@ -1075,7 +1090,7 @@ class FamilyStore extends ChangeNotifier {
       case OpKind.mergePerson:
         await repo.merge(op.id, f['target_id'] as int, key: key);
         return const _Answer(message: 'تم دمج السجل المكرر ونقل كافة التفرعات بنجاح.');
-      case OpKind.approveAdd || OpKind.approveEdit:
+      case OpKind.approveAdd || OpKind.approveEdit || OpKind.approveWifeAdd || OpKind.approveWifeEdit:
         final (id, warning) = await repo.approve(op.request!, key: key);
         return _Answer(id: id, message: warning ?? 'تم اعتماد الطلب وإضافته للشجرة.');
       case OpKind.rejectRequest:
@@ -1152,7 +1167,10 @@ class FamilyStore extends ChangeNotifier {
     OpKind.deleteImage ||
     OpKind.deleteNarration ||
     OpKind.deleteUser => e.isNotFound,
-    OpKind.approveAdd || OpKind.approveEdit => e.isConflict && e.body?['status'] == RequestStatus.approved.name,
+    OpKind.approveAdd ||
+    OpKind.approveEdit ||
+    OpKind.approveWifeAdd ||
+    OpKind.approveWifeEdit => e.isConflict && e.body?['status'] == RequestStatus.approved.name,
     OpKind.rejectRequest => e.isConflict && e.body?['status'] == RequestStatus.rejected.name,
     _ => false,
   };
@@ -1193,7 +1211,8 @@ class FamilyStore extends ChangeNotifier {
         if (epoch != _epoch) return;
         if (_comeBackLater(e)) rethrow;
         if (_alreadyDone(op, e)) {
-          _settle(op, _Answer(id: e.body?['resulting_person_id'] as int?));
+          // A wife's request names the marriage it made.
+          _settle(op, _Answer(id: (e.body?['resulting_marriage_id'] ?? e.body?['resulting_person_id']) as int?));
           await _saveOutbox();
           if (epoch != _epoch) return;
           notifyListeners();
@@ -1599,9 +1618,22 @@ class FamilyStore extends ChangeNotifier {
   /// Accepts a member's proposal into the tree. Super admin only.
   Future<StoreResult> approve(ChangeRequestItem r) => _do(
     () => _submit(
-      r.kind == RequestKind.add ? OpKind.approveAdd : OpKind.approveEdit,
-      id: r.kind == RequestKind.add ? null : r.personId,
-      fields: r.payload,
+      switch (r.kind) {
+        RequestKind.add => OpKind.approveAdd,
+        RequestKind.edit => OpKind.approveEdit,
+        RequestKind.wifeAdd => OpKind.approveWifeAdd,
+        RequestKind.wifeEdit => OpKind.approveWifeEdit,
+      },
+      id: switch (r.kind) {
+        RequestKind.add || RequestKind.wifeAdd => null,
+        RequestKind.edit => r.personId,
+        RequestKind.wifeEdit => r.payload['marriage_id'] as int?,
+      },
+      fields: switch (r.kind) {
+        RequestKind.wifeAdd => {...r.payload, 'husband_id': r.personId},
+        RequestKind.wifeEdit => {for (final e in r.payload.entries) if (e.key != 'marriage_id') e.key: e.value},
+        _ => r.payload,
+      },
       request: r.id,
     ),
   );
@@ -1731,6 +1763,37 @@ class FamilyStore extends ChangeNotifier {
     return answer.marriage!;
   }
 
+  /// Adds a wife to [husbandId] from the family editor: at once for a direct
+  /// writer, for approval for a member (owner, 2026-12-23).
+  Future<StoreResult> addWife({
+    required int husbandId,
+    required String wifeName,
+    required String originType,
+    int? wifeId,
+    String? wifeInfo,
+  }) async {
+    try {
+      final answer = await _submit(
+        OpKind.addMarriage,
+        fields: {
+          'husband_id': husbandId,
+          'wife_name': wifeName,
+          'origin_type': originType == Marriage.insideLabel ? 'inside' : 'outside',
+          'wife_id': ?wifeId,
+          'wife_info': ?wifeInfo,
+        },
+      );
+      if (answer.person case final Queued q) {
+        await _afterWrite(q);
+        return StoreResult(true, q.message, queued: true);
+      }
+      notifyListeners();
+      return StoreResult(true, answer.local ? kSavedOnDevice : 'تمت إضافة الزوجة «$wifeName».');
+    } on ApiException catch (e) {
+      return StoreResult(false, _firstError(e));
+    }
+  }
+
   /// Saves [bio] as [id]'s biography (a wife's notes: shown on her page and in
   /// the family editor, never on the tree's boxes or the family card).
   Future<StoreResult> setBio(int id, String bio) {
@@ -1773,7 +1836,13 @@ class FamilyStore extends ChangeNotifier {
     if (text == m.wifeName) return const StoreResult(true, 'لا توجد تغييرات للحفظ.');
     try {
       final w = genealogy.byId(m.wifeId);
-      var local = (await _updateMarriage(m, {'wife_name': text})).local;
+      final answer = await _updateMarriage(m, {'wife_name': text});
+      // A member's goes for approval, which renames her record too (MarriageWriter).
+      if (answer.person case final Queued q) {
+        await _afterWrite(q);
+        return StoreResult(true, q.message, queued: true);
+      }
+      var local = answer.local;
       if (w != null && w.fatherId == null && w.motherId == null && w.firstName == m.wifeName) {
         local = (await _updatePerson(w, {'first_name': text})).local || local;
       }

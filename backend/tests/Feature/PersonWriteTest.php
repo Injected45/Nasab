@@ -111,9 +111,11 @@ it('creates a marriage for a father with the next order', function () {
         ->assertCreated()->assertJsonPath('order', 3)->assertJsonPath('husband_id', 3);
 });
 
-it('refuses marriages to members', function () {
+it('sends a member\'s marriage for approval instead of adding it', function () {
     $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/persons/9/marriages', ['wife_name' => 'أ', 'origin_type' => 'inside'])
-        ->assertStatus(403);
+        ->assertStatus(202);
+    expect(Marriage::where('husband_id', 9)->count())->toBe(0)
+        ->and(ChangeRequest::where('type', 'wife_add')->where('person_id', 9)->exists())->toBeTrue();
 });
 
 it('moves a child to another wife of his father, and nobody under him is touched', function () {

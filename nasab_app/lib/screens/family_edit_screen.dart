@@ -33,9 +33,12 @@ void openFamilyEdit(BuildContext context, int personId) {
 /// with it to another mother. Any family in the tree, for the roles that edit
 /// directly. Adding never moves the selected person.
 ///
-/// A member opens it for a family of his branch (owner, 2026-12-23) with «ابن»
-/// and «بنت» only: what he adds is sent for the administration to approve, and
-/// shows in the tree once approved. The rest stays with those who write directly.
+/// A member opens it for a family of his branch (owner, 2026-12-23), from
+/// «بطاقة الأسرة» or from «اقتراح تعديل»: he adds a son, a daughter or a wife
+/// and corrects their names («اظافة وتعديل اسم ابن … بنت … زوجته او زوجة
+/// ثانية»). It is sent for the administration to approve, and shows in the tree
+/// once approved. Moving, deleting and what is written about a wife stay with
+/// those who write directly.
 class FamilyEditScreen extends StatelessWidget {
   const FamilyEditScreen({super.key, required this.personId});
   final int personId;
@@ -58,13 +61,13 @@ class FamilyEditScreen extends StatelessWidget {
     if (branches.isEmpty) branches.add(null);
     final proposer = !store.role.canDirectEdit;
     return Scaffold(
-      appBar: AppBar(title: Text(proposer ? 'إضافة إلى أسرة ${g.nameOf(p)}' : 'تعديل أسرة ${g.nameOf(p)}')),
+      appBar: AppBar(title: Text(proposer ? 'اقتراح تعديل أسرة ${g.nameOf(p)}' : 'تعديل أسرة ${g.nameOf(p)}')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
           Text(
             proposer
-                ? 'أضف ابناً أو بنتاً تحت أمّه. يُرسل للإدارة، ويظهر في الشجرة بعد اعتماده.'
+                ? 'أضف ابناً أو بنتاً تحت أمّه، أو أضف زوجة، أو صحّح اسماً. يُرسل للإدارة، ويظهر في الشجرة بعد اعتماده.'
                 : store.role == AppRole.superAdmin
                 ? 'أضف ابناً أو بنتاً تحت أمّه، أو أضف زوجة. حذف الابن أو البنت يحذف ذريته معه.'
                 : 'أضف ابناً أو بنتاً تحت أمّه، أو أضف زوجة. الحذف للإدارة العليا فقط.',
@@ -72,12 +75,12 @@ class FamilyEditScreen extends StatelessWidget {
           ),
           if (!proposer && !card.mainIsFemale && branches.any((b) => b?.marriage != null))
             const Text('اضغط اسم الزوجة لتظهر معلوماتها.', style: TextStyle(color: AppColors.ink700)),
-          if (!proposer && branches.any((b) => (b?.childCount ?? 0) > 0))
+          if (branches.any((b) => (b?.childCount ?? 0) > 0))
             Wrap(
               spacing: 16,
               children: [
                 _legend(_renameIcon, AppColors.ink700, 'تصحيح الاسم'),
-                if (!card.mainIsFemale) _legend(_moveIcon, AppColors.emerald700, 'نقل مع كامل الذرية إلى أم أخرى'),
+                if (!proposer && !card.mainIsFemale) _legend(_moveIcon, AppColors.emerald700, 'نقل مع كامل الذرية إلى أم أخرى'),
               ],
             ),
           const SizedBox(height: 12),
@@ -90,7 +93,7 @@ class FamilyEditScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
-          if (!proposer && !card.mainIsFemale)
+          if (!card.mainIsFemale)
             OutlinedButton.icon(
               key: const Key('add-wife'),
               onPressed: () => _addWife(context, p),
@@ -120,18 +123,15 @@ class FamilyEditScreen extends StatelessWidget {
       builder: (_) => const BatnDialog(),
     );
     if (batn == null || batn.name.isEmpty || !context.mounted) return;
-    try {
-      await store.addMarriage(
-        husbandId: husband.id,
-        wifeName: batn.name,
-        originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
-        wifeId: batn.wifeId,
-        wifeInfo: batn.info,
-      );
-      if (context.mounted) showToast(context, 'تمت إضافة الزوجة «${batn.name}».');
-    } on ApiException catch (e) {
-      if (context.mounted) showToast(context, e.message);
-    }
+    // A member's goes for approval.
+    final r = await store.addWife(
+      husbandId: husband.id,
+      wifeName: batn.name,
+      originType: batn.inside ? Marriage.insideLabel : Marriage.outsideLabel,
+      wifeId: batn.wifeId,
+      wifeInfo: batn.info,
+    );
+    if (context.mounted) showToast(context, r.message);
   }
 
   /// Moves [kids] of [father] to their mother: another wife of his, or a new one
@@ -265,7 +265,7 @@ class _BranchSectionState extends State<_BranchSection> {
     final store = context.watch<FamilyStore>();
     final g = store.genealogy;
     final admin = store.role == AppRole.superAdmin;
-    // A member only adds sons and daughters here, for approval.
+    // A member adds and renames here, for approval; nothing else.
     final proposer = !store.role.canDirectEdit;
     final kids = [...?branch?.sons, ...?branch?.daughters];
     final m = branch?.marriage;
@@ -275,7 +275,7 @@ class _BranchSectionState extends State<_BranchSection> {
       icon: Icons.family_restroom_rounded,
       titleOpen: _notesOpen,
       onTitleTap: wife == null || proposer ? null : () => setState(() => _notesOpen = !_notesOpen),
-      trailing: wife == null || proposer
+      trailing: wife == null
           ? null
           : IconButton(
               key: ValueKey('wife-rename-${wife.id}'),
@@ -318,9 +318,7 @@ class _BranchSectionState extends State<_BranchSection> {
                 '${g.descendantCount(k.id) == 0 ? '' : ' · الذرية: ${g.descendantCount(k.id)}'}',
               ),
               onTap: () => openPerson(context, k.id),
-              trailing: proposer
-                  ? null
-                  : Row(
+              trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
@@ -330,7 +328,7 @@ class _BranchSectionState extends State<_BranchSection> {
                     icon: const Icon(_renameIcon, color: AppColors.ink700),
                     onPressed: () => _renameChild(context, k),
                   ),
-                  if (!card.mainIsFemale)
+                  if (!proposer && !card.mainIsFemale)
                     IconButton(
                       key: ValueKey('move-${k.id}'),
                       style: _rowButton,

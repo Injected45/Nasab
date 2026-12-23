@@ -207,6 +207,65 @@ void main() {
       expect((s.requests.length, s.pendingCount), (0, 0));
     });
 
+    // Owner, 2026-12-23: a member proposes a wife, or her corrected name.
+    test('approving a wife shows her at once, and what is added under her finds her', () async {
+      repo.requests = [
+        const ChangeRequestItem(
+          id: 5,
+          kind: RequestKind.wifeAdd,
+          status: RequestStatus.pending,
+          payload: {'wife_name': 'سعاد', 'origin_type': 'outside'},
+          personId: 9,
+          requesterName: 'عضو',
+        ),
+        const ChangeRequestItem(
+          id: 6,
+          kind: RequestKind.wifeEdit,
+          status: RequestStatus.pending,
+          payload: {'marriage_id': 103, 'wife_name': 'كريمة'},
+          personId: 6,
+          requesterName: 'عضو',
+        ),
+      ];
+      final s = await openThenLoseConnection();
+      expect((await s.approve(s.requests.first)).ok, isTrue);
+      expect((await s.approve(s.requests.single)).ok, isTrue);
+      expect(s.requests, isEmpty);
+      final suad = s.genealogy.marriagesOf(9).singleWhere((m) => m.wifeName == 'سعاد');
+      expect(s.genealogy.marriageById(103)!.wifeName, 'كريمة');
+      await s.addPerson(Person(id: 0, firstName: 'يعقوب', fatherId: 9, marriageId: suad.id));
+
+      await reconnect(s);
+      expectAllSent(s);
+      final onServerSuad = repo.marriages.values.singleWhere((m) => m.wifeName == 'سعاد');
+      expect(onServerSuad.husbandId, 9);
+      expect(onServer('يعقوب').single.marriageId, onServerSuad.id);
+      expect(repo.marriages[103]!.wifeName, 'كريمة');
+    });
+
+    test('another approver made the wife already: what was added under her finds her', () async {
+      repo.requests = [
+        const ChangeRequestItem(
+          id: 5,
+          kind: RequestKind.wifeAdd,
+          status: RequestStatus.pending,
+          payload: {'wife_name': 'سعاد', 'origin_type': 'outside'},
+          personId: 9,
+          requesterName: 'عضو',
+        ),
+      ];
+      final s = await openThenLoseConnection();
+      await s.approve(s.requests.single);
+      final suad = s.genealogy.marriagesOf(9).singleWhere((m) => m.wifeName == 'سعاد');
+      await s.addPerson(Person(id: 0, firstName: 'يعقوب', fatherId: 9, marriageId: suad.id));
+      repo.serverDecide(5, approve: true);
+
+      await reconnect(s);
+      expectAllSent(s);
+      final made = repo.marriages.values.where((m) => m.wifeName == 'سعاد').single;
+      expect(onServer('يعقوب').single.marriageId, made.id);
+    });
+
     test('approving an edit, and refusing another', () async {
       repo.requests = [
         request(5, {'nickname': 'الشيخ'}, personId: 7),

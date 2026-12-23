@@ -11,6 +11,7 @@ import 'package:nasab_app/models/family_event.dart';
 import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
 import 'package:nasab_app/models/suggestion.dart';
+import 'package:nasab_app/state/family_store.dart' show kWifeDirectOnly;
 
 import '../fixtures/seed_data.dart';
 
@@ -225,7 +226,7 @@ class FakeFamilyRepository implements FamilyRepository {
         for (final r in requests)
           {
             'id': r.id,
-            'type': r.kind.name,
+            'type': r.kind.apiValue,
             'status': r.status.name,
             'person_id': r.personId,
             'payload': r.payload,
@@ -376,10 +377,20 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key}) =>
-      _once(key, () => _addMarriage(fatherId, wifeName, inside, wifeId, wifeInfo));
+  Future<MarriageWrite> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key}) =>
+      _once(key, () async {
+        if (!queueWrites) return (marriage: await _addMarriage(fatherId, wifeName, inside, wifeId, wifeInfo), queued: null);
+        writes.add({
+          'propose_wife': fatherId,
+          'fields': {'wife_name': wifeName, 'origin_type': inside ? 'inside' : 'outside', 'wife_id': ?wifeId, 'wife_info': ?wifeInfo},
+        });
+        return (marriage: null, queued: const Queued(3, 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.'));
+      });
 
-  Future<Marriage> _addMarriage(int fatherId, String wifeName, bool inside, int? wifeId, String? wifeInfo) async {
+  Future<Marriage> _addMarriage(int fatherId, String wifeName, bool inside, int? wifeId, String? wifeInfo) async =>
+      _addMarriageNow(fatherId, wifeName, inside, wifeId, wifeInfo);
+
+  Marriage _addMarriageNow(int fatherId, String wifeName, bool inside, int? wifeId, String? wifeInfo) {
     final id = marriages.keys.fold(100, (m, k) => k > m ? k : m) + 1;
     final m = Marriage(
       id: id,
@@ -395,8 +406,13 @@ class FakeFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key}) =>
-      _once(key, () => _updateMarriage(id, fields, version));
+  Future<MarriageWrite> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key}) =>
+      _once(key, () async {
+        if (!queueWrites) return (marriage: await _updateMarriage(id, fields, version), queued: null);
+        if (fields.keys.any((k) => k != 'wife_name')) throw const ApiException(403, kWifeDirectOnly);
+        writes.add({'propose_marriage': id, 'fields': fields, 'version': version});
+        return (marriage: null, queued: const Queued(4, 'تم إرسال التعديل إلى قائمة الاعتماد المركزي.'));
+      });
 
   Future<Marriage> _updateMarriage(int id, Map<String, dynamic> fields, int version) async {
     writes.add({'marriage': id, 'fields': fields, 'version': version});
@@ -546,12 +562,20 @@ class FakeFamilyRepository implements FamilyRepository {
   /// Requests already decided: what became of them, and the person who resulted.
   final Map<int, (RequestStatus, int?)> decided = {};
 
+  /// Decided requests about a wife: what resulted is a marriage.
+  final Set<int> _wives = {};
+
   ChangeRequestItem _pendingRequest(int id) {
-    if (decided[id] case (final status, final person)?) {
+    if (decided[id] case (final status, final result)?) {
+      final wife = _wives.contains(id);
       throw ApiException(
         409,
         'تمت معالجة هذا الطلب مسبقاً.',
-        body: {'status': status.name, 'resulting_person_id': person},
+        body: {
+          'status': status.name,
+          'resulting_person_id': wife ? null : result,
+          'resulting_marriage_id': wife ? result : null,
+        },
       );
     }
     return requests.where((r) => r.id == id).firstOrNull ?? (throw _notFound);
@@ -562,14 +586,25 @@ class FakeFamilyRepository implements FamilyRepository {
     final r = _pendingRequest(id);
     int? result;
     if (approve) {
-      result = r.personId ?? persons.keys.fold(0, (m, k) => k > m ? k : m) + 1;
-      serverEdit(
-        r.kind == RequestKind.add
-            ? Person.fromApi({...r.payload, 'id': result, 'version': 1})
-            : _edited(result, r.payload, _person(result).version + 1),
-      );
+      switch (r.kind) {
+        case RequestKind.wifeAdd:
+          final p = r.payload;
+          result = _addMarriageNow(r.personId!, p['wife_name'] as String, p['origin_type'] != 'outside', p['wife_id'] as int?, p['wife_info'] as String?).id;
+        case RequestKind.wifeEdit:
+          final m = marriages[r.payload['marriage_id']]!;
+          result = m.id;
+          serverEditMarriage(Marriage.fromApi({...m.toApi(), 'wife_name': r.payload['wife_name'], 'version': m.version + 1}));
+        case RequestKind.add || RequestKind.edit:
+          result = r.personId ?? persons.keys.fold(0, (m, k) => k > m ? k : m) + 1;
+          serverEdit(
+            r.kind == RequestKind.add
+                ? Person.fromApi({...r.payload, 'id': result, 'version': 1})
+                : _edited(result, r.payload, _person(result).version + 1),
+          );
+      }
     }
     requests = requests.where((e) => e.id != id).toList();
+    if (r.kind.isWife) _wives.add(id);
     decided[id] = (approve ? RequestStatus.approved : RequestStatus.rejected, result);
     return result;
   }

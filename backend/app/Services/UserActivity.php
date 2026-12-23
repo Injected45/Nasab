@@ -70,7 +70,11 @@ class UserActivity
                 'person_id' => $personId,
                 // A new child has no record until the request is approved.
                 'person_name' => $names->get($personId) ?? $this->proposedName($cr, $parents),
-                'fields' => $cr->type->value === 'edit' ? array_keys($cr->payload) : [],
+                'fields' => match ($cr->type) {
+                    ChangeRequestType::Edit => array_keys($cr->payload),
+                    ChangeRequestType::WifeEdit => array_values(array_diff(array_keys($cr->payload), ['marriage_id'])),
+                    default => [],
+                },
                 'status' => $cr->status->value,
                 'note' => $cr->review_note,
             ]));

@@ -57,7 +57,26 @@ class Queued extends WriteResult {
   final int requestId;
 }
 
-enum RequestKind { add, edit }
+/// What a member proposed: a person added or edited, or a wife added to the
+/// husband in [ChangeRequestItem.personId] or her name corrected (owner,
+/// 2026-12-23), whose marriage is `marriage_id` in the payload.
+enum RequestKind {
+  add('add'),
+  edit('edit'),
+  wifeAdd('wife_add'),
+  wifeEdit('wife_edit');
+
+  const RequestKind(this.apiValue);
+  final String apiValue;
+
+  bool get isWife => this == wifeAdd || this == wifeEdit;
+
+  static RequestKind fromApi(Object? v) => values.firstWhere((k) => k.apiValue == v, orElse: () => add);
+}
+
+/// A marriage write: the marriage as the server saved it, or the proposal it
+/// became for a member ([queued]).
+typedef MarriageWrite = ({Marriage? marriage, Queued? queued});
 
 enum RequestStatus {
   pending('بانتظار المراجعة'),
@@ -95,7 +114,11 @@ class ChangeRequestItem {
   final String? reviewNote;
   final DateTime? createdAt;
 
-  ChangeRequestItem withPayload(Map<String, dynamic> payload) => ChangeRequestItem(
+  ChangeRequestItem withPayload(Map<String, dynamic> payload) => _with(payload, personId);
+
+  ChangeRequestItem withPerson(int personId) => _with(payload, personId);
+
+  ChangeRequestItem _with(Map<String, dynamic> payload, int? personId) => ChangeRequestItem(
         id: id,
         kind: kind,
         status: status,
@@ -109,7 +132,7 @@ class ChangeRequestItem {
 
   factory ChangeRequestItem.fromApi(Map<String, dynamic> j) => ChangeRequestItem(
         id: j['id'] as int,
-        kind: j['type'] == 'edit' ? RequestKind.edit : RequestKind.add,
+        kind: RequestKind.fromApi(j['type']),
         status: RequestStatus.values.byName(j['status'] as String),
         personId: j['person_id'] as int?,
         payload: (j['payload'] as Map).cast<String, dynamic>(),
@@ -316,6 +339,8 @@ class AuditEntry {
     'image.deleted': 'حذف صورة مصدر',
     'request.add': 'طلب إضافة',
     'request.edit': 'طلب تعديل',
+    'request.wife_add': 'طلب إضافة زوجة',
+    'request.wife_edit': 'طلب تعديل اسم زوجة',
     'request.approved': 'اعتماد طلب',
     'request.rejected': 'رفض طلب',
     'event.posted': 'نشر مناسبة',
@@ -365,11 +390,13 @@ abstract class FamilyRepository {
 
   /// [wifeId]: the wife's own record (a woman of the family), so her children are
   /// recorded once under the husband and show on her page through the link.
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key});
+  /// A member's goes for approval.
+  Future<MarriageWrite> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key});
 
   /// Changes a marriage: [fields] holds `wife_name` and/or `wife_id` (the
   /// link to the wife's own record). [version] guards against a stale copy.
-  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key});
+  /// A member only proposes `wife_name`.
+  Future<MarriageWrite> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key});
 
   /// Creates a father above [childId] (who has none) and links them.
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key});
@@ -399,7 +426,8 @@ abstract class FamilyRepository {
   // Admin.
   Future<int> pendingCount();
 
-  /// The id of the person who resulted, and the server's warning if any.
+  /// The id of the person who resulted (of the marriage, for a wife's
+  /// request), and the server's warning if any.
   Future<(int, String?)> approve(int id, {String? key});
   Future<void> reject(int id, {String? note, String? key});
   Future<Person> merge(int duplicateId, int targetId, {String? key});

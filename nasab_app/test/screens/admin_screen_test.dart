@@ -65,6 +65,44 @@ void main() {
     expect(find.text('لا توجد طلبات معلقة.'), findsOneWidget);
   });
 
+  // Owner, 2026-12-23: a member proposes a wife, or her corrected name.
+  testWidgets('a wife\'s requests say whose wife, and approving one adds her', (tester) async {
+    final repo = FakeFamilyRepository()
+      ..requests = [
+        const ChangeRequestItem(
+          id: 5,
+          kind: RequestKind.wifeAdd,
+          status: RequestStatus.pending,
+          payload: {'wife_name': 'سعاد', 'origin_type': 'outside', 'wife_info': 'القبيلة: العواقير'},
+          personId: 6,
+          requesterName: 'عضو',
+        ),
+        const ChangeRequestItem(
+          id: 6,
+          kind: RequestKind.wifeEdit,
+          status: RequestStatus.pending,
+          payload: {'marriage_id': 103, 'wife_name': 'كريمة'},
+          personId: 6,
+          requesterName: 'عضو',
+        ),
+      ];
+    final store = await pumpApp(tester, repo: repo, size: const Size(430, 1600));
+    await openAdmin(tester);
+
+    expect(find.text('إضافة الزوجة «سعاد» إلى عبدالله'), findsOneWidget);
+    expect(find.text('القبيلة: العواقير'), findsOneWidget);
+    expect(find.text('تعديل اسم زوجة عبدالله'), findsOneWidget);
+    expect(find.textContaining('اسم الزوجة: '), findsOneWidget);
+    expect(find.textContaining('marriage_id'), findsNothing);
+
+    await tester.ensureVisible(find.text('اعتماد ونشر').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('اعتماد ونشر').first);
+    await tester.pumpAndSettle();
+    expect(store.genealogy.marriagesOf(6).map((m) => m.wifeName), contains('سعاد'));
+    expect(repo.requests.single.id, 6);
+  });
+
   testWidgets('export polls until done, then opens the download', (tester) async {
     final launcher = FakeLauncher();
     UrlLauncherPlatform.instance = launcher;

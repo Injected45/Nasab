@@ -201,7 +201,7 @@ void main() {
   });
 
   // Owner, 2026-12-23: «كيف يمكن لاي عضو ان يظيف ابن او بنت بموافقة الادارة».
-  testWidgets('a member adds sons and daughters in his branch for approval, and nothing else', (tester) async {
+  testWidgets('a member proposes in his branch: sons, daughters, wives and their names; nothing else', (tester) async {
     tester.view.physicalSize = const Size(430, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -223,18 +223,24 @@ void main() {
     Navigator.pop(tester.element(find.byType(FamilyCardScreen)));
     await tester.pumpAndSettle();
 
-    // His own family: the card offers it, and the page has «ابن» and «بنت» only.
+    // His own family: the card offers it. The page adds and renames, for
+    // approval; moving, deleting and what is written about a wife are not his.
     openFamilyCard(tester.element(find.byType(Scaffold).first), 205);
     await tester.pumpAndSettle();
     expect(find.text('تعديل الأسرة'), findsNothing);
     await tester.tap(find.byKey(const Key('family-add-child')));
     await tester.pumpAndSettle();
     expect(find.byType(FamilyEditScreen), findsOneWidget);
+    expect(find.text('اقتراح تعديل أسرة عبدالله'), findsOneWidget);
     expect(find.textContaining('يُرسل للإدارة، ويظهر في الشجرة بعد اعتماده'), findsOneWidget);
-    expect(find.byTooltip('تعديل الاسم'), findsNothing);
+    expect(find.byTooltip('تعديل الاسم'), findsWidgets);
+    expect(find.byTooltip('تعديل اسم الزوجة'), findsWidgets);
+    expect(find.byKey(const Key('add-wife')), findsOneWidget);
     expect(find.byTooltip('نقل إلى أم أخرى'), findsNothing);
     expect(find.byTooltip('حذف'), findsNothing);
-    expect(find.byKey(const Key('add-wife')), findsNothing);
+    expect(find.text('اضغط اسم الزوجة لتظهر معلوماتها.'), findsNothing);
+    expect(find.byKey(const Key('assign-mother')), findsNothing);
+    expect(find.text('حيّة'), findsNothing);
 
     await addChild(tester, sectionOf('الزوجة: كاملة يونس فضيل محمود الشوبكي'), 'ابن', 'سالم');
     final c = creates().single;
@@ -904,5 +910,45 @@ void main() {
     await rename(tester, 132, 'مرزوقة عبدالرسول');
     expect(repo.marriages[132]!.wifeName, 'مرزوقة عبدالرسول');
     expect(repo.persons[294]!.firstName, own);
+  });
+
+  // Owner, 2026-12-23: «اظافة وتعديل اسم ابن … بنت … زوجته او زوجة ثانية».
+  testWidgets('what a member adds or corrects goes to the administration, and the tree waits', (tester) async {
+    tester.view.physicalSize = const Size(430, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final t = RealTree.load();
+    store = memoryStore(persons: t.persons, marriages: t.marriages);
+    repo = fakeOf(store)
+      ..role = 'member'
+      ..queueWrites = true;
+    final auth = await signedInAuth(me: {...meFor('member', branchRoot: 205), 'linked_person_id': 205});
+    await tester.pumpWidget(NasabApp(auth: auth, store: store));
+    await tester.pumpAndSettle();
+    openFamilyEdit(tester.element(find.byType(Scaffold).first), 205);
+    await tester.pumpAndSettle();
+    final wives = store.genealogy.marriagesOf(205).length;
+    final wifeName = repo.marriages[136]!.wifeName;
+    final son = store.genealogy.kidsOf(store.genealogy.byId(205)!).firstWhere((k) => k.marriageId == 136);
+
+    await tester.scrollUntilVisible(find.byKey(const Key('add-wife')), 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.byKey(const Key('add-wife')));
+    await tester.pumpAndSettle();
+    await fillOutsideWife(tester);
+    expect(find.text('تم إرسال الطلب إلى قائمة الاعتماد المركزي.'), findsOneWidget);
+    expect(repo.writes.last['propose_wife'], 205);
+    expect((repo.writes.last['fields'] as Map)['wife_name'], 'سعاد');
+    expect(store.genealogy.marriagesOf(205), hasLength(wives));
+
+    await rename(tester, 136, 'كاملة يونس');
+    expect(repo.writes.last, {'propose_marriage': 136, 'fields': {'wife_name': 'كاملة يونس'}, 'version': repo.marriages[136]!.version});
+    expect(repo.marriages[136]!.wifeName, wifeName);
+    expect(store.genealogy.marriageById(136)!.wifeName, wifeName);
+
+    await renameChild(tester, son.id, 'سليمان');
+    expect(repo.writes.last['update'], son.id);
+    expect(repo.writes.last['fields'], {'first_name': 'سليمان'});
+    expect(find.text('تم إرسال التعديل إلى قائمة الاعتماد المركزي.'), findsOneWidget);
+    expect(store.genealogy.byId(son.id)!.firstName, son.firstName);
   });
 }

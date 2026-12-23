@@ -72,21 +72,26 @@ class ApiFamilyRepository implements FamilyRepository {
   Future<WriteResult> updatePerson(int id, Map<String, dynamic> fields, int version, {String? key}) async =>
       _write(await api.put('/persons/$id', data: {...fields, 'version': version}, key: key));
 
-  @override
-  Future<Marriage> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key}) async =>
-      Marriage.fromApi(
-        (await api.post('/persons/$fatherId/marriages', key: key, data: {
-          'wife_name': wifeName,
-          'origin_type': inside ? 'inside' : 'outside',
-          'wife_id': ?wifeId,
-          'wife_info': ?wifeInfo,
-        }))
-            .json,
-      );
+  MarriageWrite _marriage(ApiResponse res) {
+    final j = res.json;
+    if (res.status == 202) {
+      return (marriage: null, queued: Queued((j['change_request'] as Map)['id'] as int, j['message'] as String));
+    }
+    return (marriage: Marriage.fromApi(j), queued: null);
+  }
 
   @override
-  Future<Marriage> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key}) async =>
-      Marriage.fromApi((await api.put('/marriages/$id', data: {...fields, 'version': version}, key: key)).json);
+  Future<MarriageWrite> addMarriage(int fatherId, String wifeName, {required bool inside, int? wifeId, String? wifeInfo, String? key}) async =>
+      _marriage(await api.post('/persons/$fatherId/marriages', key: key, data: {
+        'wife_name': wifeName,
+        'origin_type': inside ? 'inside' : 'outside',
+        'wife_id': ?wifeId,
+        'wife_info': ?wifeInfo,
+      }));
+
+  @override
+  Future<MarriageWrite> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key}) async =>
+      _marriage(await api.put('/marriages/$id', data: {...fields, 'version': version}, key: key));
 
   @override
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key}) async {
@@ -174,7 +179,7 @@ class ApiFamilyRepository implements FamilyRepository {
   @override
   Future<(int, String?)> approve(int id, {String? key}) async {
     final j = (await api.post('/change-requests/$id/approve', key: key)).json;
-    return (j['resulting_person_id'] as int, j['warning'] as String?);
+    return ((j['resulting_marriage_id'] ?? j['resulting_person_id']) as int, j['warning'] as String?);
   }
 
   @override

@@ -280,6 +280,9 @@ it('adds in his own branch only, directly or through review', function () {
         ->assertStatus(403)->assertJsonPath('message', 'هذا الاسم خارج ما يُسمح لك برؤيته.');
     $this->actingAs($supervisor, 'sanctum')->postJson('/api/v1/persons/7/marriages', ['wife_name' => 'زوجة', 'origin_type' => 'inside', 'wife_id' => $hidden])
         ->assertStatus(403);
+    // Nor in a wife he proposes.
+    $this->actingAs($member, 'sanctum')->postJson('/api/v1/persons/7/marriages', ['wife_name' => 'زوجة', 'origin_type' => 'inside', 'wife_id' => $hidden])
+        ->assertStatus(403)->assertJsonPath('message', 'هذا الاسم خارج ما يُسمح لك برؤيته.');
 });
 
 it('keeps the ceiling and the branch when they are merged into another record', function () {

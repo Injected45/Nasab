@@ -115,7 +115,14 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
   - What he adds is set by the role. The app shows these labels:
     - `branch_supervisor`: «يضيف مباشرة», writes directly inside the branch.
     - `member`: «يضيف بموافقة الإدارة». Writes become `change_requests` (HTTP 202) that a super admin approves, and approval re-validates the payload against the *current* tree (`ChangeRequestReviewer`). A legacy member with no branch still proposes anywhere.
-      - His way to add a son or daughter (owner, 2026-12-23): «بطاقة الأسرة» of a family in his branch → «إضافة ابن أو بنت». It opens the family editor with «ابن» and «بنت» only; renaming, moving, deleting and wives stay with direct writers. The «ابن / ابنة» on the person card still works too.
+      - His family editor (owner, 2026-12-23): from «اقتراح تعديل» → «الأسرة», or «بطاقة الأسرة» → «اقتراح تعديل الأسرة», for a family in his branch.
+        - There he proposes a son, a daughter or a wife (with what is known of a wife from outside), and corrects their names.
+        - Moving, deleting, and later changes to a wife's link or to what is written about her stay with direct writers (`MarriageWriter::DIRECT_ONLY`).
+        - The «ابن / ابنة» on the person card still works too.
+      - His «اقتراح تعديل» form keeps the person in place: no father, stage or batn when editing (a new child still picks his mother).
+      - A wife's requests are `change_requests` of type `wife_add` (the husband in `person_id`) and `wife_edit` (`marriage_id` in the payload, its version in `base_version`).
+        - Approving one answers `resulting_marriage_id`; the app's ops are `approveWifeAdd` and `approveWifeEdit`.
+        - An approved rename also renames what a direct writer's rename does: the daughter's name where she is a wife, and a wife's record made from her name.
     - `viewer`: «عرض فقط», writes nothing.
   - `super_admin` writes directly and sees everything.
   - When re-parenting, both the old and the new parent must be in the branch.
@@ -131,7 +138,7 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
     - One not of برعاص's offspring keeps his line up to كعب.
     - A change made by hand on the form stays; existing accounts are not touched. It is the form's default only; the server keeps what is sent.
   - Above الحسن the tree draws two routes to عبدالمطلب: الحسن → فاطمة → the Prophet ﷺ → عبدالله, and beside it the fathers' route الحسن → علي → أبو طالب. When the ceiling is عبدالمطلب or above, both are shown; generations still count along the fathers' route. The ceiling is chosen along the fathers only (`isUnder`), so فاطمة and the Prophet ﷺ are refused as ceilings with «هذا الاسم ليس من أجداده.». `seenPart` (`lib/domain/tree_cut.dart`) is the app's twin of it: the users form counts with it the names an account will see, and `test/fixtures/scoped_tree.dart` cuts the tree with it. `TreeScopeRealTest` pins it on the real tree.
-  - Every read path filters through it: the snapshot and delta (sanitized by `ScopeSet::row`), the card, search, files, `/offline`, stats and exports. `PersonWriter` and `MarriageController` refuse links to a hidden person with «هذا الاسم خارج ما يُسمح لك برؤيته.».
+  - Every read path filters through it: the snapshot and delta (sanitized by `ScopeSet::row`), the card, search, files, `/offline`, stats and exports. `PersonWriter` and `MarriageWriter` refuse links to a hidden person with «هذا الاسم خارج ما يُسمح لك برؤيته.».
   - The snapshot carries `scope {hash, top_id, top_depth, through_kaab, above}`. The app sends the `scope` hash with every delta, and a different part answers 410.
   - The app counts generations and the living lines above the ceiling from `top_depth`/`above` (`Genealogy.scope`, `lineIdsOf`, `countsFromKaab`).
   - Anything missing narrows the view and never widens it. `TreeScopeTest` walks every authenticated GET route for hidden names.
@@ -155,7 +162,7 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
 - **Privacy:** `app/Support/SensitiveFields.php` decides who sees `phone`, `national_id` (الرقم الوطني; both appear only on the full person card) and the `current_place` of *living* persons. The rule is: role `view_sensitive`, or the setting `hide_sensitive_for_members = false`. Resources null out masked fields and list them in `masked`. The setting is memoized per request: call `SensitiveFields::flush()` after changing it; `tests/TestCase.php` does this between tests. `tests/Feature/SensitiveDataLeakTest.php` checks every read path. Extend it whenever you add an endpoint that returns persons.
 
 ### Every tree write goes through one path
-`PersonWriter` (create/update), `MergeService`, `BranchService`, `ChangeRequestReviewer`, `NarrationController`, `PersonImageController` and `MarriageController` each do the same four things:
+`PersonWriter` (create/update), `MergeService`, `BranchService`, `ChangeRequestReviewer`, `NarrationController`, `PersonImageController` and `MarriageWriter` (behind `MarriageController`) each do the same four things:
 1. Run in a DB transaction.
 2. Bump the person/marriage `version` (optimistic lock: a stale `version` gets 409).
 3. Call `TreeVersion::touch()`.

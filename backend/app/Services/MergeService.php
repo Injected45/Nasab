@@ -87,6 +87,12 @@ class MergeService
                 ->get()
                 ->filter(fn (ChangeRequest $cr) => ($cr->payload['father_id'] ?? null) === $dup->id)
                 ->each(fn (ChangeRequest $cr) => $cr->update(['payload' => [...$cr->payload, 'father_id' => $keep->id]]));
+            // His wives moved to the kept record: so do the ones proposed.
+            ChangeRequest::query()
+                ->where('status', ChangeRequestStatus::Pending)
+                ->whereIn('type', [ChangeRequestType::WifeAdd, ChangeRequestType::WifeEdit])
+                ->where('person_id', $dup->id)
+                ->update(['person_id' => $keep->id]);
 
             $dup->merged_into_id = $keep->id;
             $this->versions->touch($dup);

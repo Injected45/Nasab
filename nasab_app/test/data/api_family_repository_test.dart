@@ -109,10 +109,29 @@ void main() {
     const info = 'القبيلة: العواقير';
     server.onPost('/persons/66/marriages', (s) => s.reply(201, {...row, 'wife_info': info}),
         data: {'wife_name': 'سعاد', 'origin_type': 'outside', 'wife_info': info});
-    expect((await repo.addMarriage(66, 'سعاد', inside: false, wifeInfo: info)).wifeInfo, info);
+    expect((await repo.addMarriage(66, 'سعاد', inside: false, wifeInfo: info)).marriage!.wifeInfo, info);
     server.onPost('/persons/66/marriages', (s) => s.reply(201, {...row, 'wife_info': null}),
         data: {'wife_name': 'سعاد', 'origin_type': 'outside'});
-    expect((await repo.addMarriage(66, 'سعاد', inside: false)).wifeInfo, isNull);
+    expect((await repo.addMarriage(66, 'سعاد', inside: false)).marriage!.wifeInfo, isNull);
+  });
+
+  test('a member\'s wife, or her name, comes back as a proposal', () async {
+    server.onPost('/persons/66/marriages', (s) => s.reply(202, {
+          'change_request': {'id': 7, 'status': 'pending'},
+          'message': 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.',
+        }), data: {'wife_name': 'سعاد', 'origin_type': 'outside'});
+    final added = await repo.addMarriage(66, 'سعاد', inside: false);
+    expect(added.marriage, isNull);
+    expect(added.queued!.requestId, 7);
+    expect(added.queued!.message, 'تم إرسال الطلب إلى قائمة الاعتماد المركزي.');
+
+    server.onPut('/marriages/9', (s) => s.reply(202, {
+          'change_request': {'id': 8, 'status': 'pending'},
+          'message': 'تم إرسال التعديل إلى قائمة الاعتماد المركزي.',
+        }), data: {'wife_name': 'سعدية', 'version': 2});
+    final renamed = await repo.updateMarriage(9, {'wife_name': 'سعدية'}, 2);
+    expect(renamed.marriage, isNull);
+    expect(renamed.queued!.requestId, 8);
   });
 
   test('person card parses masked fields, can flags and narration', () async {
@@ -174,6 +193,29 @@ void main() {
     final (id, warning) = await repo.approve(5);
     expect(id, 9);
     expect(warning, 'تم تعديل السجل بعد تقديم الطلب');
+  });
+
+  test('approving a wife\'s request returns her marriage', () async {
+    server.onPost('/change-requests/6/approve', (s) => s.reply(200, {
+          'id': 6,
+          'type': 'wife_add',
+          'status': 'approved',
+          'person_id': 9,
+          'resulting_person_id': null,
+          'resulting_marriage_id': 140,
+          'payload': {'wife_name': 'سعاد', 'origin_type': 'outside'},
+          'current': null,
+          'requested_by': {'id': 2, 'name': 'عضو'},
+          'warning': null,
+        }));
+    expect(await repo.approve(6), (140, null));
+    expect(ChangeRequestItem.fromApi({
+      'id': 6,
+      'type': 'wife_edit',
+      'status': 'pending',
+      'person_id': 9,
+      'payload': {'marriage_id': 104, 'wife_name': 'سعاد'},
+    }).kind, RequestKind.wifeEdit);
   });
 
   test('a deletion says whom the branch held, and a refusal keeps the body', () async {

@@ -89,12 +89,12 @@ class FamilyView {
         if (p == null) break;
         if (rows) persons[op.id] = _row({...p.toApiLite(), ...f});
         _typed(op);
-      case OpKind.addMarriage:
+      case OpKind.addMarriage || OpKind.approveWifeAdd:
         if (!rows) break;
         final husband = f['husband_id'] as int;
         final last = marriages.values.where((m) => m.husbandId == husband).fold(0, (n, m) => m.order > n ? m.order : n);
         marriages[op.id] = Marriage.fromApi({...f, 'id': op.id, 'order': last + 1});
-      case OpKind.updateMarriage:
+      case OpKind.updateMarriage || OpKind.approveWifeEdit:
         final m = marriages[op.id];
         if (rows && m != null) marriages[op.id] = Marriage.fromApi({...m.toApi(), ...f});
       case OpKind.addFather:
@@ -238,6 +238,8 @@ class FamilyView {
     }
     for (final (i, r) in requests.indexed) {
       if (r.payload['father_id'] == dup) requests[i] = r.withPayload({...r.payload, 'father_id': target});
+      // His wives move to the kept record: so do the ones proposed.
+      if (r.kind.isWife && r.personId == dup) requests[i] = r.withPerson(target);
     }
     // The merge moves the columns as they are (MergeService), not through the form.
     for (final (i, u) in users.indexed) {

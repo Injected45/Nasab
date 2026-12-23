@@ -479,6 +479,7 @@ class _RequestTile extends StatelessWidget {
     'verification_source': 'مصدر التوثيق',
     'bio': 'النبذة',
     'phone': 'الهاتف',
+    'wife_name': 'اسم الزوجة',
   };
 
   String _show(BuildContext context, String key, dynamic v) {
@@ -491,9 +492,16 @@ class _RequestTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = context.read<FamilyStore>().genealogy;
-    final subject = r.kind == RequestKind.add
-        ? 'إضافة «${r.payload['first_name']}» ابن ${g.byId(r.payload['father_id'] as int?)?.firstName ?? '—'}'
-        : 'تعديل «${g.byId(r.personId)?.firstName ?? '#${r.personId}'}»';
+    final husband = g.byId(r.personId)?.firstName ?? '#${r.personId}';
+    final subject = switch (r.kind) {
+      RequestKind.add =>
+        'إضافة «${r.payload['first_name']}» ابن ${g.byId(r.payload['father_id'] as int?)?.firstName ?? '—'}',
+      RequestKind.edit => 'تعديل «${g.byId(r.personId)?.firstName ?? '#${r.personId}'}»',
+      RequestKind.wifeAdd => 'إضافة الزوجة «${r.payload['wife_name']}» إلى $husband',
+      RequestKind.wifeEdit => 'تعديل اسم زوجة $husband',
+    };
+    // A wife's request: only her name is shown; the marriage's id is not for reading.
+    final changes = {for (final e in r.payload.entries) if (e.key != 'marriage_id') e.key: e.value};
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -519,9 +527,11 @@ class _RequestTile extends StatelessWidget {
             ],
           ),
           Text('مقدم الطلب: ${r.requesterName}', style: const TextStyle(color: AppColors.ink500, fontSize: 12)),
-          if (r.kind == RequestKind.edit) ...[
+          if (r.kind == RequestKind.wifeAdd && '${r.payload['wife_info'] ?? ''}'.trim().isNotEmpty)
+            Text('${r.payload['wife_info']}', style: const TextStyle(fontSize: 12.5)),
+          if (r.kind == RequestKind.edit || r.kind == RequestKind.wifeEdit) ...[
             const SizedBox(height: 6),
-            for (final e in r.payload.entries)
+            for (final e in changes.entries)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Text.rich(

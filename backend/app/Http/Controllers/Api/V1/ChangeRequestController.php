@@ -32,10 +32,12 @@ class ChangeRequestController extends Controller
     public function approve(Request $request, int $id): JsonResponse
     {
         $this->authorizeReview($request);
-        [$cr, $warning] = $this->reviewer->approve($request->user(), $id);
+        [$cr, $warning, $marriageId] = $this->reviewer->approve($request->user(), $id);
 
         return response()->json([
             ...(new ChangeRequestResource($cr->load('requester')))->toArray($request),
+            // A wife's request makes or changes a marriage, not a person.
+            'resulting_marriage_id' => $marriageId,
             'warning' => $warning,
             'message' => 'تم اعتماد الطلب وإضافته للشجرة.',
         ]);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/core/api_exception.dart';
 import 'package:nasab_app/models/person.dart';
+import 'package:nasab_app/screens/family_edit_screen.dart';
 import 'package:nasab_app/screens/person_form_screen.dart';
 
 import '../fakes/fake_family_repository.dart';
@@ -44,12 +45,49 @@ void main() {
     await openForm(tester, fatherId: 7);
 
     expect(find.text('إرسال للمراجعة المركزية'), findsOneWidget);
+    expect(find.text('البطن / الزواج'), findsOneWidget, reason: 'a new child still has his mother chosen');
     await tester.enterText(find.widgetWithText(TextFormField, 'الاسم الأول الرسمي *'), 'يوسف');
     await save(tester);
 
     expect(find.byType(PersonFormScreen), findsNothing);
     expect(find.text('تم إرسال الطلب إلى قائمة الاعتماد المركزي.'), findsOneWidget);
     expect(store.persons.length, 10);
+  });
+
+  // Owner, 2026-12-23: «اقتراح تعديل» opens the dates, places and documentation
+  // and the family, and leaves moving him in the tree to the administration.
+  testWidgets("a member's «اقتراح تعديل» keeps the person in place and opens his family", (tester) async {
+    final repo = FakeFamilyRepository()..queueWrites = true;
+    await pumpApp(tester, role: 'member', repo: repo, size: big);
+    await openForm(tester, editing: await repo.person(6));
+
+    for (final gone in ['الأب في السلسلة', 'المرحلة', 'البطن / الزواج']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    for (final open in ['الاسم الأول الرسمي *', 'على قيد الحياة', 'التواريخ والأماكن', 'مكان الميلاد', 'التوثيق', 'مصدر التوثيق']) {
+      expect(find.text(open), findsOneWidget, reason: open);
+    }
+    await tester.enterText(find.widgetWithText(TextFormField, 'مكان الميلاد'), 'شحات');
+    await tester.enterText(find.widgetWithText(TextFormField, 'مصدر التوثيق'), 'شهادة ميلاد');
+    await save(tester);
+    expect(find.text('تم إرسال التعديل إلى قائمة الاعتماد المركزي.'), findsOneWidget);
+    expect(repo.writes.single['fields'], {'birth_place': 'شحات', 'verification_source': 'شهادة ميلاد'});
+
+    await openForm(tester, editing: await repo.person(6));
+    await tester.ensureVisible(find.byKey(const Key('form-family')));
+    await tester.tap(find.byKey(const Key('form-family')));
+    await tester.pumpAndSettle();
+    expect(find.byType(FamilyEditScreen), findsOneWidget);
+    expect(find.byKey(const Key('add-wife')), findsOneWidget);
+  });
+
+  testWidgets('a direct writer still moves a person in the tree from his form', (tester) async {
+    final repo = FakeFamilyRepository();
+    await pumpApp(tester, repo: repo, size: big);
+    await openForm(tester, editing: await repo.person(6));
+    expect(find.text('الأب في السلسلة'), findsOneWidget);
+    expect(find.text('البطن / الزواج'), findsOneWidget);
+    expect(find.byKey(const Key('form-family')), findsNothing);
   });
 
   testWidgets('a 409 opens the conflict dialog', (tester) async {
