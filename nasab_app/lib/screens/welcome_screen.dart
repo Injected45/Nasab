@@ -15,7 +15,8 @@ import '../widgets/logo.dart';
 ///
 /// Drawn in relief (owner, 2026-12-23), and laid out for the screen of an
 /// iPhone 16 Pro Max: on another phone everything is the same picture, larger
-/// or smaller in step (see [scaleFor]).
+/// or smaller in step (see [scaleFor]). It never scrolls: all of it is on one
+/// screen, and the emblem is a watermark in the middle, behind the words.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, required this.onEnter});
   final VoidCallback onEnter;
@@ -49,8 +50,9 @@ class WelcomeScreen extends StatelessWidget {
   static const designSize = Size(440, 860);
 
   /// How much larger or smaller than on [designSize] everything is drawn in a
-  /// box of [size]: the whole picture keeps its proportions and fits, and on a
-  /// screen too small even at the least it scrolls.
+  /// box of [size]: the whole picture keeps its proportions and fits. Where its
+  /// words need more even so (a small phone, large letters), the whole of it
+  /// is drawn smaller still: it never scrolls (owner, 2026-12-23).
   static double scaleFor(Size size) =>
       math.min(size.width / designSize.width, size.height / designSize.height).clamp(0.62, 1.2);
 
@@ -72,20 +74,23 @@ class WelcomeScreen extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
-              // Laid out, not measured beforehand: a measure counts the shrunk
-              // lines at full size and pushed the credit off the screen.
               child: LayoutBuilder(
                 builder: (context, c) {
                   final s = scaleFor(c.biggest);
-                  return SingleChildScrollView(
+                  // Laid out on the whole box; what its words need beyond
+                  // it is not scrolled to but drawn smaller, all of it in
+                  // step, so the last line is always on the screen.
+                  return FittedBox(
+                    key: const Key('welcome-fit'),
+                    fit: BoxFit.scaleDown,
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: c.maxHeight),
+                      constraints: BoxConstraints(minWidth: c.maxWidth, maxWidth: c.maxWidth, minHeight: c.maxHeight),
                       child: Padding(
-                        padding: EdgeInsets.fromLTRB(24 * s, 10 * s, 24 * s, 12 * s),
+                        padding: EdgeInsets.fromLTRB(24 * s, 14 * s, 24 * s, 12 * s),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _Top(s: s),
+                            _Plaque(s: s),
                             _Greeting(s: s, name: name, onEnter: onEnter),
                             _Credit(s: s),
                           ],
@@ -147,39 +152,49 @@ class _GoldText extends StatelessWidget {
   }
 }
 
-/// The logo, and the verse on its raised plaque.
-class _Top extends StatelessWidget {
-  const _Top({required this.s});
-  final double s;
+/// The emblem as a watermark (owner, 2026-12-23): only its lines, in faint
+/// gold, with the light ground of the picture taken away.
+class _Watermark extends StatelessWidget {
+  const _Watermark({required this.size});
+  final double size;
+
+  /// Gold everywhere, each point as opaque as it is dark: the ground (about
+  /// 240 of 255) is clear, and the ring, the staff and the stones show.
+  static const _gain = 2.2;
+  static const _engrave = ColorFilter.matrix(<double>[
+    0, 0, 0, 0, 0xE7, //
+    0, 0, 0, 0, 0xBE, //
+    0, 0, 0, 0, 0x5B, //
+    -0.2126 * _gain, -0.7152 * _gain, -0.0722 * _gain, 0, 236 * _gain,
+  ]);
 
   @override
-  Widget build(BuildContext context) {
-    final logo = 100 * s;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // The logo set in a gold frame, standing off the page.
-        Container(
-          padding: EdgeInsets.all(3 * s),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(logo * 0.26),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [_lightGold, AppColors.gold500, _darkGold],
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ExcludeSemantics(
+      child: RepaintBoundary(
+        child: Opacity(
+          opacity: 0.2,
+          child: SizedBox.square(
+            key: const Key('welcome-watermark'),
+            dimension: size,
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                image: DecorationImage(
+                  image: AssetImage(NasabLogo.asset),
+                  fit: BoxFit.contain,
+                  // On the picture's own points, before its edges are smoothed
+                  // into the page: the same filter over a whole layer turned
+                  // those edges, half clear, into lines of solid gold.
+                  colorFilter: _engrave,
+                  filterQuality: FilterQuality.medium,
+                ),
+              ),
             ),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 22 * s, offset: Offset(0, 12 * s)),
-              BoxShadow(color: AppColors.gold400.withValues(alpha: 0.22), blurRadius: 26 * s),
-            ],
           ),
-          child: NasabLogo(size: logo),
         ),
-        SizedBox(height: 22 * s),
-        _Plaque(s: s),
-      ],
-    );
-  }
+      ),
+    ),
+  );
 }
 
 /// The verse on a raised plaque: a gold rim lit from above, a face that falls
@@ -273,69 +288,92 @@ class _Greeting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(18 * s);
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 18 * s),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            WelcomeScreen.welcome,
-            textAlign: TextAlign.center,
-            style: AppTheme.brand(context, size: 31 * s, color: Colors.white).copyWith(
-              shadows: [
-                Shadow(color: Colors.black.withValues(alpha: 0.55), offset: Offset(0, 2.5 * s), blurRadius: 5 * s),
-              ],
-            ),
+    final mark = 380 * s;
+    return Stack(
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        // The emblem in the middle of the screen, behind the welcome (owner,
+        // 2026-12-23: in place of the logo above the verse). It takes no room:
+        // the plaque and the credit stand where they would without it.
+        Positioned.fill(
+          child: OverflowBox(
+            minWidth: 0,
+            minHeight: 0,
+            maxWidth: mark,
+            maxHeight: mark,
+            child: _Watermark(size: mark),
           ),
-          if (name.isNotEmpty) ...[
-            SizedBox(height: 6 * s),
-            // A four-part name stays on one line, smaller if need be.
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: _GoldText('يا $name', size: 26 * s, s: s, height: 1.35, textKey: const Key('welcome-name')),
-            ),
-          ],
-          SizedBox(height: 22 * s),
-          // A gold button that stands off the page.
-          DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFFF6D886), AppColors.gold500, Color(0xFFA8781F)],
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: 18 * s),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                WelcomeScreen.welcome,
+                textAlign: TextAlign.center,
+                style: AppTheme.brand(context, size: 31 * s, color: Colors.white).copyWith(
+                  shadows: [
+                    Shadow(color: Colors.black.withValues(alpha: 0.55), offset: Offset(0, 2.5 * s), blurRadius: 5 * s),
+                  ],
+                ),
               ),
-              border: Border.all(color: _lightGold.withValues(alpha: 0.7), width: 1),
-              boxShadow: [
-                BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 16 * s, offset: Offset(0, 8 * s)),
+              if (name.isNotEmpty) ...[
+                SizedBox(height: 6 * s),
+                // A four-part name stays on one line, smaller if need be.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: _GoldText('يا $name', size: 26 * s, s: s, height: 1.35, textKey: const Key('welcome-name')),
+                ),
               ],
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                key: const Key('welcome-enter'),
-                borderRadius: radius,
-                onTap: onEnter,
-                child: SizedBox(
-                  width: 250 * s,
-                  height: 56 * s,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.login_rounded, size: 24 * s, color: AppColors.emerald950),
-                      SizedBox(width: 10 * s),
-                      Text(
-                        'دخول',
-                        style: AppTheme.naskh(size: 21 * s, color: AppColors.emerald950, height: 1.2),
+              SizedBox(height: 22 * s),
+              // A gold button that stands off the page.
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFF6D886), AppColors.gold500, Color(0xFFA8781F)],
+                  ),
+                  border: Border.all(color: _lightGold.withValues(alpha: 0.7), width: 1),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 16 * s,
+                      offset: Offset(0, 8 * s),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: const Key('welcome-enter'),
+                    borderRadius: radius,
+                    onTap: onEnter,
+                    child: SizedBox(
+                      width: 250 * s,
+                      height: 56 * s,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.login_rounded, size: 24 * s, color: AppColors.emerald950),
+                          SizedBox(width: 10 * s),
+                          Text(
+                            'دخول',
+                            style: AppTheme.naskh(size: 21 * s, color: AppColors.emerald950, height: 1.2),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

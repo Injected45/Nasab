@@ -8,6 +8,7 @@ import 'package:nasab_app/screens/welcome_screen.dart';
 import 'package:nasab_app/state/auth_store.dart';
 import 'package:nasab_app/state/family_store.dart';
 import 'package:nasab_app/theme/app_theme.dart';
+import 'package:nasab_app/widgets/logo.dart';
 import 'package:provider/provider.dart';
 
 import '../fakes/fake_auth_api.dart';
@@ -245,8 +246,12 @@ void main() {
     expect(find.byKey(const Key('welcome-enter')), findsNothing);
   });
 
+  // Owner, 2026-12-23: never a scroll, all of it on one screen, with the
+  // emblem as a watermark in the middle in place of the logo above the verse.
   group('the welcome is laid out for the screen:', () {
+    var entered = 0;
     Future<void> show(WidgetTester tester, Size size, {EdgeInsets safe = EdgeInsets.zero, double letters = 1}) async {
+      entered = 0;
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       tester.view.padding = FakeViewPadding(top: safe.top, bottom: safe.bottom);
@@ -263,36 +268,62 @@ void main() {
           value: auth,
           child: MaterialApp(
             theme: AppTheme.light(),
-            home: Directionality(textDirection: TextDirection.rtl, child: WelcomeScreen(onEnter: () {})),
+            home: Directionality(textDirection: TextDirection.rtl, child: WelcomeScreen(onEnter: () => entered++)),
           ),
         ),
       );
       await tester.pumpAndSettle();
     }
 
-    double scrolls(WidgetTester tester) => tester.state<ScrollableState>(find.byType(Scrollable)).position.maxScrollExtent;
+    // The width the plaque of the verse is drawn at, after any shrinking.
+    double plaque(WidgetTester tester) => tester.getRect(find.byKey(const Key('welcome-verse'))).width;
+
+    void allOnScreen(WidgetTester tester, Size size, EdgeInsets safe) {
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Scrollable), findsNothing, reason: 'nothing to scroll');
+      expect(tester.getTopLeft(find.text(WelcomeScreen.basmala)).dy, greaterThanOrEqualTo(safe.top));
+      expect(tester.getBottomLeft(find.text(WelcomeScreen.prayer)).dy, lessThanOrEqualTo(size.height - safe.bottom));
+    }
 
     testWidgets('on an iPhone 16 Pro Max all of it is on the screen, drawn at its own size', (tester) async {
-      await show(tester, const Size(440, 956), safe: const EdgeInsets.only(top: 62, bottom: 34));
-      expect(tester.takeException(), isNull);
-      expect(scrolls(tester), 0);
-      expect(tester.getBottomLeft(find.text(WelcomeScreen.prayer)).dy, lessThanOrEqualTo(956 - 34));
-      expect(tester.getSize(find.byType(Image)).width, closeTo(100, 0.5), reason: 'the size it was laid out for');
+      const size = Size(440, 956);
+      const safe = EdgeInsets.only(top: 62, bottom: 34);
+      await show(tester, size, safe: safe);
+      allOnScreen(tester, size, safe);
+      expect(plaque(tester), closeTo(440 - 48, 0.5), reason: 'the size it was laid out for');
+
+      // The logo is no longer above the verse: the emblem is behind the
+      // welcome, between the verse and the credit.
+      expect(find.byType(NasabLogo), findsNothing);
+      final mark = tester.getCenter(find.byKey(const Key('welcome-watermark')));
+      expect(mark.dx, closeTo(220, 0.5));
+      expect(mark.dy, greaterThan(tester.getBottomLeft(find.byKey(const Key('welcome-verse'))).dy));
+      expect(mark.dy, lessThan(tester.getTopLeft(find.text(WelcomeScreen.loyalty)).dy));
+      expect(mark.dy, closeTo(tester.getCenter(find.text(WelcomeScreen.welcome)).dy, 60));
+    });
+
+    testWidgets('in Safari on that iPhone, with its bars, the same picture smaller in step', (tester) async {
+      const size = Size(440, 763);
+      await show(tester, size);
+      allOnScreen(tester, size, EdgeInsets.zero);
+      expect(plaque(tester), closeTo(440 - 48 * WelcomeScreen.scaleFor(size), 0.5), reason: 'nothing shrunk beyond it');
     });
 
     testWidgets('a smaller phone has the same picture, smaller in step', (tester) async {
-      await show(tester, const Size(360, 640), safe: const EdgeInsets.only(top: 24));
-      expect(tester.takeException(), isNull);
-      expect(scrolls(tester), 0);
-      final logo = tester.getSize(find.byType(Image)).width;
-      expect(logo, closeTo(100 * WelcomeScreen.scaleFor(const Size(360, 616)), 0.5));
+      const size = Size(360, 640);
+      const safe = EdgeInsets.only(top: 24);
+      await show(tester, size, safe: safe);
+      allOnScreen(tester, size, safe);
+      expect(plaque(tester), closeTo(360 - 48 * WelcomeScreen.scaleFor(const Size(360, 616)), 0.5));
     });
 
-    testWidgets('a small phone with large letters scrolls, and nothing is cut', (tester) async {
-      await show(tester, const Size(360, 640), letters: 1.3);
-      expect(tester.takeException(), isNull);
-      await tester.scrollUntilVisible(find.text(WelcomeScreen.prayer), 200);
-      expect(find.text(WelcomeScreen.prayer), findsOneWidget);
+    testWidgets('a small phone with large letters draws all of it smaller, and nothing is cut', (tester) async {
+      const size = Size(360, 640);
+      await show(tester, size, letters: 1.3);
+      allOnScreen(tester, size, EdgeInsets.zero);
+      expect(plaque(tester), lessThan(360 - 48 * WelcomeScreen.scaleFor(size) - 1), reason: 'drawn smaller to fit');
+      await tester.tap(find.byKey(const Key('welcome-enter')));
+      expect(entered, 1, reason: '«دخول» is still there to tap');
     });
   });
 
