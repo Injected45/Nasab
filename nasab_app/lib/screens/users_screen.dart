@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
@@ -20,6 +21,9 @@ import 'user_activity_screen.dart';
 /// Super admin: the subscribers, what each sees and where he adds.
 class UsersScreen extends StatefulWidget {
   const UsersScreen({super.key});
+
+  /// Opens the phone's dialer on a number; replaced in tests.
+  static Future<bool> Function(Uri) dial = launchUrl;
 
   @override
   State<UsersScreen> createState() => _UsersScreenState();
@@ -249,9 +253,36 @@ class _AccountTile extends StatelessWidget {
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
         children: [
-          Text('${u.roleLabel} • ${u.scopeLabel}${u.isActive ? '' : ' • موقوف'}'),
+          // What he may do and see, plain to read (owner, 2026-12-24).
+          Text(
+            '${u.roleLabel} • ${u.scopeLabel}${u.isActive ? '' : ' • موقوف'}',
+            key: Key('user-reach-${u.id}'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.emerald800),
+          ),
           // Under the name, not beside it: it left no room on a narrow phone.
-          Text(localPhone(u.phone), textDirection: TextDirection.ltr, style: small),
+          // A tap calls him (owner, 2026-12-24).
+          if (u.phone.isEmpty)
+            const SizedBox.shrink()
+          else
+            TextButton.icon(
+              key: Key('user-call-${u.id}'),
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                foregroundColor: AppColors.emerald700,
+              ),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final opened = await UsersScreen.dial(Uri(scheme: 'tel', path: u.phone)).catchError((_) => false);
+                if (!opened) messenger.showSnackBar(const SnackBar(content: Text('تعذر فتح الاتصال على هذا الجهاز.')));
+              },
+              icon: const Icon(Icons.call_rounded, size: 18),
+              label: Text(
+                localPhone(u.phone),
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+            ),
           const SizedBox(height: 4),
           if (unsent)
             const Padding(

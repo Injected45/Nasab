@@ -159,6 +159,7 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
     - «مستخدمون موقوفون»: every stopped account (`is_active` false), activated or not, because a stopped account cannot sign in. Red numbers (owner, 2026-12-24).
   - "Activated" is the first sign-in, `users.first_login_at`. `AuthController::open` stamps it once; its migration filled it from the oldest trace of each account. The app falls back to `last_login_at` (`UserAccount.activatedAt`). It is not `is_active` («الحساب نشط»/«موقوف»).
   - A search filters inside each list and keeps the numbers.
+  - Open, the line of what he may do and see is bold dark green, and his number calls him (`tel:` through `UsersScreen.dial`; Android needs the `tel` `<queries>` entry in `AndroidManifest.xml`).
 - **Account activity:** `users.last_seen_at` is stamped by the `RecordLastSeen` middleware (at most every 5 minutes; the app syncs on resume). `GET /users/{id}/activity` (super admin) merges the account's audit rows, the changes it proposed and the events it posted (`UserActivity`), with field names only, never values.
 - **Deleting an account (owner, 2026-12-23):** «حذف المستخدم» in the account's form (super admin, never his own: «لا يمكنك حذف حسابك.»). `DELETE /users/{id}` stops it, revokes its tokens and sign-in codes, empties its phone and sets `users.removed_at`. No person and no tree version is touched.
   - The app closes for him at its next call (401). It opens again only if he is registered anew, which makes a new account: his old chats and suggestions stay with the hidden one.

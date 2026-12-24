@@ -182,6 +182,49 @@ void main() {
     expect(find.text('مستخدمون موقوفون'), findsNothing);
   });
 
+  // Owner, 2026-12-24: «سطر الصلاحية … بلون أخضر داكن بحجم أكبر، بارز، ورقم
+  // المستخدم يكون متاحاً للضغط عليه للاتصال المباشر».
+  testWidgets('an open account shows what he may do in bold green, and its number calls him', (tester) async {
+    final real = UsersScreen.dial;
+    addTearDown(() => UsersScreen.dial = real);
+    final called = <Uri>[];
+    var answer = true;
+    UsersScreen.dial = (uri) async {
+      called.add(uri);
+      return answer;
+    };
+    final repo = FakeFamilyRepository()
+      ..accounts = [
+        const UserAccount(
+          id: 2,
+          name: 'زيد',
+          phone: '+218915550102',
+          role: AppRole.member,
+          roleLabel: 'يضيف بموافقة الإدارة',
+          scopeLabel: 'يرى نسبه حتى محمد',
+          isActive: true,
+        ),
+      ];
+    await pumpApp(tester, repo: repo, size: const Size(430, 1400));
+    final ctx = tester.element(find.byType(Scaffold).first);
+    Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
+    await tester.pumpAndSettle();
+    await unfoldAccount(tester, 'زيد');
+
+    final reach = tester.widget<Text>(find.byKey(const Key('user-reach-2')));
+    expect(reach.data, 'يضيف بموافقة الإدارة • يرى نسبه حتى محمد');
+    expect((reach.style!.color, reach.style!.fontWeight, reach.style!.fontSize), (AppColors.emerald800, FontWeight.w900, 16));
+
+    await tester.tap(find.text('0915550102'));
+    await tester.pumpAndSettle();
+    expect(called, [Uri.parse('tel:+218915550102')]);
+
+    answer = false;
+    await tester.tap(find.byKey(const Key('user-call-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('تعذر فتح الاتصال على هذا الجهاز.'), findsOneWidget);
+  });
+
   testWidgets('an account\'s additions and edits open from its row', (tester) async {
     final repo = FakeFamilyRepository()
       ..accounts = [
