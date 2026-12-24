@@ -65,6 +65,27 @@ void main() {
     expect(find.text('لا توجد طلبات معلقة.'), findsOneWidget);
   });
 
+  // Owner, 2026-12-24: a daughter's request read «إضافة «فاطمة» ابن المهدي».
+  testWidgets('a daughter\'s request says «بنت», a son\'s «ابن»', (tester) async {
+    final repo = FakeFamilyRepository()
+      ..requests = [
+        pending,
+        const ChangeRequestItem(
+          id: 6,
+          kind: RequestKind.add,
+          status: RequestStatus.pending,
+          payload: {'first_name': 'فاطمة', 'father_id': 7, 'gender': 'female'},
+          requesterName: 'عضو',
+        ),
+      ];
+    await pumpApp(tester, repo: repo, size: const Size(430, 1600));
+    await openAdmin(tester);
+
+    expect(find.text('إضافة «فاطمة» بنت المهدي'), findsOneWidget);
+    expect(find.text('إضافة «فاطمة» ابن المهدي'), findsNothing);
+    expect(find.text('إضافة «يوسف» ابن المهدي'), findsOneWidget);
+  });
+
   // Owner, 2026-12-23: a member proposes a wife, or her corrected name.
   testWidgets('a wife\'s requests say whose wife, and approving one adds her', (tester) async {
     final repo = FakeFamilyRepository()

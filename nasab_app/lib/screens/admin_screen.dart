@@ -8,8 +8,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
+import '../domain/genealogy.dart';
 import '../domain/phone.dart';
 import '../models/me.dart';
+import '../models/person.dart';
 import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
@@ -489,13 +491,22 @@ class _RequestTile extends StatelessWidget {
     return '$v';
   }
 
+  /// «إضافة «فاطمة» بنت المهدي»: a daughter is «بنت», and a child entered under
+  /// his mother names her, as «تعديلات لم تُرسل بعد» words it (`_UnsentTile._adding`).
+  String _adding(Genealogy g) {
+    final p = r.payload;
+    final parent = p['father_id'] ?? p['mother_id'];
+    final link = p['gender'] == Gender.female.name ? 'بنت' : 'ابن';
+    return 'إضافة «${p['first_name']}»'
+        '${parent is! int ? '' : ' $link ${g.byId(parent)?.firstName ?? '—'}'}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final g = context.read<FamilyStore>().genealogy;
     final husband = g.byId(r.personId)?.firstName ?? '#${r.personId}';
     final subject = switch (r.kind) {
-      RequestKind.add =>
-        'إضافة «${r.payload['first_name']}» ابن ${g.byId(r.payload['father_id'] as int?)?.firstName ?? '—'}',
+      RequestKind.add => _adding(g),
       RequestKind.edit => 'تعديل «${g.byId(r.personId)?.firstName ?? '#${r.personId}'}»',
       RequestKind.wifeAdd => 'إضافة الزوجة «${r.payload['wife_name']}» إلى $husband',
       RequestKind.wifeEdit => 'تعديل اسم زوجة $husband',
