@@ -32,9 +32,9 @@ beforeEach(function () {
 });
 
 it('gives each role the sections of the screens it can open', function () {
-    expect(array_keys(($this->pack)($this->admin)))->toEqualCanonicalizing(['media', 'requests', 'suggestions', 'private', 'users', 'activity', 'history'])
-        ->and(array_keys(($this->pack)($this->supervisor)))->toEqualCanonicalizing(['media', 'requests', 'suggestions', 'private'])
-        ->and(array_keys(($this->pack)($this->member)))->toEqualCanonicalizing(['media', 'requests', 'suggestions']);
+    expect(array_keys(($this->pack)($this->admin)))->toEqualCanonicalizing(['media', 'requests', 'suggestions', 'documents', 'private', 'users', 'activity', 'history'])
+        ->and(array_keys(($this->pack)($this->supervisor)))->toEqualCanonicalizing(['media', 'requests', 'suggestions', 'documents', 'private'])
+        ->and(array_keys(($this->pack)($this->member)))->toEqualCanonicalizing(['media', 'requests', 'suggestions', 'documents']);
 });
 
 it('gives phones and national ids only to those who may see them', function () {
@@ -121,7 +121,9 @@ it('gives a super admin the accounts, what they did, and the history without val
     $pack = ($this->pack)($this->admin);
 
     expect(collect($pack['users']['data'])->pluck('id'))->toContain($this->member->id)
-        ->and(json_encode($pack['users']))->not->toContain('password');
+        ->and(json_encode($pack['users']))->not->toContain('password')
+        // The device orders «إدارة المستخدمين» by it (owner, 2026-12-24).
+        ->and($pack['users']['data'][0])->toHaveKeys(['first_login_at', 'last_login_at', 'last_seen_at']);
     $activity = collect($pack['activity']['data'])->firstWhere('user_id', $this->admin->id);
     expect($activity['data'][0]['action'])->toBe('person.updated')->and($activity['meta']['edited'])->toBe(1);
     $history = collect($pack['history']['data'])->firstWhere('person_id', 6);

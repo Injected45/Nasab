@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api_exception.dart';
 import '../data/repositories/family_repository.dart';
+import '../domain/account_search.dart';
 import '../domain/accounts.dart';
 import '../domain/genealogy.dart';
 import '../domain/phone.dart';
@@ -25,6 +26,14 @@ class UsersScreen extends StatefulWidget {
 }
 
 class _UsersScreenState extends State<UsersScreen> {
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -62,56 +71,214 @@ class _UsersScreenState extends State<UsersScreen> {
                 children: const [Padding(padding: EdgeInsets.all(24), child: EmptyHint('تعذر تحميل المستخدمين.'))],
               );
             }
-            final users = store.users;
-            final never = users.where((u) => u.lastLoginAt == null).length;
+            final all = store.users;
+            final search = AccountSearch(_query.text);
+            final sections = AccountSections.of(all);
+            // Searched inside each list, so its own order stays among equals.
+            final activated = search.apply(sections.activated);
+            final waiting = search.apply(sections.waiting);
+            final stopped = search.apply(sections.stopped);
+            final found = activated.length + waiting.length + stopped.length;
+            Widget tile(UserAccount u, Color color) => _AccountTile(
+              key: ValueKey('user-${u.id}'),
+              user: u,
+              number: sections.numberOf(u),
+              color: color,
+              unsent: store.isUnsentAccount(u.id),
+              onEdit: () => _edit(u),
+            );
+            // Built as they come on the screen: a long list stays light.
+            final rows = <Widget Function()>[
+              // In the list, not above it: a short phone keeps the room for the accounts.
+              () => TextField(
+                key: const Key('users-search'),
+                controller: _query,
+                inputFormatters: kWesternDigits,
+                textInputAction: TextInputAction.search,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: 'ابحث بالاسم أو برقم الهاتف…',
+                  suffixIcon: _query.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'مسح البحث',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(_query.clear),
+                        ),
+                ),
+              ),
+              if (!search.isEmpty)
+                () => found == 0
+                    ? const EmptyHint('لا توجد نتائج مطابقة.')
+                    : Text(
+                        'النتائج: $found من ${all.length}',
+                        key: const Key('users-search-count'),
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.emerald800),
+                      ),
+              if (activated.isNotEmpty)
+                () => _SectionHeader(
+                  key: const Key('users-activated'),
+                  title: 'مستخدمون مفعّلون',
+                  count: activated.length,
+                  color: _AccountNumber.on,
+                ),
+              for (final u in activated) () => tile(u, _AccountNumber.on),
+              if (waiting.isNotEmpty)
+                () => _SectionHeader(
+                  key: const Key('users-waiting'),
+                  title: 'مستخدمون غير مفعّلين',
+                  count: waiting.length,
+                  color: _AccountNumber.off,
+                )
+              else if (search.isEmpty && all.isNotEmpty)
+                () => const Text(
+                  'كل الحسابات سبق لها الدخول.',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.emerald800),
+                ),
+              for (final u in waiting) () => tile(u, _AccountNumber.off),
+              if (stopped.isNotEmpty)
+                () => _SectionHeader(
+                  key: const Key('users-stopped'),
+                  title: 'مستخدمون موقوفون',
+                  count: stopped.length,
+                  color: _AccountNumber.stopped,
+                ),
+              for (final u in stopped) () => tile(u, _AccountNumber.stopped),
+            ];
             return ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-              itemCount: users.length + 1,
+              itemCount: rows.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (_, i) {
-                if (i == 0) {
-                  return Text(
-                    never == 0 ? 'كل الحسابات سبق لها الدخول.' : 'لم يدخل بعد: $never من ${users.length}',
-                    style: TextStyle(fontWeight: FontWeight.w800, color: never == 0 ? AppColors.emerald800 : AppColors.danger),
-                  );
-                }
-                final u = users[i - 1];
-                return Card(
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: u.isActive ? AppColors.emerald100 : AppColors.sand100,
-                      child: Text(u.name.characters.first,
-                          style: TextStyle(color: u.isActive ? AppColors.emerald900 : AppColors.ink500, fontWeight: FontWeight.w800)),
-                    ),
-                    title: Text(u.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${u.roleLabel} • ${u.scopeLabel}${u.isActive ? '' : ' • موقوف'}'),
-                        // Under the name, not beside it: it left no room on a narrow phone.
-                        Text(localPhone(u.phone), textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 12, color: AppColors.ink500)),
-                        const SizedBox(height: 4),
-                        if (store.isUnsentAccount(u.id))
-                          const Padding(
-                            padding: EdgeInsets.only(bottom: 4),
-                            child: PillBadge('لم يُرسل بعد', tone: BadgeTone.gold, icon: Icons.cloud_upload_outlined),
-                          ),
-                        _LoginState(u.lastSeenAt ?? u.lastLoginAt),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
-                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserActivityScreen(user: u))),
-                          icon: const Icon(Icons.history_rounded, size: 18),
-                          label: const Text('الإضافات والتعديلات'),
-                        ),
-                      ],
-                    ),
-                    onTap: () => _edit(u),
-                  ),
-                );
-              },
+              itemBuilder: (_, i) => rows[i](),
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// A list's title, with how many accounts are in it.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({super.key, required this.title, required this.count, required this.color});
+  final String title;
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Row(
+      children: [
+        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.ink900)),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+          child: Text('$count', style: TextStyle(fontWeight: FontWeight.w900, color: color)),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The account's number in its list: green once it has entered the app,
+/// orange while it has not, red when it is stopped (owner, 2026-12-24).
+class _AccountNumber extends StatelessWidget {
+  const _AccountNumber({super.key, required this.number, required this.color});
+  final int number;
+  final Color color;
+
+  static const on = AppColors.emerald700;
+  static const off = AppColors.orange600;
+  static const stopped = AppColors.danger;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: switch (color) {
+      on => 'مفعّل',
+      off => 'لم يفعّل بعد',
+      _ => 'موقوف',
+    },
+    child: CircleAvatar(
+      radius: 18,
+      backgroundColor: color,
+      child: Text(
+        '$number',
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: number > 99 ? 12 : 15),
+      ),
+    ),
+  );
+}
+
+/// One account: its name only, and all of it once tapped (owner, 2026-12-24:
+/// «طي حاويات المستخدمين ولا يظهر إلا اسم المستخدم»).
+class _AccountTile extends StatelessWidget {
+  const _AccountTile({
+    super.key,
+    required this.user,
+    required this.number,
+    required this.color,
+    required this.unsent,
+    required this.onEdit,
+  });
+  final UserAccount user;
+  final int number;
+  final Color color;
+  final bool unsent;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = user;
+    const small = TextStyle(fontSize: 12, color: AppColors.ink500);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        // Kept open while the list is searched or reloaded.
+        key: PageStorageKey<String>('user-tile-${u.id}'),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: _AccountNumber(key: Key('user-number-${u.id}'), number: number, color: color),
+        title: Text(u.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+        expandedAlignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
+        children: [
+          Text('${u.roleLabel} • ${u.scopeLabel}${u.isActive ? '' : ' • موقوف'}'),
+          // Under the name, not beside it: it left no room on a narrow phone.
+          Text(localPhone(u.phone), textDirection: TextDirection.ltr, style: small),
+          const SizedBox(height: 4),
+          if (unsent)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 4),
+              child: PillBadge('لم يُرسل بعد', tone: BadgeTone.gold, icon: Icons.cloud_upload_outlined),
+            ),
+          if (u.firstLoginAt case final first?) Text('أول دخول للتطبيق: ${formatMoment(first)}', style: small),
+          _LoginState(u.lastSeenAt ?? u.lastLoginAt),
+          Wrap(
+            spacing: 12,
+            children: [
+              TextButton.icon(
+                key: Key('user-edit-${u.id}'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_rounded, size: 18),
+                label: const Text('تعديل الحساب'),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserActivityScreen(user: u))),
+                icon: const Icon(Icons.history_rounded, size: 18),
+                label: const Text('الإضافات والتعديلات'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

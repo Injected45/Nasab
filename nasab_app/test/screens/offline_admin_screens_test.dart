@@ -152,6 +152,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('تسجيل مشترك'), findsOneWidget, reason: 'the sheet closed; the button stays');
     expect(find.text('جديد'), findsOneWidget);
+    await unfoldAccount(tester, 'جديد');
     expect(find.text('لم يُرسل بعد'), findsOneWidget);
     await reconnect(tester, store);
     expect(repo.accounts.map((u) => u.name), ['عضو', 'جديد']);

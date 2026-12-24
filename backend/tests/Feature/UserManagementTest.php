@@ -13,7 +13,7 @@ it('lists users for the admin only', function () {
     User::factory()->member()->create();
     $this->actingAs($this->admin, 'sanctum')->getJson('/api/v1/users')
         ->assertOk()->assertJsonCount(2, 'data')
-        ->assertJsonStructure(['data' => [['id', 'name', 'phone', 'role', 'role_label', 'scope_label', 'is_active', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id', 'last_login_at', 'last_seen_at']]]);
+        ->assertJsonStructure(['data' => [['id', 'name', 'phone', 'role', 'role_label', 'scope_label', 'is_active', 'branch_root_person_id', 'linked_person_id', 'view_scope', 'view_root_person_id', 'view_branch_person_id', 'last_login_at', 'first_login_at', 'last_seen_at']]]);
     $this->actingAs(User::factory()->supervisor(4)->create(), 'sanctum')->getJson('/api/v1/users')->assertStatus(403);
 });
 

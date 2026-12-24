@@ -167,6 +167,51 @@ void main() {
     expect((await repo.deleteImage(6, 3)).images, isEmpty);
   });
 
+  test('«الوثائق والمصادر»: listed, uploaded as a form, edited, deleted and kept', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test/api/v1'));
+    final sent = <RequestOptions>[];
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
+      sent.add(o);
+      h.next(o);
+    }));
+    final server = DioAdapter(dio: dio);
+    final repo = ApiFamilyRepository(ApiClient(dio: dio, tokens: MemoryTokenStore()));
+    const doc = {
+      'id': 4,
+      'title': 'مشجرة',
+      'note': 'بخط الجد',
+      'ext': 'jpg',
+      'person_ids': [6, 66],
+      'created_at': '2026-12-24T10:00:00+00:00',
+      'url': 'https://api.test/api/v1/document-files/4?signature=a',
+    };
+    server.onGet('/documents', (s) => s.reply(200, {'data': [doc]}));
+    final listed = (await repo.documents()).single;
+    expect((listed.title, listed.note, listed.ext), ('مشجرة', 'بخط الجد', 'jpg'));
+    expect(listed.personIds, [6, 66]);
+    expect(listed.url, contains('signature='));
+    expect(listed.fileName, 'doc_4');
+
+    server.onPost('/documents', (s) => s.reply(201, doc), data: Matchers.any);
+    final saved = await repo.uploadDocument([1, 2, 3], 'tree.jpg', {'title': 'مشجرة', 'note': 'بخط الجد', 'person_ids': [6, 66]}, key: 'k1');
+    expect(saved.id, 4);
+    final form = sent.last.data as FormData;
+    // As PHP reads a list from a form.
+    expect([for (final f in form.fields) '${f.key}=${f.value}'], ['title=مشجرة', 'note=بخط الجد', 'person_ids[]=6', 'person_ids[]=66']);
+    expect(form.files.single.key, 'file');
+    expect(form.files.single.value.filename, 'tree.jpg');
+    expect(sent.last.headers['Idempotency-Key'], 'k1');
+
+    server.onPut('/documents/4', (s) => s.reply(200, {...doc, 'person_ids': <int>[]}), data: {'person_ids': <int>[]});
+    expect((await repo.updateDocument(4, {'person_ids': <int>[]})).personIds, isEmpty);
+    server.onDelete('/documents/4', (s) => s.reply(200, {'message': 'تم حذف الوثيقة.'}));
+    await repo.deleteDocument(4);
+
+    server.onGet('/documents/4/file', (s) => s.reply(200, 'x'));
+    expect(await repo.file(const MediaFile.document(4)), isNotEmpty);
+    expect(sent.last.path, '/documents/4/file');
+  });
+
   test('locations and pending count', () async {
     server.onGet('/stats/locations', (s) => s.reply(200, {
           'data': [

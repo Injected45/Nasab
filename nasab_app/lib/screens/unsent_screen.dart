@@ -127,6 +127,12 @@ class _UnsentTile extends StatelessWidget {
         return 'رفع مروية «${f['title']}» إلى ${_name(store, op.id)}';
       case OpKind.deleteNarration:
         return 'حذف مروية ${_name(store, op.id)}';
+      case OpKind.uploadDocument:
+        return 'رفع الوثيقة «${f['title']}»';
+      case OpKind.updateDocument:
+        return 'تعديل الوثيقة «${store.documentById(op.id)?.title ?? f['title'] ?? '—'}»';
+      case OpKind.deleteDocument:
+        return 'حذف الوثيقة «${f['title'] ?? '—'}»';
       case OpKind.sendSuggestion:
         return 'مقترح «${f['title']}» إلى الإدارة';
       case OpKind.markSuggestion:

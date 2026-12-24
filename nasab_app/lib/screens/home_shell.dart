@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/logo.dart';
 import 'admin_screen.dart';
 import 'dashboard_screen.dart';
+import 'documents_screen.dart';
 import 'kinship_screen.dart';
 import 'person_form_screen.dart';
 import 'person_search.dart';
@@ -91,19 +92,38 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
         // The tree's search (owner, 2026-12-23), outside its page: the page
-        // opens where the user left it, often far below its header.
+        // opens where the user left it, often far below its header. Beside
+        // it «الوثائق والمصادر» (owner, 2026-12-24), for every account.
         floatingActionButton: index == 1
-            ? FloatingActionButton.extended(
-                key: const Key('tree-search'),
-                heroTag: null,
-                backgroundColor: AppColors.gold500,
-                foregroundColor: AppColors.emerald950,
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const TreeSearchScreen()),
-                ),
-                icon: const Icon(Icons.search_rounded),
-                label: const Text('بحث'),
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton.extended(
+                    key: const Key('tree-documents'),
+                    heroTag: null,
+                    backgroundColor: AppColors.emerald800,
+                    foregroundColor: AppColors.gold400,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const DocumentsScreen()),
+                    ),
+                    icon: const Icon(Icons.history_edu_rounded),
+                    label: const Text('الوثائق'),
+                  ),
+                  const SizedBox(width: 10),
+                  FloatingActionButton.extended(
+                    key: const Key('tree-search'),
+                    heroTag: null,
+                    backgroundColor: AppColors.gold500,
+                    foregroundColor: AppColors.emerald950,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const TreeSearchScreen()),
+                    ),
+                    icon: const Icon(Icons.search_rounded),
+                    label: const Text('بحث'),
+                  ),
+                ],
               )
             : null,
         bottomNavigationBar: NavigationBar(

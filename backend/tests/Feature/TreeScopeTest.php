@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Document;
 use App\Models\Marriage;
 use App\Models\Person;
 use App\Models\PersonImage;
@@ -214,7 +215,10 @@ it('leaks no hidden name through any read endpoint', function (?int $branch) {
     $image = PersonImage::query()->create(['person_id' => 7, 'path' => 'persons/7/images/a.jpg', 'title' => 'صورة']);
     Storage::disk('narrations')->put('persons/7/images/a.jpg', 'x');
     $message = \App\Models\ChatMessage::query()->create(['author_user_id' => $viewer->id, 'author_name' => 'x', 'body' => 'مرحبا']);
-    $params = ['id' => 7, 'person' => 7, 'image' => $image->id, 'export' => $export, 'user' => $viewer->id, 'message' => $message->id];
+    $document = Document::query()->create(['title' => 'مشجرة', 'path' => 'documents/a.jpg']);
+    $document->persons()->sync([7, 8]);
+    Storage::disk('narrations')->put('documents/a.jpg', 'x');
+    $params = ['id' => 7, 'person' => 7, 'image' => $image->id, 'export' => $export, 'user' => $viewer->id, 'message' => $message->id, 'document' => $document->id];
 
     $walked = 0;
     foreach (Route::getRoutes() as $route) {
@@ -251,6 +255,26 @@ it('names every subscriber account in المحادثات, a line-scoped one too,
     $other->forceFill(['name' => 'مختار'])->save();
     $peers = $this->actingAs($this->viewer, 'sanctum')->getJson('/api/v1/chat/peers')->assertOk()->json('data');
     expect(collect($peers)->firstWhere('id', $other->id))->toBe(['id' => $other->id, 'name' => 'مختار']);
+});
+
+// The second exception (owner, 2026-12-24: «ليراه الأعضاء»): every account
+// reads every document of «الوثائق والمصادر», since a picture cannot be cut to
+// his part. What the super admin wrote about it shows whole; of the names it
+// is linked to he gets only the ids he sees.
+it('shows every document to a line-scoped account, linked only to the names he sees', function () {
+    $document = Document::query()->create(['title' => 'مشجرة بخط اليد', 'note' => 'من كتاب قديم', 'path' => 'documents/a.jpg']);
+    $document->persons()->sync([7, 8, 9]);
+    $alone = Document::query()->create(['title' => 'وثيقة أخرى', 'path' => 'documents/b.jpg']);
+    $alone->persons()->sync([8]);
+
+    $list = collect($this->actingAs($this->viewer, 'sanctum')->getJson('/api/v1/documents')->assertOk()->json('data'));
+    expect($list->pluck('id')->sort()->values()->all())->toBe([$document->id, $alone->id])
+        ->and($list->firstWhere('id', $document->id)['person_ids'])->toBe([7])
+        ->and($list->firstWhere('id', $document->id)['note'])->toBe('من كتاب قديم')
+        ->and($list->firstWhere('id', $alone->id)['person_ids'])->toBe([]);
+    $offline = $this->actingAs($this->viewer, 'sanctum')->getJson('/api/v1/offline')->json('sections.documents.data');
+    expect(collect($offline)->firstWhere('id', $document->id)['person_ids'])->toBe([7]);
+    expect($this->actingAs($this->admin, 'sanctum')->getJson('/api/v1/documents')->json('data.1.person_ids'))->toBe([7, 8, 9]);
 });
 
 it('lets a viewer change nothing', function () {

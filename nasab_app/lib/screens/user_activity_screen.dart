@@ -69,6 +69,8 @@ class _Times extends StatelessWidget {
             Text('آخر فتح للتطبيق: ${at(user.lastSeenAt ?? user.lastLoginAt)}', style: const TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             Text('آخر تسجيل دخول: ${at(user.lastLoginAt)}', style: const TextStyle(color: AppColors.ink500)),
+            if (user.firstLoginAt case final first?)
+              Text('أول دخول للتطبيق: ${formatMoment(first)}', style: const TextStyle(color: AppColors.ink500)),
           ],
         ),
       ),

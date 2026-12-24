@@ -8,7 +8,7 @@ const kLocalIdBase = 1000000000000;
 bool isLocalId(int? id) => id != null && id >= kLocalIdBase;
 
 /// What [PendingOp.id] is the id of. Two kinds of record may share a number.
-enum OpRecord { person, marriage, request, event, user, image, suggestion, none }
+enum OpRecord { person, marriage, request, event, user, image, suggestion, document, none }
 
 enum OpKind {
   createPerson(OpRecord.person, creates: true),
@@ -53,7 +53,14 @@ enum OpKind {
   sendSuggestion(OpRecord.suggestion, creates: true),
 
   /// The administration read it, followed it up (`status`) or answered (`reply`).
-  markSuggestion(OpRecord.suggestion);
+  markSuggestion(OpRecord.suggestion),
+
+  /// «الوثائق والمصادر» (owner, 2026-12-24): a picture with `title`, `note`
+  /// and the persons it names (`person_ids`). The edit and the deletion go
+  /// with the pictures too, so that they follow the upload they may be about.
+  uploadDocument(OpRecord.document, creates: true, media: true),
+  updateDocument(OpRecord.document, media: true),
+  deleteDocument(OpRecord.document, media: true);
 
   const OpKind(this.record, {this.creates = false, this.versioned = false, this.media = false});
 
@@ -69,7 +76,7 @@ enum OpKind {
   /// on a bad line must not hold back the family's names.
   final bool media;
 
-  bool get uploads => this == uploadImage || this == uploadNarration;
+  bool get uploads => this == uploadImage || this == uploadNarration || this == uploadDocument;
   bool get isApproval => this == approveAdd || this == approveEdit || this == approveWifeAdd || this == approveWifeEdit;
 }
 
@@ -140,11 +147,17 @@ class PendingOp {
   /// secure storage (see [Outbox.toJson]).
   static const _private = {'phone', 'national_id', 'password', 'current_password', 'body', 'reply'};
 
-  /// Local ids this write needs and that are not its own.
+  /// Fields that hold a list of person ids.
+  static const _lists = {'known', 'person_ids'};
+
+  /// Local ids this write needs and that are not its own. A deletion's
+  /// `known` only describes what the user saw.
   Iterable<int> get needs => [
     if (!kind.creates && isLocalId(id)) id,
     for (final f in _references)
       if (fields[f] case final int v when isLocalId(v)) v,
+    for (final v in fields['person_ids'] as List? ?? const [])
+      if (v is int && isLocalId(v)) v,
   ];
 
   /// The person it is about, for the kinds whose [id] is something else.
@@ -179,7 +192,7 @@ class PendingOp {
       for (final e in m.entries)
         e.key: switch (e.value) {
           final int v when v == local && _references.contains(e.key) => real,
-          final List<dynamic> ids when e.key == 'known' => [for (final v in ids) v == local ? real : v],
+          final List<dynamic> ids when _lists.contains(e.key) => [for (final v in ids) v == local ? real : v],
           _ => e.value,
         },
     };

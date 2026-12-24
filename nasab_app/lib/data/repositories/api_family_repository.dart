@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../../core/api_client.dart';
+import '../../models/family_document.dart';
 import '../../models/family_event.dart';
 import '../../models/marriage.dart';
 import '../../models/person.dart';
@@ -50,8 +51,11 @@ class ApiFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Uint8List> file(MediaFile f) =>
-      api.download(f.isImage ? '/person-images/${f.id}/file' : '/persons/${f.id}/narration/file');
+  Future<Uint8List> file(MediaFile f) => api.download(switch (f.kind) {
+    MediaKind.image => '/person-images/${f.id}/file',
+    MediaKind.narration => '/persons/${f.id}/narration/file',
+    MediaKind.document => '/documents/${f.id}/file',
+  });
 
   @override
   Future<Person> person(int id) async => Person.fromApi((await api.get('/persons/$id')).json);
@@ -218,4 +222,35 @@ class ApiFamilyRepository implements FamilyRepository {
 
   @override
   Future<void> deleteUser(int id, {String? key}) async => api.delete('/users/$id', key: key);
+
+  @override
+  Future<List<FamilyDocument>> documents() async =>
+      _list((await api.get('/documents')).json['data']).map(FamilyDocument.fromApi).toList();
+
+  @override
+  Future<FamilyDocument> uploadDocument(List<int> bytes, String filename, Map<String, dynamic> fields,
+      {void Function(double progress)? onProgress, String? key}) async {
+    // `person_ids[]` one by one, as PHP reads a list from a form.
+    final form = FormData()
+      ..files.add(MapEntry('file', MultipartFile.fromBytes(bytes, filename: filename)))
+      ..fields.addAll([
+        MapEntry('title', fields['title'] as String),
+        if (fields['note'] case final String note) MapEntry('note', note),
+        for (final id in FamilyDocument.idsOf(fields['person_ids'])) MapEntry('person_ids[]', '$id'),
+      ]);
+    final res = await api.upload(
+      '/documents',
+      form,
+      key: key,
+      onProgress: onProgress == null ? null : (sent, total) => onProgress(total <= 0 ? 0 : sent / total),
+    );
+    return FamilyDocument.fromApi(res.json);
+  }
+
+  @override
+  Future<FamilyDocument> updateDocument(int id, Map<String, dynamic> fields, {String? key}) async =>
+      FamilyDocument.fromApi((await api.put('/documents/$id', data: fields, key: key)).json);
+
+  @override
+  Future<void> deleteDocument(int id, {String? key}) async => api.delete('/documents/$id', key: key);
 }

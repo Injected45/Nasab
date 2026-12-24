@@ -142,11 +142,23 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
   - The snapshot carries `scope {hash, top_id, top_depth, through_kaab, above}`. The app sends the `scope` hash with every delta, and a different part answers 410.
   - The app counts generations and the living lines above the ceiling from `top_depth`/`above` (`Genealogy.scope`, `lineIdsOf`, `countsFromKaab`).
   - Anything missing narrows the view and never widens it. `TreeScopeTest` walks every authenticated GET route for hidden names.
+  - Two deliberate exceptions, both pinned in `TreeScopeTest`: the account names of المحادثات (see Chat), and «الوثائق والمصادر», whose pictures every account reads whole (only their `person_ids` are cut to his part).
 - **Sign-in (owner, 2026-12-21):** sign-in is by phone and a 6-digit code sent by WhatsApp from the company number (Rehala's gateway, `services.whatsapp`; the values live only in the server's `.env`, never in the repo).
   - Only a registered, active phone gets a code (`AuthController`, `LoginCodes`).
   - A code is valid for 120 s and is stored hashed. 3 wrong codes lock the account for 5, then 15, then 30 minutes. At most 5 codes per account per 10 minutes, plus `throttle:sign-in` per IP.
   - Phones are kept in one form, `+2189XXXXXXXX` (`Phone::normalize` and `normalizePhone` in the app are twins). There are no passwords to change.
   - The password route `/auth/login` answers only where `config('nasab.password_login')` allows it (the debug auto-login).
+- **Finding an account (owner, 2026-12-24):** «إدارة المستخدمين» has a search over the device's list (`AccountSearch`, `lib/domain/account_search.dart`).
+  - Every word typed must be found, in any order, in the name or the phone. Spelling variants match, and so do «عبدالله»/«عبد الله».
+  - «بن»/«بنت» are optional. A phone matches written in any form, or any part of it.
+  - Names that start with what was typed come first.
+- **The list of accounts (owner, 2026-12-24):** each account is folded to its name; a tap opens it whole, with «تعديل الحساب» for its form (`_AccountTile`).
+  - Three lists (`AccountSections`), each numbered from 1:
+    - «مستخدمون مفعّلون»: those that have entered the app, the oldest activation on top. Green numbers.
+    - «مستخدمون غير مفعّلين»: in the order they were registered. Orange numbers (`AppColors.orange600`).
+    - «مستخدمون موقوفون»: every stopped account (`is_active` false), activated or not, because a stopped account cannot sign in. Red numbers (owner, 2026-12-24).
+  - "Activated" is the first sign-in, `users.first_login_at`. `AuthController::open` stamps it once; its migration filled it from the oldest trace of each account. The app falls back to `last_login_at` (`UserAccount.activatedAt`). It is not `is_active` («الحساب نشط»/«موقوف»).
+  - A search filters inside each list and keeps the numbers.
 - **Account activity:** `users.last_seen_at` is stamped by the `RecordLastSeen` middleware (at most every 5 minutes; the app syncs on resume). `GET /users/{id}/activity` (super admin) merges the account's audit rows, the changes it proposed and the events it posted (`UserActivity`), with field names only, never values.
 - **Deleting an account (owner, 2026-12-23):** «حذف المستخدم» in the account's form (super admin, never his own: «لا يمكنك حذف حسابك.»). `DELETE /users/{id}` stops it, revokes its tokens and sign-in codes, empties its phone and sets `users.removed_at`. No person and no tree version is touched.
   - The app closes for him at its next call (401). It opens again only if he is registered anew, which makes a new account: his old chats and suggestions stay with the hidden one.
@@ -209,6 +221,15 @@ Owner, 2026-12-23.
   - A written reply (at most 400) shows to its author under the suggestion. An empty one takes it away.
 - **API** (`SuggestionController`): `GET`/`POST /suggestions`, and `PUT /suggestions/{id}` for a super admin. A member reads only his own (`listFor`).
 - **Offline:** the list is the `suggestions` section of `/offline`, kept in the vault. The writes are `OpKind.sendSuggestion` and `markSuggestion`. While unsent, their `body` and `reply` sit in the vault.
+
+### الوثائق والمصادر (documents)
+Owner, 2026-12-24: «مكان لرفع المصادر ليكون مصدر توثيق ليراه الأعضاء», for pictures such as a family tree written by hand.
+- **Who:** every account reads every document, the shorter app included (a button «الوثائق» beside «بحث» on the tree tab, `tree-documents`). Only a super admin adds, edits and deletes (`DocumentController::ADMIN_ONLY`, the app's `kDocumentsAdminOnly`).
+  - A picture cannot be cut to an account's part, so a line-scoped member may read names outside it in the picture. What the super admin wrote (`title`, `note`) shows whole; of the linked names he gets only the ids he sees (`DocumentResource::personIds`, which also drops deleted and merged persons).
+- **A document** (`documents`, `document_person`): a picture (jpg, png or webp, at most 20 MB) on the `narrations` disk under `documents/`, a title of at most 150 letters, a note of at most 2000 (who wrote it, when, where it was found), and the persons it names. It never touches a person row or the tree version. A merge re-points its links without duplicates.
+- **Where it shows:** `DocumentsScreen` (newest first), `DocumentScreen` (full screen, zoom up to 8×, the note and the names under it, each opening the person card), and on each linked person's card under «صور المصادر» («من الوثائق والمصادر», read only).
+- **API:** `GET`/`POST /documents`, `PUT`/`DELETE /documents/{id}`, `GET /documents/{id}/file` (under `throttle:files`), and the 30-minute signed `GET /document-files/{id}` (web).
+- **Offline:** the list is the `documents` section of `/offline` (no links), and the pictures are `MediaFile.document` files (`doc_<id>`, their own prefix: an id may also be a source picture's). The web reads them by link (`FamilyStore.loadDocumentLinks`). The writes are `OpKind.uploadDocument`, `updateDocument` and `deleteDocument`, all `media`, so they follow the upload they may be about. `person_ids` may name persons added offline: `needs` and `renumbered` follow the list like `known`.
 
 ### المحادثات (chat)
 Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Arabic wording, on this API. That app (`D:\ai\Adayl-family`) is read-only from here: never run anything in it and never point Nasab at its services. Not ported: voice calls, and any phone notification outside the open app (in the background or closed), because nothing polls there.

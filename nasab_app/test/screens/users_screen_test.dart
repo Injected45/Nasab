@@ -6,6 +6,7 @@ import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/app_role.dart';
 import 'package:nasab_app/screens/person_detail_screen.dart';
 import 'package:nasab_app/screens/users_screen.dart';
+import 'package:nasab_app/theme/app_theme.dart';
 import 'package:nasab_app/widgets/person_picker.dart';
 
 import '../fakes/fake_family_repository.dart';
@@ -45,6 +46,7 @@ void main() {
     final made = repo.accounts.single;
     expect((made.phone, made.role, made.linkedPersonId, made.viewScope, made.viewRootPersonId),
         ('+218915550124', AppRole.viewer, 7, 'line', 4));
+    await unfoldAccount(tester, made.name);
     expect(find.textContaining('يرى نسبه حتى سالم وذريته'), findsOneWidget, reason: 'list reloaded');
     expect(find.text('0915550124'), findsOneWidget, reason: 'the number as people write it');
   });
@@ -85,11 +87,11 @@ void main() {
     await tester.pumpAndSettle();
     var made = repo.accounts.single;
     expect((made.viewRootPersonId, made.viewBranchPersonId), (3, 3));
+    await unfoldAccount(tester, made.name);
     expect(find.textContaining('يرى نسبه حتى برعاص وأعمام أبيه وفروعهم'), findsOneWidget);
 
     // A lower ceiling takes the branches above it back to his own.
-    await tester.tap(find.text(made.name));
-    await tester.pumpAndSettle();
+    await openAccountForm(tester, made.name);
     await choose(reach, 'سالم (أبو سالم)');
     expect(seen(), 'الأسماء التي يراها: 3 من 10');
     await choose(branches, 'إخوته وفروعهم');
@@ -100,38 +102,84 @@ void main() {
     expect(find.textContaining('يرى نسبه حتى سالم وإخوته وفروعهم'), findsOneWidget);
   });
 
-  testWidgets('each account says when it last signed in, or that it never has', (tester) async {
+  // Owner, 2026-12-24: the accounts folded to their names, in two lists, the
+  // activated from the oldest activation down, each numbered in a green circle,
+  // and an orange one for an account that has not entered the app yet. The
+  // stopped ones in a list of their own, numbered apart in red.
+  testWidgets('the activated accounts come first, the oldest activation on top, each folded to its name',
+      (tester) async {
+    UserAccount account(int id, String name, {DateTime? first, DateTime? last, DateTime? seen, bool active = true}) =>
+        UserAccount(
+      id: id,
+      name: name,
+      phone: '+21891555010$id',
+      role: AppRole.member,
+      roleLabel: 'عضو',
+      scopeLabel: '',
+      isActive: active,
+      firstLoginAt: first,
+      lastLoginAt: last ?? first,
+      lastSeenAt: seen,
+    );
     final repo = FakeFamilyRepository()
       ..accounts = [
-        UserAccount(
-          id: 1,
-          name: 'دخل',
-          phone: '+218915550101',
-          role: AppRole.member,
-          roleLabel: 'عضو',
-          scopeLabel: '',
-          isActive: true,
-          lastLoginAt: DateTime(2026, 12, 1, 8, 0),
-          lastSeenAt: DateTime(2026, 12, 3, 9, 5),
-        ),
-        const UserAccount(
-          id: 2,
-          name: 'لم',
-          phone: '+218915550102',
-          role: AppRole.member,
-          roleLabel: 'عضو',
-          scopeLabel: '',
-          isActive: true,
-        ),
+        account(1, 'دال'),
+        account(2, 'جيم'),
+        account(3, 'ألف', first: DateTime(2026, 12, 1, 8, 0), last: DateTime(2026, 12, 20), seen: DateTime(2026, 12, 3, 9, 5)),
+        // A server that does not send the first sign-in yet: its last one.
+        account(4, 'هاء', last: DateTime(2026, 12, 2)),
+        account(5, 'باء', first: DateTime(2026, 11, 20), last: DateTime(2026, 12, 22)),
+        // Stopped: one that never entered, and one that did, before all the others.
+        account(6, 'زاي', active: false),
+        account(7, 'واو', first: DateTime(2026, 11, 1), active: false),
       ];
     await pumpApp(tester, repo: repo, size: const Size(430, 1400));
     final ctx = tester.element(find.byType(Scaffold).first);
     Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
     await tester.pumpAndSettle();
 
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    final order = [
+      'مستخدمون مفعّلون', 'باء', 'ألف', 'هاء', //
+      'مستخدمون غير مفعّلين', 'دال', 'جيم', //
+      'مستخدمون موقوفون', 'واو', 'زاي',
+    ];
+    for (var i = 1; i < order.length; i++) {
+      expect(top(order[i - 1]), lessThan(top(order[i])), reason: '${order[i - 1]} above ${order[i]}');
+    }
+    (String, Color?) number(int id) {
+      final circle = tester.widget<CircleAvatar>(
+        find.descendant(of: find.byKey(Key('user-number-$id')), matching: find.byType(CircleAvatar)),
+      );
+      return ((circle.child! as Text).data!, circle.backgroundColor);
+    }
+
+    const green = AppColors.emerald700, orange = AppColors.orange600, red = AppColors.danger;
+    expect([for (final id in [5, 3, 4]) number(id)], [('1', green), ('2', green), ('3', green)]);
+    expect([for (final id in [1, 2]) number(id)], [('1', orange), ('2', orange)]);
+    expect([for (final id in [7, 6]) number(id)], [('1', red), ('2', red)]);
+
+    // Folded: the name only.
+    expect(find.text('آخر فتح للتطبيق: 2026/12/3 - 09:05'), findsNothing);
+    expect(find.text('لم يدخل بعد'), findsNothing);
+    expect(find.text('0915550103'), findsNothing);
+    await unfoldAccount(tester, 'ألف');
     expect(find.text('آخر فتح للتطبيق: 2026/12/3 - 09:05'), findsOneWidget);
+    expect(find.text('أول دخول للتطبيق: 2026/12/1 - 08:00'), findsOneWidget);
+    expect(find.text('0915550103'), findsOneWidget);
+    await unfoldAccount(tester, 'جيم');
     expect(find.text('لم يدخل بعد'), findsOneWidget);
-    expect(find.text('لم يدخل بعد: 1 من 2'), findsOneWidget);
+    await tester.tap(find.text('ألف'));
+    await tester.pumpAndSettle();
+    expect(find.text('0915550103'), findsNothing, reason: 'folded again');
+
+    // Found by a search, an account keeps its number.
+    await tester.enterText(find.byKey(const Key('users-search')), 'هاء');
+    await tester.pumpAndSettle();
+    expect(number(4), ('3', green));
+    expect(find.text('مستخدمون غير مفعّلين'), findsNothing, reason: 'none of them matches');
+    expect(find.text('النتائج: 1 من 7'), findsOneWidget);
+    expect(find.text('مستخدمون موقوفون'), findsNothing);
   });
 
   testWidgets('an account\'s additions and edits open from its row', (tester) async {
@@ -165,6 +213,7 @@ void main() {
     FlutterError.onError = (d) => errors.add(d.toString());
     tester.view.physicalSize = const Size(360, 1400);
     await tester.pumpAndSettle();
+    await unfoldAccount(tester, 'عضو');
     await tester.tap(find.text('الإضافات والتعديلات'));
     await tester.pumpAndSettle();
     FlutterError.onError = report;
@@ -259,6 +308,7 @@ void main() {
       final made = fakeOf(store).accounts.single;
       expect((made.role, made.linkedPersonId, made.viewScope, made.viewRootPersonId, made.viewBranchPersonId),
           (AppRole.member, 219, 'line', 66, 152));
+      await unfoldAccount(tester, made.name);
       expect(find.textContaining('يرى نسبه حتى محمد وأعمام أبيه وفروعهم'), findsOneWidget);
 
       // Set by hand, it stays when the name is changed (narrowed where it no
@@ -296,8 +346,7 @@ void main() {
     await tester.pumpAndSettle();
 
     Future<void> delete(String name) async {
-      await tester.tap(find.text(name));
-      await tester.pumpAndSettle();
+      await openAccountForm(tester, name);
       await tester.ensureVisible(find.byKey(const Key('delete-user')));
       await tester.tap(find.byKey(const Key('delete-user')));
       await tester.pumpAndSettle();
@@ -306,8 +355,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tester.tap(find.text('مدير'));
-    await tester.pumpAndSettle();
+    await openAccountForm(tester, 'مدير');
     expect(find.byKey(const Key('delete-user')), findsNothing, reason: 'not his own account');
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -327,5 +375,59 @@ void main() {
     expect(repo.accounts.map((u) => u.id), [1]);
     expect(find.text('عمرو'), findsNothing);
     expect(store.persons.length, persons, reason: 'the tree is not touched');
+  });
+
+  // Owner, 2026-12-24: «بحث ذكي … باي اسم او حرف او كلمة», or by phone.
+  testWidgets('the accounts are searched by any part of the name or the phone', (tester) async {
+    UserAccount account(int id, String name, String phone) => UserAccount(
+      id: id,
+      name: name,
+      phone: phone,
+      role: AppRole.member,
+      roleLabel: 'عضو',
+      scopeLabel: '',
+      isActive: true,
+    );
+    final repo = FakeFamilyRepository()
+      ..accounts = [
+        account(1, 'أحمد علي الفراج', '+218925550101'),
+        account(2, 'عبد الله المهدي', '+218915550202'),
+        account(3, 'علي أحمد', '+218935550303'),
+      ];
+    await pumpApp(tester, repo: repo, size: const Size(430, 1400));
+    final ctx = tester.element(find.byType(Scaffold).first);
+    Navigator.push(ctx, MaterialPageRoute(builder: (_) => const UsersScreen()));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('users-search'));
+    List<String> shown() => [
+      for (final n in ['أحمد علي الفراج', 'عبد الله المهدي', 'علي أحمد'])
+        if (find.text(n).evaluate().isNotEmpty) n,
+    ];
+
+    await tester.enterText(field, 'احمد');
+    await tester.pumpAndSettle();
+    expect(shown(), ['أحمد علي الفراج', 'علي أحمد']);
+    expect(find.text('النتائج: 2 من 3'), findsOneWidget);
+
+    await tester.enterText(field, 'عبدالله');
+    await tester.pumpAndSettle();
+    expect(shown(), ['عبد الله المهدي']);
+
+    // Typed on an Arabic keyboard; the field keeps 0-9.
+    await tester.enterText(field, '٠٩٣٥');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, '0935');
+    expect(shown(), ['علي أحمد']);
+
+    await tester.enterText(field, 'خالد');
+    await tester.pumpAndSettle();
+    expect(shown(), isEmpty);
+    expect(find.text('لا توجد نتائج مطابقة.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('مسح البحث'));
+    await tester.pumpAndSettle();
+    expect(shown().length, 3);
+    expect(find.text('مستخدمون غير مفعّلين'), findsOneWidget);
+    expect(find.text('مستخدمون مفعّلون'), findsNothing, reason: 'none has entered the app yet');
   });
 }

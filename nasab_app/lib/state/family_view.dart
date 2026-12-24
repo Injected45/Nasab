@@ -2,6 +2,7 @@ import '../data/offline_pack.dart';
 import '../data/repositories/family_repository.dart';
 import '../domain/accounts.dart';
 import '../models/app_role.dart';
+import '../models/family_document.dart';
 import '../models/family_event.dart';
 import '../models/marriage.dart';
 import '../models/person.dart';
@@ -27,7 +28,8 @@ class FamilyView {
        media = {...?pack?.media},
        requests = [...?pack?.requests],
        users = [...?pack?.users],
-       suggestions = [...?pack?.suggestions];
+       suggestions = [...?pack?.suggestions],
+       documents = [...?pack?.documents];
 
   final Map<int, Person> persons;
   final Map<int, Marriage> marriages;
@@ -41,6 +43,9 @@ class FamilyView {
 
   /// A super admin: every suggestion. Anyone else: his own. Newest first.
   final List<Suggestion> suggestions;
+
+  /// «الوثائق والمصادر», newest first.
+  final List<FamilyDocument> documents;
   bool hideSensitive;
 
   /// The signed-in account's name, for the events posted here.
@@ -57,6 +62,7 @@ class FamilyView {
       events.any((e) => e.id == id) ||
       users.any((u) => u.id == id) ||
       suggestions.any((s) => s.id == id) ||
+      documents.any((d) => d.id == id) ||
       media.values.any((m) => m.images.any((i) => i.id == id));
 
   /// Ids of [id] and everyone beneath it (through fathers, and through mothers
@@ -173,6 +179,27 @@ class FamilyView {
           reply: f['reply'] as String?,
           at: op.createdAt,
         );
+      case OpKind.uploadDocument:
+        // Its id, once sent, may also be a person's or a picture's.
+        if (documents.any((d) => d.id == op.id)) break;
+        final name = f['filename'] as String? ?? '';
+        documents.insert(
+          0,
+          FamilyDocument(
+            id: op.id,
+            title: f['title'] as String,
+            note: f['note'] as String?,
+            personIds: FamilyDocument.idsOf(f['person_ids']),
+            ext: name.contains('.') ? name.split('.').last.toLowerCase() : '',
+            createdAt: op.createdAt,
+            file: f['file'] as String?,
+          ),
+        );
+      case OpKind.updateDocument:
+        final i = documents.indexWhere((d) => d.id == op.id);
+        if (i >= 0) documents[i] = documents[i].edited(f);
+      case OpKind.deleteDocument:
+        documents.removeWhere((d) => d.id == op.id);
       case OpKind.rejectRequest || OpKind.changePassword:
         break;
     }
@@ -295,6 +322,7 @@ class FamilyView {
       // A new account gets the shorter app unless told otherwise (owner, 2026-12-23).
       simpleUi: f['simple_ui'] as bool? ?? old?.simpleUi ?? true,
       lastLoginAt: old?.lastLoginAt,
+      firstLoginAt: old?.firstLoginAt,
       lastSeenAt: old?.lastSeenAt,
     );
   }

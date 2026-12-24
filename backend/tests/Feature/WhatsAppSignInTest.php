@@ -57,6 +57,20 @@ it('sends a code by WhatsApp and opens a session with it', function () {
     verify(sentCode())->assertStatus(422)->assertJsonPath('message', 'انتهت صلاحية الرمز. اطلب رمزاً جديداً.');
 });
 
+it('keeps the first sign-in: the account was activated then', function () {
+    expect($this->user->first_login_at)->toBeNull();
+    $this->travelTo(now()->subDays(3));
+    $this->postJson('/api/v1/auth/code', ['phone' => '0925550001'])->assertOk();
+    verify(sentCode())->assertOk();
+    $first = $this->user->fresh()->first_login_at;
+    $this->travelBack();
+    $this->postJson('/api/v1/auth/code', ['phone' => '0925550001'])->assertOk();
+    verify(sentCode())->assertOk();
+    $user = $this->user->fresh();
+    expect($user->first_login_at->equalTo($first))->toBeTrue()
+        ->and($user->last_login_at->gt($first))->toBeTrue();
+});
+
 it('refuses a phone that is not registered, and sends it nothing', function () {
     $this->postJson('/api/v1/auth/code', ['phone' => '0925559999'])
         ->assertStatus(422)->assertJsonPath('message', 'هذا الرقم غير مسجل في التطبيق. تواصل مع إدارة التطبيق لتسجيلك.');

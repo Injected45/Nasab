@@ -40,6 +40,7 @@ class User extends Authenticatable
         'simple_ui',
         'is_active',
         'last_login_at',
+        'first_login_at',
         'last_seen_at',
     ];
 
@@ -53,6 +54,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'first_login_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'password' => 'hashed',
             'role' => Role::class,

@@ -61,3 +61,24 @@ Future<Widget> testApp(FamilyStore store, {String role = 'super_admin'}) async {
 
 /// The fake API behind a [memoryStore].
 FakeFamilyRepository fakeOf(FamilyStore store) => store.repo as FakeFamilyRepository;
+
+/// In «إدارة المستخدمين» an account shows its name only until it is tapped
+/// (owner, 2026-12-24): opens the account named [name], if it is folded.
+Future<void> unfoldAccount(WidgetTester tester, String name) async {
+  final tile = find.ancestor(of: find.text(name), matching: find.byType(ExpansionTile));
+  final open = find.descendant(of: tile, matching: find.text('تعديل الحساب'));
+  if (open.evaluate().isNotEmpty) return;
+  await tester.ensureVisible(find.text(name));
+  await tester.tap(find.text(name));
+  await tester.pumpAndSettle();
+}
+
+/// The form of the account named [name], from its tile.
+Future<void> openAccountForm(WidgetTester tester, String name) async {
+  await unfoldAccount(tester, name);
+  final tile = find.ancestor(of: find.text(name), matching: find.byType(ExpansionTile));
+  final edit = find.descendant(of: tile, matching: find.text('تعديل الحساب'));
+  await tester.ensureVisible(edit);
+  await tester.tap(edit);
+  await tester.pumpAndSettle();
+}

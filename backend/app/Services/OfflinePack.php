@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Enums\ChangeRequestStatus;
+use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\SuggestionController;
 use App\Http\Resources\ChangeRequestResource;
+use App\Http\Resources\DocumentResource;
 use App\Http\Resources\SuggestionResource;
 use App\Http\Resources\UserResource;
 use App\Models\AuditLog;
@@ -19,7 +21,8 @@ use Illuminate\Http\Request;
 /**
  * Everything the app shows that is not in the tree rows, so that a device
  * without internet has it: private fields, narrations and source pictures,
- * requests, suggestions, and for a super admin the accounts and the history.
+ * the family's documents, requests, suggestions, and for a super admin the
+ * accounts and the history.
  *
  * Each section is filtered for the viewer like the screen it feeds. One he may
  * not see is left out, and the app then drops what it holds of it. A section
@@ -51,6 +54,8 @@ class OfflinePack
             'media' => $seen($this->media()),
             'requests' => $this->requests($request),
             'suggestions' => $this->suggestions($request),
+            // Every account has them all; only the names they link to are cut to his part.
+            'documents' => DocumentController::list()->map(fn ($d) => DocumentResource::row($d, $request))->all(),
         ];
         if (SensitiveFields::visibleTo($user)) {
             $sections['private'] = $seen($this->private());

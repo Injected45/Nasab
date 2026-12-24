@@ -7,11 +7,12 @@ import 'package:nasab_app/data/repositories/family_repository.dart';
 import 'package:nasab_app/domain/accounts.dart';
 import 'package:nasab_app/domain/genealogy.dart';
 import 'package:nasab_app/models/app_role.dart';
+import 'package:nasab_app/models/family_document.dart';
 import 'package:nasab_app/models/family_event.dart';
 import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
 import 'package:nasab_app/models/suggestion.dart';
-import 'package:nasab_app/state/family_store.dart' show kWifeDirectOnly;
+import 'package:nasab_app/state/family_store.dart' show kDocumentsAdminOnly, kWifeDirectOnly;
 
 import '../fixtures/seed_data.dart';
 
@@ -251,6 +252,18 @@ class FakeFamilyRepository implements FamilyRepository {
               'author': {'id': s.authorId, 'name': s.authorName},
             },
       ],
+      // Every account has them all, linked only to the names it sees.
+      'documents': [
+        for (final d in documentList)
+          {
+            'id': d.id,
+            'title': d.title,
+            'note': d.note,
+            'ext': d.ext,
+            'person_ids': _seen(d.personIds),
+            'created_at': _iso(d.createdAt),
+          },
+      ],
       if (!maskedOnCard.contains('phone'))
         'private': [
           for (final p in persons.values)
@@ -274,6 +287,7 @@ class FakeFamilyRepository implements FamilyRepository {
               'view_branch_person_id': u.viewBranchPersonId,
               'simple_ui': u.simpleUi,
               'last_login_at': _iso(u.lastLoginAt),
+              'first_login_at': _iso(u.firstLoginAt),
               'last_seen_at': _iso(u.lastSeenAt),
             },
         ],
@@ -331,12 +345,71 @@ class FakeFamilyRepository implements FamilyRepository {
   Future<Uint8List> file(MediaFile f) async {
     _check();
     fileCalls++;
-    final exists = f.isImage
-        ? persons.values.any((p) => p.images.any((i) => i.id == f.id))
-        : persons.containsKey(f.id) && _hasNarration(persons[f.id]!);
+    final exists = switch (f.kind) {
+      MediaKind.image => persons.values.any((p) => p.images.any((i) => i.id == f.id)),
+      MediaKind.narration => persons.containsKey(f.id) && _hasNarration(persons[f.id]!),
+      MediaKind.document => documentList.any((d) => d.id == f.id),
+    };
     if (!exists) throw _notFound;
-    return Uint8List.fromList(uploaded[f.isImage ? 'img_${f.id}' : 'nar_${f.id}'] ?? [f.id]);
+    final prefix = switch (f.kind) { MediaKind.image => 'img', MediaKind.narration => 'nar', MediaKind.document => 'doc' };
+    return Uint8List.fromList(uploaded['${prefix}_${f.id}'] ?? [f.id]);
   }
+
+  /// «الوثائق والمصادر», newest first.
+  List<FamilyDocument> documentList = [];
+
+  List<int> _seen(List<int> ids) => [for (final id in ids) if (persons.containsKey(id)) id]..sort();
+
+  static const _documentsAdminOnly = ApiException(403, kDocumentsAdminOnly);
+
+  @override
+  Future<List<FamilyDocument>> documents() async {
+    _check();
+    return [
+      for (final d in documentList)
+        d.copyWith(personIds: _seen(d.personIds), url: () => 'https://api.test/document-files/${d.id}'),
+    ];
+  }
+
+  @override
+  Future<FamilyDocument> uploadDocument(List<int> bytes, String filename, Map<String, dynamic> fields,
+      {void Function(double progress)? onProgress, String? key}) => _once(key, () async {
+    if (role != 'super_admin') throw _documentsAdminOnly;
+    onProgress?.call(1);
+    final next = documentList.fold(0, (m, d) => d.id > m ? d.id : m) + 1;
+    uploaded['doc_$next'] = bytes;
+    final d = FamilyDocument(
+      id: next,
+      title: fields['title'] as String,
+      note: fields['note'] as String?,
+      personIds: _seen(FamilyDocument.idsOf(fields['person_ids'])),
+      ext: filename.split('.').last.toLowerCase(),
+      createdAt: DateTime.now(),
+    );
+    writes.add({'document': next, 'fields': fields});
+    documentList = [d, ...documentList];
+    // With its signed link, as DocumentResource answers.
+    return d.copyWith(url: () => 'https://api.test/document-files/$next');
+  });
+
+  @override
+  Future<FamilyDocument> updateDocument(int id, Map<String, dynamic> fields, {String? key}) => _once(key, () async {
+    if (role != 'super_admin') throw _documentsAdminOnly;
+    final old = documentList.where((d) => d.id == id).firstOrNull ?? (throw _notFound);
+    final d = old.edited(fields);
+    writes.add({'document': id, 'fields': fields});
+    documentList = [for (final x in documentList) x.id == id ? d : x];
+    return d;
+  });
+
+  @override
+  Future<void> deleteDocument(int id, {String? key}) => _once(key, () async {
+    if (role != 'super_admin') throw _documentsAdminOnly;
+    if (!documentList.any((d) => d.id == id)) throw _notFound;
+    writes.add({'deleted_document': id});
+    documentList = [for (final d in documentList) if (d.id != id) d];
+    return true;
+  });
 
   @override
   Future<WriteResult> createPerson(Map<String, dynamic> fields, {String? key}) =>

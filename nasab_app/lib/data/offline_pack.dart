@@ -1,3 +1,4 @@
+import '../models/family_document.dart';
 import '../models/person.dart';
 import '../models/suggestion.dart';
 import 'repositories/family_repository.dart';
@@ -80,6 +81,9 @@ class OfflinePack {
   /// A super admin: every suggestion. Anyone else: his own. Newest first.
   late final List<Suggestion> suggestions = _rows('suggestions').map(Suggestion.fromApi).toList();
 
+  /// «الوثائق والمصادر»: every account has them all. Newest first.
+  late final List<FamilyDocument> documents = _rows('documents').map(FamilyDocument.fromApi).toList();
+
   late final Map<int, UserActivity> activity = {
     for (final r in _rows('activity')) r['user_id'] as int: UserActivity.fromApi(r),
   };
@@ -97,6 +101,7 @@ class OfflinePack {
       if (e.value.narration case final n?) n.fileName(e.key): MediaFile.narration(e.key),
       for (final i in e.value.images) i.fileName: MediaFile.image(i.id),
     },
+    for (final d in documents) d.fileName: MediaFile.document(d.id),
   };
 
   /// [answer]: the server's sections; one without data has not changed, and
@@ -116,12 +121,17 @@ class OfflinePack {
   };
 }
 
+enum MediaKind { image, narration, document }
+
 /// A file of the server the device wants a copy of.
 class MediaFile {
-  const MediaFile.image(this.id) : isImage = true;
-  const MediaFile.narration(this.id) : isImage = false;
+  const MediaFile.image(this.id) : kind = MediaKind.image;
+  const MediaFile.narration(this.id) : kind = MediaKind.narration;
+  const MediaFile.document(this.id) : kind = MediaKind.document;
 
-  /// The picture's id, or the id of the person who has the recording.
+  /// The picture's or the document's id, or the id of the person who has the recording.
   final int id;
-  final bool isImage;
+  final MediaKind kind;
+
+  bool get isImage => kind == MediaKind.image;
 }

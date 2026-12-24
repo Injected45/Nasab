@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../../models/app_role.dart';
+import '../../models/family_document.dart';
 import '../../models/family_event.dart';
 import '../../models/marriage.dart';
 import '../../models/person.dart';
@@ -177,6 +178,7 @@ class UserAccount {
     this.viewBranchPersonId,
     this.simpleUi = false,
     this.lastLoginAt,
+    this.firstLoginAt,
     this.lastSeenAt,
   });
 
@@ -200,8 +202,15 @@ class UserAccount {
   final bool simpleUi;
   final DateTime? lastLoginAt;
 
+  /// Its first sign-in: the account was activated then (owner, 2026-12-24).
+  final DateTime? firstLoginAt;
+
   /// When the account last used the app (the sign-in may be weeks older).
   final DateTime? lastSeenAt;
+
+  /// When it was activated, as far as is known: a server that does not send
+  /// the first sign-in still sends the last one. Null: it never entered the app.
+  DateTime? get activatedAt => firstLoginAt ?? lastLoginAt ?? lastSeenAt;
 
   factory UserAccount.fromApi(Map<String, dynamic> j) => UserAccount(
         id: j['id'] as int,
@@ -218,6 +227,7 @@ class UserAccount {
         viewBranchPersonId: j['view_branch_person_id'] as int?,
         simpleUi: j['simple_ui'] as bool? ?? false,
         lastLoginAt: j['last_login_at'] == null ? null : DateTime.parse(j['last_login_at'] as String).toLocal(),
+        firstLoginAt: j['first_login_at'] == null ? null : DateTime.parse(j['first_login_at'] as String).toLocal(),
         lastSeenAt: j['last_seen_at'] == null ? null : DateTime.parse(j['last_seen_at'] as String).toLocal(),
       );
 }
@@ -337,6 +347,9 @@ class AuditEntry {
     'narration.deleted': 'حذف مروية',
     'image.uploaded': 'رفع صورة مصدر',
     'image.deleted': 'حذف صورة مصدر',
+    'document.created': 'رفع وثيقة',
+    'document.updated': 'تعديل وثيقة',
+    'document.deleted': 'حذف وثيقة',
     'request.add': 'طلب إضافة',
     'request.edit': 'طلب تعديل',
     'request.wife_add': 'طلب إضافة زوجة',
@@ -446,4 +459,17 @@ abstract class FamilyRepository {
 
   /// A super admin: [fields] `status` (read or done) and/or `reply`.
   Future<Suggestion> markSuggestion(int id, Map<String, dynamic> fields, {String? key});
+
+  // «الوثائق والمصادر»; the list without links comes in the [OfflinePack].
+
+  /// Every document, newest first, each with a signed link (for the web).
+  Future<List<FamilyDocument>> documents();
+
+  /// A super admin: the picture with `title`, `note` and `person_ids` in [fields].
+  Future<FamilyDocument> uploadDocument(List<int> bytes, String filename, Map<String, dynamic> fields,
+      {void Function(double progress)? onProgress, String? key});
+
+  /// A super admin: any of `title`, `note` and `person_ids`.
+  Future<FamilyDocument> updateDocument(int id, Map<String, dynamic> fields, {String? key});
+  Future<void> deleteDocument(int id, {String? key});
 }

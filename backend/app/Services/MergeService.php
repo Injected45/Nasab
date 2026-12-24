@@ -59,6 +59,10 @@ class MergeService
                 $dup->narration_path = null;
             }
             PersonImage::query()->where('person_id', $dup->id)->update(['person_id' => $keep->id]);
+            // A document that named both keeps one link.
+            $named = DB::table('document_person')->where('person_id', $keep->id)->pluck('document_id');
+            DB::table('document_person')->where('person_id', $dup->id)->whereIn('document_id', $named)->delete();
+            DB::table('document_person')->where('person_id', $dup->id)->update(['person_id' => $keep->id]);
             $keep->version++;
             $this->versions->touch($keep);
             $keep->save();

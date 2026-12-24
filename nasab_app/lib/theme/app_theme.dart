@@ -17,6 +17,7 @@ abstract final class AppColors {
   static const ink700 = Color(0xFF394D44);
   static const ink500 = Color(0xFF687B72);
   static const border = Color(0xFFE2DFD5);
+  static const orange600 = Color(0xFFEA580C);
   static const danger = Color(0xFFB42318);
   static const dangerBg = Color(0xFFFEF3F2);
 

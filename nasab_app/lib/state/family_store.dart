@@ -16,6 +16,7 @@ import '../domain/genealogy.dart';
 import '../domain/permissions.dart';
 import '../domain/phone.dart';
 import '../models/app_role.dart';
+import '../models/family_document.dart';
 import '../models/family_event.dart';
 import '../models/marriage.dart';
 import '../models/me.dart';
@@ -28,6 +29,9 @@ import 'outbox.dart';
 enum LoadState { loading, ready, error }
 
 /// Shown after a save made without a connection.
+/// DocumentController::ADMIN_ONLY.
+const kDocumentsAdminOnly = 'إضافة الوثائق وتعديلها للإدارة العليا فقط.';
+
 const kSavedOnDevice = 'حُفظ على الجهاز، وسيُرسل تلقائيًا عند عودة الاتصال.';
 const kProposalSavedOnDevice = 'حُفظ على الجهاز، وسيُرسل للمراجعة المركزية عند عودة الاتصال.';
 
@@ -149,6 +153,45 @@ class FamilyStore extends ChangeNotifier {
   List<Suggestion> get suggestions => List.unmodifiable(_view.suggestions);
 
   Suggestion? suggestionById(int id) => _view.suggestions.where((s) => s.id == (_aliases[id] ?? id)).firstOrNull;
+
+  /// «الوثائق والمصادر», newest first, with the device's copy of each picture
+  /// and, once read online, a link for a device that keeps no files (the web).
+  List<FamilyDocument> get documents => [for (final d in _view.documents) _withDocumentFile(d)];
+
+  /// The documents that name person [id].
+  List<FamilyDocument> documentsOf(int id) {
+    final real = _aliases[id] ?? id;
+    return [
+      for (final d in _view.documents)
+        if (d.personIds.any((p) => (_aliases[p] ?? p) == real)) _withDocumentFile(d),
+    ];
+  }
+
+  FamilyDocument? documentById(int id) =>
+      documents.where((d) => d.id == (_aliases[id] ?? id)).firstOrNull;
+
+  /// Document id → its signed link, from the last [loadDocumentLinks].
+  Map<int, String> _documentLinks = const {};
+
+  FamilyDocument _withDocumentFile(FamilyDocument d) => d.copyWith(
+    path: () => d.file == null ? media.pathOf(d.fileName) : _unsentFiles.pathOf(d.file!),
+    url: () => _documentLinks[d.id],
+  );
+
+  /// Fresh links to the pictures (they expire after 30 minutes), for what has
+  /// no copy on this device. Quietly nothing without a connection.
+  Future<void> loadDocumentLinks() async {
+    final epoch = _epoch;
+    if (_offline || !documents.any((d) => d.path == null && d.file == null)) return;
+    try {
+      final links = {for (final d in await repo.documents()) if (d.url != null) d.id: d.url!};
+      if (epoch != _epoch) return;
+      _documentLinks = links;
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (e.isNetwork) noteOffline();
+    }
+  }
 
   /// The suggestions the administration has not opened yet.
   int get newSuggestions => _view.suggestions.where((s) => s.status == SuggestionStatus.fresh).length;
@@ -714,6 +757,7 @@ class FamilyStore extends ChangeNotifier {
     _baseMarriages = {};
     _pack = null;
     _packDue = true;
+    _documentLinks = const {};
     _hideSensitiveForMembers = true;
     _view = FamilyView(persons: const {}, marriages: const {});
     _events = const [];
@@ -784,7 +828,11 @@ class FamilyStore extends ChangeNotifier {
       version = (kind.record == OpRecord.marriage ? _marriages[real]?.version : _persons[real]?.version) ?? version;
     }
     Map<String, dynamic> resolved(Map<String, dynamic> m) => {
-      for (final e in m.entries) e.key: _aliases[e.value] ?? e.value,
+      for (final e in m.entries)
+        e.key: switch (e.value) {
+          final List<dynamic> ids => [for (final v in ids) _aliases[v] ?? v],
+          final v => _aliases[v] ?? v,
+        },
     };
     final key = PendingOp.newKey();
     final ext = RegExp(r'\.[A-Za-z0-9]{1,5}$').stringMatch(fields['filename'] as String? ?? '') ?? '';
@@ -945,6 +993,11 @@ class FamilyStore extends ChangeNotifier {
         adminOnly('متابعة المقترحات للإدارة العليا فقط.');
         _checkSuggestion(op.fields);
         return false;
+      case OpKind.uploadDocument || OpKind.updateDocument || OpKind.deleteDocument:
+        adminOnly(kDocumentsAdminOnly);
+        if (op.kind != OpKind.uploadDocument && !_view.documents.any((d) => d.id == op.id)) throw gone;
+        _checkDocument(op);
+        return false;
       case OpKind.uploadImage || OpKind.deleteImage || OpKind.uploadNarration || OpKind.deleteNarration:
         final p = g.byId(op.personId);
         if (p == null) throw gone;
@@ -1014,6 +1067,27 @@ class FamilyStore extends ChangeNotifier {
     }
     // Every field at once, as the server answers.
     if (errors.isNotEmpty) throw ApiException(422, errors.values.first.first, fieldErrors: errors);
+  }
+
+  /// The server's checks of a document (DocumentController), by its messages.
+  void _checkDocument(PendingOp op) {
+    final f = op.fields;
+    Never refuse(String field, String why) => throw ApiException(422, why, fieldErrors: {field: [why]});
+    if (op.kind == OpKind.uploadDocument) {
+      final ext = (f['filename'] as String).split('.').last.toLowerCase();
+      if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(ext)) refuse('file', 'الوثيقة صورة: JPG أو PNG أو WEBP.');
+    }
+    if (op.kind == OpKind.deleteDocument) return;
+    if (op.kind == OpKind.uploadDocument || f.containsKey('title')) {
+      final title = ((f['title'] as String?) ?? '').trim();
+      if (title.isEmpty) refuse('title', 'اكتب عنوان الوثيقة.');
+      if (title.runes.length > FamilyDocument.maxTitle) refuse('title', 'عنوان الوثيقة لا يزيد على 150 حرفاً.');
+    }
+    if (((f['note'] as String?) ?? '').runes.length > FamilyDocument.maxNote) refuse('note', 'النبذة لا تزيد على 2000 حرف.');
+    final g = genealogy;
+    if (FamilyDocument.idsOf(f['person_ids']).any((id) => g.byId(id) == null)) {
+      refuse('person_ids', 'أحد الأسماء المختارة لم يعد في الشجرة.');
+    }
   }
 
   /// The server's checks of an account (UserController), by its messages.
@@ -1145,6 +1219,25 @@ class FamilyStore extends ChangeNotifier {
       case OpKind.deleteNarration:
         await repo.deleteNarration(op.id, key: key);
         return const _Answer(message: 'تم حذف المروية.');
+      case OpKind.uploadDocument:
+        final d = await repo.uploadDocument(
+          bytes!,
+          f['filename'] as String,
+          {for (final k in const ['title', 'note', 'person_ids']) k: ?f[k]},
+          onProgress: onProgress,
+          key: key,
+        );
+        // Shown at once from here, sent now or later: never downloaded back,
+        // and on the web read by the link the answer brings.
+        if (d.url case final String url) _documentLinks = {..._documentLinks, d.id: url};
+        if (media.available) await _quietly(() => media.save(d.fileName, bytes));
+        return _Answer(id: d.id, message: 'تم رفع الوثيقة.');
+      case OpKind.updateDocument:
+        await repo.updateDocument(op.id, f, key: key);
+        return const _Answer(message: 'تم حفظ الوثيقة.');
+      case OpKind.deleteDocument:
+        await repo.deleteDocument(op.id, key: key);
+        return const _Answer(message: 'تم حذف الوثيقة.');
       case OpKind.sendSuggestion:
         return _Answer(id: (await repo.sendSuggestion(f, key: key)).id, message: 'وصل مقترحك إلى الإدارة.');
       case OpKind.markSuggestion:
@@ -1165,6 +1258,7 @@ class FamilyStore extends ChangeNotifier {
     OpKind.deletePerson ||
     OpKind.deleteEvent ||
     OpKind.deleteImage ||
+    OpKind.deleteDocument ||
     OpKind.deleteNarration ||
     OpKind.deleteUser => e.isNotFound,
     OpKind.approveAdd ||
@@ -1695,6 +1789,32 @@ class FamilyStore extends ChangeNotifier {
 
   Future<StoreResult> deleteImage(int personId, int imageId) =>
       _dropOr(imageId, 'تم حذف الصورة.', OpKind.deleteImage, {'person_id': personId});
+
+  /// A super admin adds one of «الوثائق والمصادر»: its picture, what it is
+  /// ([title], [note]) and the persons it names.
+  Future<StoreResult> uploadDocument(
+    List<int> bytes,
+    String filename, {
+    required String title,
+    String? note,
+    List<int> personIds = const [],
+    void Function(double progress)? onProgress,
+  }) => _do(
+    () => _submit(
+      OpKind.uploadDocument,
+      fields: {'title': title, 'note': ?note, 'person_ids': personIds, 'filename': filename},
+      bytes: bytes,
+      onProgress: onProgress,
+    ),
+  );
+
+  /// [fields]: any of `title`, `note` and `person_ids`.
+  Future<StoreResult> updateDocument(int id, Map<String, dynamic> fields) =>
+      _do(() => _submit(OpKind.updateDocument, id: id, fields: fields));
+
+  /// The title only names it here, among what waits to be sent.
+  Future<StoreResult> deleteDocument(int id) =>
+      _dropOr(id, 'تم حذف الوثيقة.', OpKind.deleteDocument, {'title': ?documentById(id)?.title});
 
   /// Sets the recording of [personId], in place of any before it.
   Future<StoreResult> uploadNarration(

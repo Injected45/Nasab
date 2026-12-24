@@ -125,7 +125,10 @@ class AuthController extends Controller
 
     private function open(User $user, string $device): JsonResponse
     {
-        $user->forceFill(['last_login_at' => now(), 'last_seen_at' => now()])->save();
+        $user->forceFill(['last_login_at' => now(), 'last_seen_at' => now()]);
+        // The first sign-in activates the account: «إدارة المستخدمين» orders by it.
+        $user->first_login_at ??= now();
+        $user->save();
 
         return response()->json([
             'token' => $user->createToken($device)->plainTextToken,

@@ -28,6 +28,7 @@ class UserResource extends JsonResource
             'view_branch_person_id' => MeResource::viewBranch($this->resource),
             'simple_ui' => (bool) $this->simple_ui,
             'last_login_at' => $this->last_login_at?->toIso8601String(),
+            'first_login_at' => $this->first_login_at?->toIso8601String(),
             'last_seen_at' => $this->last_seen_at?->toIso8601String(),
         ];
     }

@@ -5,7 +5,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/family_document.dart';
 import '../models/person.dart';
+import '../screens/documents_screen.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
@@ -52,6 +54,25 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
     });
   }
 
+  bool _documentsReloaded = false;
+
+  void _documentLinkFailed() {
+    if (_documentsReloaded) return;
+    _documentsReloaded = true;
+    final store = context.read<FamilyStore>();
+    WidgetsBinding.instance.addPostFrameCallback((_) => store.loadDocumentLinks());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // A device that keeps no files (the web) reads the documents by link.
+    final store = context.read<FamilyStore>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && store.documentsOf(widget.person.id).isNotEmpty) store.loadDocumentLinks();
+    });
+  }
+
   Future<void> _upload() async {
     final picked = await SourceImagesCard.pick();
     if (picked == null || !mounted) return;
@@ -94,6 +115,9 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
   @override
   Widget build(BuildContext context) {
     final images = widget.person.images;
+    // «الوثائق والمصادر» that name him (owner, 2026-12-24), to read only:
+    // they are changed from their own page.
+    final documents = context.watch<FamilyStore>().documentsOf(widget.person.id);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -117,7 +141,9 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
                       style: TextStyle(color: AppColors.gold400, fontSize: 11.5, fontWeight: FontWeight.w700),
                     ),
                     Text(
-                      images.isEmpty ? 'لا توجد صور مصادر بعد' : 'من الكتب والمجلات — اضغط الصورة لقراءتها',
+                      images.isEmpty && documents.isEmpty
+                          ? 'لا توجد صور مصادر بعد'
+                          : 'من الكتب والمجلات والوثائق — اضغط الصورة لقراءتها',
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
                     ),
                   ],
@@ -137,6 +163,30 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
                     image: image,
                     onTap: () => _open(image),
                     onError: _linkFailed,
+                  ),
+              ],
+            ),
+          ],
+          if (documents.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'من الوثائق والمصادر',
+              style: TextStyle(color: AppColors.gold400, fontSize: 11.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final d in documents)
+                  _Thumbnail(
+                    key: ValueKey('person-document-${d.id}'),
+                    image: d.picture,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => DocumentScreen(documentId: d.id)),
+                    ),
+                    onError: _documentLinkFailed,
                   ),
               ],
             ),
@@ -162,11 +212,12 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
   }
 }
 
-/// [image] from the device's own copy when there is one, else from the server.
+/// [image] from the device's own copy when there is one, else from the server
+/// (also a document's, through [FamilyDocument.picture]).
 /// [onMissing] is called for a link that failed (it may have expired); with
 /// neither a copy nor a link there is nothing to load again.
-class _Picture extends StatelessWidget {
-  const _Picture(this.image, {required this.fit, required this.missing, required this.onMissing, this.cacheWidth});
+class SourcePicture extends StatelessWidget {
+  const SourcePicture(this.image, {super.key, required this.fit, required this.missing, required this.onMissing, this.cacheWidth});
   final SourceImage image;
   final BoxFit fit;
   final Widget missing;
@@ -216,7 +267,7 @@ class _Thumbnail extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.gold500),
             ),
-            child: _Picture(
+            child: SourcePicture(
               image,
               fit: BoxFit.cover,
               cacheWidth: 300,
@@ -283,7 +334,7 @@ class SourceImageScreen extends StatelessWidget {
     body: InteractiveViewer(
       maxScale: 8,
       child: SizedBox.expand(
-        child: _Picture(
+        child: SourcePicture(
           image,
           fit: BoxFit.contain,
           onMissing: onError,

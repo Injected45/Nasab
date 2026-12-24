@@ -117,8 +117,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.accounts.single.simpleUi, isTrue);
 
-      await tester.tap(find.text(repo.accounts.single.name));
-      await tester.pumpAndSettle();
+      await openAccountForm(tester, repo.accounts.single.name);
       expect(simple().value, isTrue);
       await tester.tap(find.byKey(const Key('simple-ui')));
       await tester.tap(find.text('حفظ'));

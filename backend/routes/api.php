@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChangeRequestController;
 use App\Http\Controllers\Api\V1\ChatController;
+use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\EventController;
 use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\MarriageController;
@@ -35,6 +36,8 @@ Route::prefix('v1')->group(function () {
         ->whereNumber('image')->middleware('signed')->name('person-images.stream');
     Route::get('exports/{export}/download', [ExportController::class, 'download'])
         ->whereNumber('export')->middleware('signed')->name('exports.download');
+    Route::get('document-files/{document}', [DocumentController::class, 'stream'])
+        ->whereNumber('document')->middleware('signed')->name('documents.stream');
     Route::get('chat-voice/{message}', [ChatController::class, 'stream'])
         ->whereNumber('message')->middleware('signed')->name('chat.voice');
 
@@ -50,6 +53,7 @@ Route::prefix('v1')->group(function () {
         Route::withoutMiddleware('throttle:api')->middleware('throttle:files')->group(function () {
             Route::get('persons/{person}/narration/file', [NarrationController::class, 'file'])->whereNumber('person');
             Route::get('person-images/{image}/file', [PersonImageController::class, 'file'])->whereNumber('image');
+            Route::get('documents/{document}/file', [DocumentController::class, 'file'])->whereNumber('document');
         });
 
         Route::get('persons/search', [PersonController::class, 'search']);
@@ -65,6 +69,12 @@ Route::prefix('v1')->group(function () {
         Route::delete('persons/{person}/narration', [NarrationController::class, 'destroy'])->whereNumber('person');
         Route::post('persons/{person}/images', [PersonImageController::class, 'store'])->whereNumber('person');
         Route::delete('persons/{person}/images/{image}', [PersonImageController::class, 'destroy'])->whereNumber(['person', 'image']);
+
+        // «الوثائق والمصادر»: every account reads them; the super admin writes.
+        Route::get('documents', [DocumentController::class, 'index']);
+        Route::post('documents', [DocumentController::class, 'store']);
+        Route::put('documents/{document}', [DocumentController::class, 'update'])->whereNumber('document');
+        Route::delete('documents/{document}', [DocumentController::class, 'destroy'])->whereNumber('document');
 
         Route::get('change-requests', [ChangeRequestController::class, 'index']);
         Route::get('change-requests/count', [ChangeRequestController::class, 'count']);

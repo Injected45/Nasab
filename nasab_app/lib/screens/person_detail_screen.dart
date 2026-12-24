@@ -403,7 +403,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                   const SizedBox(height: 12),
                   _NarrationCard(person: full, canManage: can?.direct ?? false, onChanged: _load),
                 ],
-                if (full != null && (full.images.isNotEmpty || (can?.direct ?? false))) ...[
+                if (full != null &&
+                    (full.images.isNotEmpty || (can?.direct ?? false) || store.documentsOf(full.id).isNotEmpty)) ...[
                   const SizedBox(height: 12),
                   SourceImagesCard(person: full, canManage: can?.direct ?? false, onChanged: _load),
                 ],
