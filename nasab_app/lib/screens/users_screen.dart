@@ -95,6 +95,7 @@ class _UsersScreenState extends State<UsersScreen> {
             final rows = <Widget Function()>[
               // In the list, not above it: a short phone keeps the room for the accounts.
               () => TextField(
+                selectionWidthStyle: kTightSelection,
                 key: const Key('users-search'),
                 controller: _query,
                 inputFormatters: kWesternDigits,
@@ -524,12 +525,14 @@ class _UserFormState extends State<_UserForm> {
             _error('linked_person_id'),
             const SizedBox(height: 10),
             TextField(
+              selectionWidthStyle: kTightSelection,
               controller: _name,
               inputFormatters: kWesternDigits,
               decoration: InputDecoration(labelText: 'الاسم', errorText: _err('name')),
             ),
             const SizedBox(height: 10),
             TextField(
+              selectionWidthStyle: kTightSelection,
               controller: _phone,
               keyboardType: TextInputType.phone,
               inputFormatters: kWesternDigits,

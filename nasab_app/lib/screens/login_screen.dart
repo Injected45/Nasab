@@ -130,6 +130,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               const Text('أدخل رقمك المسجّل، ويصلك رمز على واتساب.', style: note),
                               const SizedBox(height: 16),
                               TextField(
+                                selectionWidthStyle: kTightSelection,
                                 key: const Key('login-phone'),
                                 controller: _phone,
                                 keyboardType: TextInputType.phone,
@@ -153,6 +154,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 12),
                               TextField(
+                                selectionWidthStyle: kTightSelection,
                                 key: const Key('login-code'),
                                 controller: _code,
                                 autofocus: true,

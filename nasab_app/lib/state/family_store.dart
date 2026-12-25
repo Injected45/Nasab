@@ -170,12 +170,15 @@ class FamilyStore extends ChangeNotifier {
   FamilyDocument? documentById(int id) =>
       documents.where((d) => d.id == (_aliases[id] ?? id)).firstOrNull;
 
-  /// Document id → its signed link, from the last [loadDocumentLinks].
-  Map<int, String> _documentLinks = const {};
+  /// Document id → its signed links (the picture, its thumbnail), from the
+  /// last [loadDocumentLinks].
+  Map<int, ({String url, String? thumb})> _documentLinks = const {};
 
   FamilyDocument _withDocumentFile(FamilyDocument d) => d.copyWith(
     path: () => d.file == null ? media.pathOf(d.fileName) : _unsentFiles.pathOf(d.file!),
-    url: () => _documentLinks[d.id],
+    thumbPath: () => d.file == null ? media.pathOf(d.thumbName) : null,
+    url: () => _documentLinks[d.id]?.url,
+    thumbUrl: () => _documentLinks[d.id]?.thumb,
   );
 
   /// Fresh links to the pictures (they expire after 30 minutes), for what has
@@ -184,8 +187,13 @@ class FamilyStore extends ChangeNotifier {
     final epoch = _epoch;
     if (_offline || !documents.any((d) => d.path == null && d.file == null)) return;
     try {
-      final links = {for (final d in await repo.documents()) if (d.url != null) d.id: d.url!};
+      final links = {
+        for (final d in await repo.documents())
+          if (d.url case final String url) d.id: (url: url, thumb: d.thumbUrl),
+      };
       if (epoch != _epoch) return;
+      // The server gives the same links for half an hour: nothing to draw again.
+      if (mapEquals(links, _documentLinks)) return;
       _documentLinks = links;
       notifyListeners();
     } on ApiException catch (e) {
@@ -1229,7 +1237,7 @@ class FamilyStore extends ChangeNotifier {
         );
         // Shown at once from here, sent now or later: never downloaded back,
         // and on the web read by the link the answer brings.
-        if (d.url case final String url) _documentLinks = {..._documentLinks, d.id: url};
+        if (d.url case final String url) _documentLinks = {..._documentLinks, d.id: (url: url, thumb: d.thumbUrl)};
         if (media.available) await _quietly(() => media.save(d.fileName, bytes));
         return _Answer(id: d.id, message: 'تم رفع الوثيقة.');
       case OpKind.updateDocument:
@@ -1526,7 +1534,9 @@ class FamilyStore extends ChangeNotifier {
       },
       images: [
         for (final i in card.images)
-          i.withPath(i.file == null ? media.pathOf(i.fileName) : _unsentFiles.pathOf(i.file!)),
+          i.file == null
+              ? i.withPath(media.pathOf(i.fileName), thumbPath: media.pathOf(i.thumbName))
+              : i.withPath(_unsentFiles.pathOf(i.file!)),
       ],
     );
   }

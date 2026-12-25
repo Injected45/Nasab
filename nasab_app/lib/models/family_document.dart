@@ -14,6 +14,8 @@ class FamilyDocument {
     this.url,
     this.path,
     this.file,
+    this.thumbUrl,
+    this.thumbPath,
   });
 
   final int id;
@@ -36,6 +38,10 @@ class FamilyDocument {
   /// Waiting on this device to be sent: the name of its file there.
   final String? file;
 
+  /// The thumbnail, by link (the web) or on this device ([SourceImage.thumbUrl]).
+  final String? thumbUrl;
+  final String? thumbPath;
+
   static const maxTitle = 150;
   static const maxNote = 2000;
 
@@ -46,10 +52,22 @@ class FamilyDocument {
   /// be a source picture's.
   String get fileName => 'doc_$id';
 
-  /// What the picture widgets read.
-  SourceImage get picture => SourceImage(id: id, title: title, url: url, path: path);
+  /// The name of the device's thumbnail.
+  String get thumbName => 'doc_${id}_t';
 
-  FamilyDocument copyWith({String? title, String? Function()? note, List<int>? personIds, String? Function()? url, String? Function()? path}) =>
+  /// What the picture widgets read.
+  SourceImage get picture =>
+      SourceImage(id: id, title: title, url: url, path: path, thumbUrl: thumbUrl, thumbPath: thumbPath);
+
+  FamilyDocument copyWith({
+    String? title,
+    String? Function()? note,
+    List<int>? personIds,
+    String? Function()? url,
+    String? Function()? path,
+    String? Function()? thumbUrl,
+    String? Function()? thumbPath,
+  }) =>
       FamilyDocument(
         id: id,
         title: title ?? this.title,
@@ -60,6 +78,8 @@ class FamilyDocument {
         url: url == null ? this.url : url(),
         path: path == null ? this.path : path(),
         file: file,
+        thumbUrl: thumbUrl == null ? this.thumbUrl : thumbUrl(),
+        thumbPath: thumbPath == null ? this.thumbPath : thumbPath(),
       );
 
   /// [f]: the fields of an edit, as sent (`title`, `note`, `person_ids`).
@@ -79,5 +99,6 @@ class FamilyDocument {
     ext: j['ext'] as String? ?? '',
     createdAt: DateTime.tryParse(j['created_at'] as String? ?? '')?.toLocal(),
     url: j['url'] as String?,
+    thumbUrl: j['thumb_url'] as String?,
   );
 }

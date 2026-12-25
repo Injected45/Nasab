@@ -6,6 +6,7 @@ use App\Enums\Role;
 use App\Http\Middleware\Idempotency;
 use App\Models\ChatMessage;
 use App\Models\User;
+use App\Support\Pictures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -37,6 +38,11 @@ class Chat
     public const PER_MINUTE = 20;
 
     public const VOICE_EXTENSIONS = ['m4a', 'aac', 'mp4', 'mp3', 'ogg', 'opus', 'webm', 'wav'];
+
+    /** A picture (owner, 2026-12-25), with its light copies ([Pictures]). */
+    public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+
+    public const ONE_FILE = 'أرسل الصورة وحدها أو المقطع وحده.';
 
     /** A room is read in pages of at most this many messages. */
     public const PAGE = 200;
@@ -75,7 +81,7 @@ class Chat
         };
     }
 
-    public function send(User $user, string $room, ?int $with, ?string $body, ?UploadedFile $voice, ?int $voiceMs): ChatMessage
+    public function send(User $user, string $room, ?int $with, ?string $body, ?UploadedFile $voice, ?int $voiceMs, ?UploadedFile $image = null): ChatMessage
     {
         $target = match ($room) {
             'board' => ['thread_user_id' => $this->boardThread($user, $with, true)],
@@ -84,8 +90,11 @@ class Chat
         };
 
         $body = trim((string) $body);
-        if ($body === '' && $voice === null) {
+        if ($body === '' && $voice === null && $image === null) {
             throw ValidationException::withMessages(['body' => 'الرسالة فارغة.']);
+        }
+        if ($voice !== null && $image !== null) {
+            throw ValidationException::withMessages(['image' => self::ONE_FILE]);
         }
         if (mb_strlen($body) > self::MAX_BODY) {
             throw ValidationException::withMessages(['body' => 'الرسالة أطول من 1000 حرف.']);
@@ -111,8 +120,22 @@ class Chat
             }
         }
 
+        $picture = null;
+        $size = null;
+        if ($image !== null) {
+            $size = Pictures::uprightSize((string) file_get_contents($image->getRealPath()));
+            if ($size === null) {
+                throw ValidationException::withMessages(['image' => 'تعذرت قراءة الصورة.']);
+            }
+            $ext = strtolower((string) $image->guessExtension());
+            $picture = $image->storeAs('chat/'.$user->id, Str::uuid().'.'.(in_array($ext, self::IMAGE_EXTENSIONS, true) ? $ext : 'jpg'), self::DISK);
+            if ($picture === false) {
+                abort(500, 'تعذر حفظ الصورة.');
+            }
+        }
+
         try {
-            return DB::transaction(fn () => ChatMessage::query()->create([
+            $message = DB::transaction(fn () => ChatMessage::query()->create([
                 ...$target,
                 'author_user_id' => $user->id,
                 'author_name' => $user->name,
@@ -120,13 +143,25 @@ class Chat
                 'body' => $body,
                 'voice_path' => $path,
                 'voice_ms' => $path === null ? null : $voiceMs,
+                'image_path' => $picture,
+                'image_w' => $size === null ? null : min($size[0], 65535),
+                'image_h' => $size === null ? null : min($size[1], 65535),
             ]));
         } catch (\Throwable $e) {
             if ($path !== null) {
                 Storage::disk(self::DISK)->delete($path);
             }
+            if ($picture !== null) {
+                Pictures::delete($picture);
+            }
             throw $e;
         }
+        // The light copies, once the write is final: what the others download.
+        if ($picture !== null) {
+            DB::afterCommit(fn () => Pictures::prepare($picture));
+        }
+
+        return $message;
     }
 
     /** A message $user may read, or 404. */
@@ -390,27 +425,30 @@ class Chat
     private function tombstone(User $user, ChatMessage $message): void
     {
         $path = $message->voice_path;
+        $picture = $message->image_path;
         $message->forceFill([
             'body' => '',
             'voice_path' => null,
             'voice_ms' => null,
+            'image_path' => null,
+            'image_w' => null,
+            'image_h' => null,
             'deleted_at' => now(),
             'deleted_by' => $user->id,
         ])->save();
         $this->audit->log($user, 'chat.deleted', 'chat_message', $message->id);
-        if ($path !== null) {
-            $this->deleteWhenSaved([$path]);
-        }
+        $this->deleteWhenSaved(array_filter([$path]), array_filter([$picture]));
     }
 
     private function clear(User $user, Builder $query, ?int $threadUserId): int
     {
         return DB::transaction(function () use ($user, $query, $threadUserId) {
             $paths = (clone $query)->whereNotNull('voice_path')->pluck('voice_path')->all();
+            $pictures = (clone $query)->whereNotNull('image_path')->pluck('image_path')->all();
             $this->forgetWords((clone $query)->pluck('id')->all());
             $n = $query->delete();
             $this->audit->log($user, 'chat.cleared', 'chat_thread', $threadUserId, null, ['messages' => $n]);
-            $this->deleteWhenSaved($paths);
+            $this->deleteWhenSaved($paths, $pictures);
 
             return $n;
         });
@@ -424,14 +462,25 @@ class Chat
             'deleted' => true,
             'has_voice' => false,
             'voice_ms' => null,
+            'has_image' => false,
+            'image_w' => null,
+            'image_h' => null,
+            'image_url' => null,
+            'image_thumb_url' => null,
         ]);
     }
 
-    /** Not before the write is final: a keyed one commits after the controller returns. */
-    private function deleteWhenSaved(array $paths): void
+    /**
+     * Not before the write is final: a keyed one commits after the controller
+     * returns. [pictures] go with their light copies.
+     */
+    private function deleteWhenSaved(array $paths, array $pictures = []): void
     {
         if ($paths !== []) {
-            DB::afterCommit(fn () => Storage::disk(self::DISK)->delete($paths));
+            DB::afterCommit(fn () => Storage::disk(self::DISK)->delete(array_values($paths)));
+        }
+        foreach ($pictures as $picture) {
+            DB::afterCommit(fn () => Pictures::delete($picture));
         }
     }
 
@@ -443,6 +492,7 @@ class Chat
         return [
             'last_body' => $deleted ? '' : $last->body,
             'last_voice' => ! $deleted && $last->voice_path !== null,
+            'last_image' => ! $deleted && $last->image_path !== null,
             'last_deleted' => $deleted,
             'last_id' => $last->id,
             'last_at' => $last->created_at?->toIso8601String(),

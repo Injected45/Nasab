@@ -64,9 +64,15 @@ class ChatMessage {
     this.authorId,
     this.hasVoice = false,
     this.voiceMs,
+    this.hasImage = false,
+    this.imageW,
+    this.imageH,
+    this.imageUrl,
+    this.thumbUrl,
     this.pendingKey,
     this.refused,
     this.localVoice,
+    this.localImage,
   });
 
   /// Rising with every message: the order and the polling cursor.
@@ -89,6 +95,16 @@ class ChatMessage {
   final bool hasVoice;
   final int? voiceMs;
 
+  /// A picture (owner, 2026-12-25), with its size as it is seen, so that its
+  /// place is held before it has come.
+  final bool hasImage;
+  final int? imageW;
+  final int? imageH;
+
+  /// Signed links to its reading copy and its thumbnail (the web keeps no files).
+  final String? imageUrl;
+  final String? thumbUrl;
+
   /// Set while the message waits on this device to be sent.
   final String? pendingKey;
 
@@ -98,8 +114,20 @@ class ChatMessage {
   /// The recording on this device, for a message not sent yet.
   final String? localVoice;
 
+  /// The picture of a message not sent yet: its file on this device, or ''
+  /// where there are no files (the web keeps it in memory: [ChatStore.unsentImage]).
+  final String? localImage;
+
   bool get pending => pendingKey != null;
   bool get isVoice => hasVoice || localVoice != null;
+  bool get isImage => hasImage || localImage != null;
+
+  /// Width over height, kept between a tall page and a wide view.
+  double get imageRatio {
+    final w = imageW, h = imageH;
+    if (w == null || h == null || w <= 0 || h <= 0) return 1;
+    return (w / h).clamp(0.5, 2.0);
+  }
 
   factory ChatMessage.fromApi(Map<String, dynamic> j) => ChatMessage(
     id: _int(j['id']),
@@ -116,6 +144,11 @@ class ChatMessage {
     authorId: _intOrNull(j['author_id']),
     hasVoice: j['has_voice'] == true,
     voiceMs: _intOrNull(j['voice_ms']),
+    hasImage: j['has_image'] == true,
+    imageW: _intOrNull(j['image_w']),
+    imageH: _intOrNull(j['image_h']),
+    imageUrl: j['image_url'] as String?,
+    thumbUrl: j['image_thumb_url'] as String?,
   );
 
   Map<String, dynamic> toApi() => {
@@ -133,6 +166,11 @@ class ChatMessage {
     'author_id': authorId,
     'has_voice': hasVoice,
     'voice_ms': voiceMs,
+    'has_image': hasImage,
+    'image_w': imageW,
+    'image_h': imageH,
+    'image_url': imageUrl,
+    'image_thumb_url': thumbUrl,
   };
 
   /// What is left once deleted: its place, without words or recording.
@@ -160,6 +198,7 @@ mixin _LastMessage {
   bool get lastDeleted;
   int get lastId;
   DateTime? get lastAt;
+  bool get lastImage;
 }
 
 /// One subscriber's thread with the administration, as its inbox lists it.
@@ -171,6 +210,7 @@ class BoardThread with _LastMessage {
     required this.lastBody,
     required this.lastId,
     this.lastVoice = false,
+    this.lastImage = false,
     this.lastDeleted = false,
     this.lastAt,
     this.lastFromStaff = false,
@@ -184,6 +224,8 @@ class BoardThread with _LastMessage {
   final String lastBody;
   @override
   final bool lastVoice;
+  @override
+  final bool lastImage;
   @override
   final bool lastDeleted;
   @override
@@ -200,6 +242,7 @@ class BoardThread with _LastMessage {
     messages: _int(j['messages']),
     lastBody: _string(j['last_body']),
     lastVoice: j['last_voice'] == true,
+    lastImage: j['last_image'] == true,
     lastDeleted: j['last_deleted'] == true,
     lastId: _int(j['last_id']),
     lastAt: _date(j['last_at']),
@@ -212,6 +255,7 @@ class BoardThread with _LastMessage {
     'messages': messages,
     'last_body': lastBody,
     'last_voice': lastVoice,
+    'last_image': lastImage,
     'last_deleted': lastDeleted,
     'last_id': lastId,
     'last_at': lastAt?.toUtc().toIso8601String(),
@@ -228,6 +272,7 @@ class DirectThread with _LastMessage {
     required this.lastBody,
     required this.lastId,
     this.lastVoice = false,
+    this.lastImage = false,
     this.lastDeleted = false,
     this.lastAt,
     this.lastMine = false,
@@ -243,6 +288,8 @@ class DirectThread with _LastMessage {
   @override
   final bool lastVoice;
   @override
+  final bool lastImage;
+  @override
   final bool lastDeleted;
   @override
   final int lastId;
@@ -256,6 +303,7 @@ class DirectThread with _LastMessage {
     messages: _int(j['messages']),
     lastBody: _string(j['last_body']),
     lastVoice: j['last_voice'] == true,
+    lastImage: j['last_image'] == true,
     lastDeleted: j['last_deleted'] == true,
     lastId: _int(j['last_id']),
     lastAt: _date(j['last_at']),
@@ -268,6 +316,7 @@ class DirectThread with _LastMessage {
     'messages': messages,
     'last_body': lastBody,
     'last_voice': lastVoice,
+    'last_image': lastImage,
     'last_deleted': lastDeleted,
     'last_id': lastId,
     'last_at': lastAt?.toUtc().toIso8601String(),

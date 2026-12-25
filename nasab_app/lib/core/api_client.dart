@@ -48,8 +48,8 @@ class ApiClient {
   Future<ApiResponse> delete(String path, {Object? data, String? key}) => _send('DELETE', path, data: data, key: key);
 
   /// The bytes of a file (a source picture or a recording).
-  Future<Uint8List> download(String path) async =>
-      Uint8List.fromList((await _send('GET', path, bytes: true)).data as List<int>);
+  Future<Uint8List> download(String path, {Map<String, dynamic>? query}) async =>
+      Uint8List.fromList((await _send('GET', path, query: query, bytes: true)).data as List<int>);
 
   Future<ApiResponse> _send(
     String method,

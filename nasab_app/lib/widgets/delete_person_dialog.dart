@@ -69,6 +69,7 @@ class _DeletePersonDialogState extends State<_DeletePersonDialog> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  selectionWidthStyle: kTightSelection,
                   key: const Key('delete-count'),
                   controller: _typed,
                   keyboardType: TextInputType.number,

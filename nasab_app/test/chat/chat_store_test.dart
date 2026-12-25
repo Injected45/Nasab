@@ -268,4 +268,113 @@ void main() {
     await chat.flush();
     expect(server.count, 1); // المجلس stays
   });
+
+  test('a picture waits on the device with its words, is sent once, and shows from the device after', () async {
+    // Owner, 2026-12-25: «امكانية لاظافة ورفع صور وارسالها في المحادثات».
+    final chat = open();
+    await chat.attach(_me(2, 'member', 'علي'));
+    await chat.loadRoom(hall);
+    server.offline = true;
+    expect(await chat.sendImage(hall, [7, 7, 7], 'photo.jpg', caption: '  صورة الجد  '), isNull);
+    final waiting = chat.messagesOf(hall).single;
+    expect((waiting.pending, waiting.isImage, waiting.body), (true, true, 'صورة الجد'));
+    expect(chat.imagePathOf(waiting), isNotNull); // shown from the device while it waits
+    expect(server.count, 0);
+
+    // The answer of the first try is lost: the picture is not posted twice.
+    server
+      ..offline = false
+      ..loseNextAnswer = true;
+    await chat.flush();
+    await chat.poll();
+    expect(server.count, 1);
+    expect(chat.hasUnsent, isFalse);
+    final sent = chat.messagesOf(hall).single;
+    expect((sent.pending, sent.hasImage, sent.body), (false, true, 'صورة الجد'));
+    expect(server.sentImages.single.name, 'photo.jpg');
+    expect(server.sentImages.single.bytes, [7, 7, 7]);
+    expect(media.named('chat_unsent_2').files, isEmpty);
+
+    // His own picture is kept from what he sent, never downloaded back.
+    server.offline = true;
+    expect(await chat.fetchImage(sent), 'memory/${sent.id}');
+    expect(await chat.fetchImage(sent, thumb: true), 'memory/${sent.id}');
+    expect(server.imageReads, isEmpty);
+  });
+
+  test('pictures that come: the thumbnails first, then the pictures, each fetched once; a deleted one leaves the device', () async {
+    server
+      ..post(3, hall, 'انظر', image: [5])
+      ..post(3, hall, '', image: [6]);
+    final chat = open();
+    await chat.attach(_me(2, 'member', 'علي'));
+    await chat.loadRoom(hall);
+    await pumpEventQueue();
+    expect(server.imageReads, [(2, true), (1, true), (2, false), (1, false)]);
+    final first = chat.messagesOf(hall).first;
+    expect(chat.imagePathOf(first, thumb: true), 'memory/1_t');
+    expect(chat.imagePathOf(first), 'memory/1');
+    final files = media.named('chat_image_2').files;
+    expect(files['1_t'], [5, 1]);
+    expect(files['1'], [5, 2]);
+
+    // Asked for twice at once, a picture is downloaded once.
+    final third = server.post(3, hall, '', image: [8]);
+    server.imageReads.clear();
+    final paths = await Future.wait([chat.fetchImage(third), chat.fetchImage(third)]);
+    expect(paths, ['memory/3', 'memory/3']);
+    expect(server.imageReads, [(3, false)]);
+
+    // Someone else deletes it: its picture goes from the device at the next sweep.
+    server.remove(1);
+    await chat.pollRoom(hall, sweep: true);
+    await pumpEventQueue();
+    expect(chat.messagesOf(hall).first.deleted, isTrue);
+    expect(files.keys, isNot(contains('1')));
+    expect(files.keys, isNot(contains('1_t')));
+    expect(files.keys, contains('2'));
+  });
+
+  test('his own picture deleted, sent or waiting, leaves the device', () async {
+    final chat = open();
+    await chat.attach(_me(2, 'member', 'علي'));
+    await chat.loadRoom(hall);
+    await chat.sendImage(hall, [1], 'a.png');
+    final sent = chat.messagesOf(hall).single;
+    final files = media.named('chat_image_2').files;
+    expect(files.keys, contains('${sent.id}'));
+    expect(await chat.delete(sent), isNull);
+    await pumpEventQueue();
+    expect(files, isEmpty);
+    expect(chat.messagesOf(hall).single.deleted, isTrue);
+
+    server.offline = true;
+    await chat.sendImage(hall, [2], 'b.png');
+    final waiting = chat.messagesOf(hall).last;
+    expect(media.named('chat_unsent_2').files, hasLength(1));
+    await chat.delete(waiting);
+    expect(media.named('chat_unsent_2').files, isEmpty);
+    expect(chat.messagesOf(hall), hasLength(1));
+  });
+
+  test('a thread the administration clears leaves no pictures on its device', () async {
+    server
+      ..post(2, const ChatRoomKey.board(), 'صورة علي', image: [4])
+      ..post(3, const ChatRoomKey.board(), 'صورة عمر', image: [5]);
+    server.me = 1;
+    final chat = open();
+    await chat.attach(_me(1, 'super_admin', 'مدير'));
+    await chat.loadRoom(const ChatRoomKey.board(2));
+    await chat.loadRoom(const ChatRoomKey.board(3));
+    await pumpEventQueue();
+    final files = media.named('chat_image_1').files;
+    expect(files.keys, containsAll(['1', '1_t', '2', '2_t']));
+
+    await chat.clearThread(2);
+    await pumpEventQueue();
+    expect(files.keys, unorderedEquals(['2', '2_t']));
+    await chat.clearAll();
+    await pumpEventQueue();
+    expect(files, isEmpty);
+  });
 }

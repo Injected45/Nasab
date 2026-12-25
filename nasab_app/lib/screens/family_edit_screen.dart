@@ -487,6 +487,7 @@ class _AddChildDialogState extends State<AddChildDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextField(
+            selectionWidthStyle: kTightSelection,
             key: const Key('child-name'),
             autofocus: true,
             inputFormatters: kWesternDigits,
@@ -814,6 +815,7 @@ class _NotesDialogState extends State<_NotesDialog> {
     return AlertDialog(
       title: Text(widget.title),
       content: TextField(
+        selectionWidthStyle: kTightSelection,
         key: const Key('wife-notes-field'),
         controller: _text,
         autofocus: true,
@@ -869,6 +871,7 @@ class _NameDialogState extends State<_NameDialog> {
     return AlertDialog(
       title: Text(widget.title),
       content: TextField(
+        selectionWidthStyle: kTightSelection,
         key: const Key('name-field'),
         controller: _text,
         autofocus: true,

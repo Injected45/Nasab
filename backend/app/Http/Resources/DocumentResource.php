@@ -4,15 +4,16 @@ namespace App\Http\Resources;
 
 use App\Models\Document;
 use App\Services\TreeScope;
+use App\Support\Pictures;
 use App\Support\ScopeSet;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\URL;
 
 /**
  * One document. Every account reads it (owner, 2026-12-24: «ليراه
  * الأعضاء»), but of the persons it names only those the account sees, by id.
- * `url` is signed and expires after 30 minutes (the web keeps no files).
+ * `url` (the reading copy) and `thumb_url` are signed and last 30 to 60
+ * minutes (the web keeps no files; [Pictures]).
  *
  * @mixin Document
  */
@@ -24,7 +25,8 @@ class DocumentResource extends JsonResource
     {
         return [
             ...self::row($this->resource, $request),
-            'url' => URL::temporarySignedRoute('documents.stream', now()->addMinutes(30), ['document' => $this->id]),
+            'url' => Pictures::link('documents.stream', ['document' => $this->id]),
+            'thumb_url' => Pictures::link('documents.stream', ['document' => $this->id], Pictures::THUMB),
         ];
     }
 

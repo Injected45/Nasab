@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -37,6 +39,16 @@ class WesternDigitsFormatter extends TextInputFormatter {
 
 /// Every text field of the app has it (`test/latin_digits_test.dart` checks).
 const List<TextInputFormatter> kWesternDigits = [WesternDigitsFormatter()];
+
+/// How every text field of the app draws a selection (owner, 2026-12-24:
+/// «تحديد كلمة لتعديلها لا يعمل بشكل جيد … اضطر لحذف النص كاملاً»).
+///
+/// Flutter's default ([ui.BoxWidthStyle.max]) adds, on a right-to-left line, a
+/// box from the chosen word to the end of the line: a long press on «المهدي»
+/// lit half the line and put the handles away from the word, so a word could
+/// hardly be chosen and changed. `test/latin_digits_test.dart` checks that
+/// every field has it.
+const kTightSelection = ui.BoxWidthStyle.tight;
 
 /// Material's texts in Arabic with their dates in 0-9. Flutter brings its own
 /// Arabic dates, written ٠-٩ (the date picker's days and years, for one);

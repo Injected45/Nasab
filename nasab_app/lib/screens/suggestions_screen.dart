@@ -129,6 +129,7 @@ class _SuggestionFormState extends State<_SuggestionForm> {
           ),
           const SizedBox(height: 10),
           TextField(
+            selectionWidthStyle: kTightSelection,
             key: const Key('suggestion-title'),
             controller: _title,
             inputFormatters: [...kWesternDigits, _atMost(Suggestion.maxTitle)],
@@ -141,6 +142,7 @@ class _SuggestionFormState extends State<_SuggestionForm> {
           ),
           const SizedBox(height: 10),
           TextField(
+            selectionWidthStyle: kTightSelection,
             key: const Key('suggestion-body'),
             controller: _body,
             minLines: 5,
@@ -262,6 +264,7 @@ class _SuggestionDetailState extends State<_SuggestionDetail> {
                 SuggestionCard(s, forAdmin: true, whole: true),
                 const SizedBox(height: 16),
                 TextField(
+                  selectionWidthStyle: kTightSelection,
                   key: const Key('suggestion-reply'),
                   controller: _reply,
                   minLines: 3,

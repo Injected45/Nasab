@@ -19,6 +19,9 @@ use Illuminate\Support\Carbon;
  * @property ?int $peer_b
  * @property ?string $voice_path
  * @property ?int $voice_ms
+ * @property ?string $image_path
+ * @property ?int $image_w
+ * @property ?int $image_h
  * @property ?Carbon $deleted_at
  * @property ?int $deleted_by
  * @property ?Carbon $created_at
@@ -37,6 +40,9 @@ class ChatMessage extends Model
         'peer_b',
         'voice_path',
         'voice_ms',
+        'image_path',
+        'image_w',
+        'image_h',
         'deleted_at',
         'deleted_by',
     ];
@@ -50,6 +56,8 @@ class ChatMessage extends Model
             'peer_a' => 'integer',
             'peer_b' => 'integer',
             'voice_ms' => 'integer',
+            'image_w' => 'integer',
+            'image_h' => 'integer',
             'deleted_at' => 'datetime',
             'deleted_by' => 'integer',
         ];

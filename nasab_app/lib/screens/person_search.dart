@@ -44,6 +44,7 @@ class _TreeSearchScreenState extends State<TreeSearchScreen> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             sliver: SliverToBoxAdapter(
               child: TextField(
+                selectionWidthStyle: kTightSelection,
                 key: const Key('tree-search-field'),
                 autofocus: true,
                 inputFormatters: kWesternDigits,

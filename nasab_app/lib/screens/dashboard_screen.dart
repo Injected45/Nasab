@@ -50,6 +50,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: 'نسب برعاص',
           subtitle: 'الأنساب • البطون • الذاكرة العائلية',
           bottom: TextField(
+            selectionWidthStyle: kTightSelection,
             inputFormatters: kWesternDigits,
             controller: _search,
             onChanged: (_) => setState(() {}),
@@ -500,12 +501,14 @@ class _EventDialogState extends State<_EventDialog> {
             ),
             const SizedBox(height: 12),
             TextField(
+              selectionWidthStyle: kTightSelection,
               inputFormatters: kWesternDigits,
               controller: _title,
               decoration: const InputDecoration(labelText: 'العنوان'),
             ),
             const SizedBox(height: 8),
             TextField(
+              selectionWidthStyle: kTightSelection,
               inputFormatters: kWesternDigits,
               controller: _details,
               maxLines: 3,

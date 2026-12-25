@@ -10,9 +10,9 @@ use App\Services\AuditLogger;
 use App\Services\PersonPermissions;
 use App\Services\TreeScope;
 use App\Services\TreeVersion;
+use App\Support\Pictures;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -58,9 +58,11 @@ class PersonImageController extends Controller
                 return [null, ['image_id' => $image->id, 'title' => $image->title]];
             });
         } catch (\Throwable $e) {
-            Storage::disk(self::DISK)->delete($path);
+            Pictures::delete($path);
             throw $e;
         }
+        // The light copies for reading and for the card, once the write is final.
+        DB::afterCommit(fn () => Pictures::prepare($path));
 
         return new PersonResource($person->fresh());
     }
@@ -77,32 +79,30 @@ class PersonImageController extends Controller
             return [$before, null];
         });
         // Not before the write is final: a keyed one commits after this returns.
-        DB::afterCommit(fn () => Storage::disk(self::DISK)->delete($image->path));
+        DB::afterCommit(fn () => Pictures::delete($image->path));
 
         return new PersonResource($person->fresh());
     }
 
-    /** The same picture for the signed-in app, which keeps it for use offline. */
+    /**
+     * The same picture for the signed-in app, which keeps it for use offline:
+     * `?size=thumb` for the card, `original` as it was uploaded, else the
+     * reading copy ([Pictures]).
+     */
     public function file(Request $request, PersonImage $image, TreeScope $scopes): Response
     {
         abort_if($image->person === null, 404);
         abort_unless($scopes->sees($request->user(), $image->person_id), 403, PersonPermissions::OUT_OF_SIGHT);
 
-        return NarrationController::send($image->path);
+        return NarrationController::send(Pictures::pathFor($image->path, Pictures::size($request->query('size'))));
     }
 
     /** Reached through a temporary signed URL (route middleware `signed`). */
-    public function stream(PersonImage $image): Response
+    public function stream(Request $request, PersonImage $image): Response
     {
         abort_if($image->person === null, 404);
-        $disk = Storage::disk(self::DISK);
-        abort_unless($disk->exists($image->path), 404);
 
-        if (config('filesystems.disks.'.self::DISK.'.driver') === 'local') {
-            return response()->file($disk->path($image->path));
-        }
-
-        return redirect()->away($disk->temporaryUrl($image->path, now()->addMinutes(30)));
+        return Pictures::stream($image->path, Pictures::size($request->query('size')));
     }
 
     /** One tree write: transaction, version bump, tree version, audit row. */

@@ -95,14 +95,20 @@ class OfflinePack {
       ],
   };
 
-  /// The names of the files that belong on the device.
-  Map<String, MediaFile> get files => {
-    for (final e in media.entries) ...{
-      if (e.value.narration case final n?) n.fileName(e.key): MediaFile.narration(e.key),
-      for (final i in e.value.images) i.fileName: MediaFile.image(i.id),
-    },
-    for (final d in documents) d.fileName: MediaFile.document(d.id),
-  };
+  /// The names of the files that belong on the device, in the order they are
+  /// fetched: the light thumbnails first, so that every list shows its
+  /// pictures at once, then the pictures to read, then the recordings.
+  Map<String, MediaFile> get files {
+    final images = [for (final m in media.values) ...m.images];
+    return {
+      for (final d in documents) d.thumbName: MediaFile.document(d.id, thumb: true),
+      for (final i in images) i.thumbName: MediaFile.image(i.id, thumb: true),
+      for (final d in documents) d.fileName: MediaFile.document(d.id),
+      for (final i in images) i.fileName: MediaFile.image(i.id),
+      for (final e in media.entries)
+        if (e.value.narration case final n?) n.fileName(e.key): MediaFile.narration(e.key),
+    };
+  }
 
   /// [answer]: the server's sections; one without data has not changed, and
   /// one that is missing is not for this account any more.
@@ -125,13 +131,16 @@ enum MediaKind { image, narration, document }
 
 /// A file of the server the device wants a copy of.
 class MediaFile {
-  const MediaFile.image(this.id) : kind = MediaKind.image;
-  const MediaFile.narration(this.id) : kind = MediaKind.narration;
-  const MediaFile.document(this.id) : kind = MediaKind.document;
+  const MediaFile.image(this.id, {this.thumb = false}) : kind = MediaKind.image;
+  const MediaFile.narration(this.id) : kind = MediaKind.narration, thumb = false;
+  const MediaFile.document(this.id, {this.thumb = false}) : kind = MediaKind.document;
 
   /// The picture's or the document's id, or the id of the person who has the recording.
   final int id;
   final MediaKind kind;
+
+  /// The picture's thumbnail (`?size=thumb`), not the picture to read.
+  final bool thumb;
 
   bool get isImage => kind == MediaKind.image;
 }

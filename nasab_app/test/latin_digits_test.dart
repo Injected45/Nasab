@@ -55,6 +55,31 @@ void main() {
     expect(missing, isEmpty);
   });
 
+  // Owner, 2026-12-24: a word could hardly be chosen and changed. Flutter's
+  // default selection lit from the word to the end of a right-to-left line.
+  test('every text field selects a word as wide as the word', () {
+    final field = RegExp(r'(?<![\w.])(TextField|TextFormField)\(');
+    final missing = <String>[];
+    var fields = 0;
+    for (final f in _sources()) {
+      final text = f.readAsStringSync();
+      for (final m in field.allMatches(text)) {
+        var depth = 1, i = m.end;
+        while (depth > 0 && i < text.length) {
+          final c = text[i++];
+          if (c == '(') depth++;
+          if (c == ')') depth--;
+        }
+        fields++;
+        if (!text.substring(m.start, i).contains('selectionWidthStyle: kTightSelection')) {
+          missing.add('${_name(f)}:${'\n'.allMatches(text.substring(0, m.start)).length + 1}');
+        }
+      }
+    }
+    expect(fields, greaterThan(30));
+    expect(missing, isEmpty);
+  });
+
   // Flutter's own Arabic dates are written ٠-٩: the app loads Material's texts
   // with its dates in 0-9.
   testWidgets('the dates of the date picker are written 0-9', (tester) async {

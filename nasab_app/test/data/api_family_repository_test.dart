@@ -210,6 +210,10 @@ void main() {
     server.onGet('/documents/4/file', (s) => s.reply(200, 'x'));
     expect(await repo.file(const MediaFile.document(4)), isNotEmpty);
     expect(sent.last.path, '/documents/4/file');
+    expect(sent.last.queryParameters, isEmpty, reason: 'the reading copy');
+    server.onGet('/documents/4/file', (s) => s.reply(200, 't'), queryParameters: {'size': 'thumb'});
+    expect(await repo.file(const MediaFile.document(4, thumb: true)), isNotEmpty);
+    expect(sent.last.queryParameters, {'size': 'thumb'});
   });
 
   test('locations and pending count', () async {

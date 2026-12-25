@@ -341,10 +341,14 @@ class FakeFamilyRepository implements FamilyRepository {
   final Map<String, List<int>> uploaded = {};
   int fileCalls = 0;
 
+  /// Every file asked for, in order.
+  final List<MediaFile> fetched = [];
+
   @override
   Future<Uint8List> file(MediaFile f) async {
     _check();
     fileCalls++;
+    fetched.add(f);
     final exists = switch (f.kind) {
       MediaKind.image => persons.values.any((p) => p.images.any((i) => i.id == f.id)),
       MediaKind.narration => persons.containsKey(f.id) && _hasNarration(persons[f.id]!),
@@ -367,7 +371,11 @@ class FakeFamilyRepository implements FamilyRepository {
     _check();
     return [
       for (final d in documentList)
-        d.copyWith(personIds: _seen(d.personIds), url: () => 'https://api.test/document-files/${d.id}'),
+        d.copyWith(
+          personIds: _seen(d.personIds),
+          url: () => 'https://api.test/document-files/${d.id}',
+          thumbUrl: () => 'https://api.test/document-files/${d.id}?size=thumb',
+        ),
     ];
   }
 

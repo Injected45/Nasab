@@ -76,4 +76,46 @@ void main() {
     await open(tester, asMember(), role: 'member');
     expect(find.text('صور المصادر'), findsNothing);
   });
+
+  group('light copies (owner, 2026-12-25: «صور المصادر بطيئة جداً»)', () {
+    String? fileOf(WidgetTester tester, Finder image) {
+      var provider = tester.widget<Image>(image).image;
+      if (provider is ResizeImage) provider = provider.imageProvider;
+      return provider is FileImage ? provider.file.path : null;
+    }
+
+    Future<void> show(WidgetTester tester, SourceImage image, {bool thumb = false}) => tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 300,
+          height: 400,
+          child: SourcePicture(image, thumb: thumb, fit: BoxFit.contain, onMissing: () {}, missing: const Text('لا صورة')),
+        ),
+      ),
+    );
+
+    testWidgets('a small box reads the thumbnail kept on the device, else the picture kept there', (tester) async {
+      await show(tester, const SourceImage(id: 1, title: '', path: 'memory/img_1', thumbPath: 'memory/img_1_t'), thumb: true);
+      expect(fileOf(tester, find.byType(Image)), 'memory/img_1_t');
+
+      await show(tester, const SourceImage(id: 1, title: '', path: 'memory/img_1', thumbUrl: 'https://api.test/t'), thumb: true);
+      expect(fileOf(tester, find.byType(Image)), 'memory/img_1', reason: 'the device before the server');
+
+      await show(tester, const SourceImage(id: 1, title: '', path: 'memory/img_1', thumbPath: 'memory/img_1_t'));
+      expect(fileOf(tester, find.byType(Image)), 'memory/img_1', reason: 'the full screen reads the picture');
+    });
+
+    testWidgets('the large picture shows its thumbnail until it has come', (tester) async {
+      await show(tester, const SourceImage(id: 1, title: '', url: 'https://api.test/v', thumbPath: 'memory/img_1_t'));
+      final waiting = find.byKey(const Key('picture-waiting'));
+      expect(waiting, findsOneWidget);
+      expect(fileOf(tester, find.descendant(of: waiting, matching: find.byType(Image))), 'memory/img_1_t');
+      expect(find.descendant(of: waiting, matching: find.byType(CircularProgressIndicator)), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, const SourceImage(id: 2, title: '', url: 'https://api.test/v2', thumbUrl: 'https://api.test/t2'));
+      final byLink = tester.widget<Image>(find.descendant(of: waiting, matching: find.byType(Image))).image;
+      expect((byLink as NetworkImage).url, 'https://api.test/t2');
+    });
+  });
 }

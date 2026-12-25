@@ -214,27 +214,56 @@ class _SourceImagesCardState extends State<SourceImagesCard> {
 
 /// [image] from the device's own copy when there is one, else from the server
 /// (also a document's, through [FamilyDocument.picture]).
+///
+/// The server sends light copies (owner, 2026-12-25: «صور المصادر بطيئة جداً»):
+/// with [thumb], a small box (a list, the card) shows the thumbnail; the large
+/// picture shows its thumbnail until it has come.
+///
 /// [onMissing] is called for a link that failed (it may have expired); with
 /// neither a copy nor a link there is nothing to load again.
 class SourcePicture extends StatelessWidget {
-  const SourcePicture(this.image, {super.key, required this.fit, required this.missing, required this.onMissing, this.cacheWidth});
+  const SourcePicture(
+    this.image, {
+    super.key,
+    required this.fit,
+    required this.missing,
+    required this.onMissing,
+    this.cacheWidth,
+    this.thumb = false,
+  });
   final SourceImage image;
   final BoxFit fit;
   final Widget missing;
   final VoidCallback onMissing;
   final int? cacheWidth;
+  final bool thumb;
 
   @override
   Widget build(BuildContext context) {
-    final path = image.path, url = image.url;
+    // A copy on the device comes before a link, even the larger one.
+    final path = thumb ? image.thumbPath ?? image.path : image.path;
+    final url = thumb ? image.thumbUrl ?? image.url : image.url;
+    const spinner = Center(child: CircularProgressIndicator());
+    final small = thumb ? null : image.thumbPath ?? image.thumbUrl;
+    final Widget waiting = small == null
+        ? spinner
+        : Stack(
+            key: const Key('picture-waiting'),
+            fit: StackFit.expand,
+            children: [
+              image.thumbPath != null
+                  ? Image.file(File(small), fit: fit, errorBuilder: (_, _, _) => const SizedBox.shrink())
+                  : Image.network(small, fit: fit, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+              spinner,
+            ],
+          );
     Widget online() => url == null
         ? missing
         : Image.network(
             url,
             fit: fit,
             cacheWidth: cacheWidth,
-            loadingBuilder: (_, child, progress) =>
-                progress == null ? child : const Center(child: CircularProgressIndicator()),
+            frameBuilder: (_, child, frame, synchronous) => frame == null && !synchronous ? waiting : child,
             errorBuilder: (_, _, _) {
               onMissing();
               return missing;
@@ -269,6 +298,7 @@ class _Thumbnail extends StatelessWidget {
             ),
             child: SourcePicture(
               image,
+              thumb: true,
               fit: BoxFit.cover,
               cacheWidth: 300,
               onMissing: onError,
@@ -368,6 +398,7 @@ class _SourceTitleDialogState extends State<_SourceTitleDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('اسم المصدر'),
     content: TextField(
+      selectionWidthStyle: kTightSelection,
       key: const Key('source-title'),
       controller: _title,
       autofocus: true,

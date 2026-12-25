@@ -22,6 +22,8 @@ class ChatOp {
     this.voiceFile,
     this.voiceName,
     this.voiceMs,
+    this.imageFile,
+    this.imageName,
     this.ids = const [],
     this.userId,
     DateTime? at,
@@ -43,6 +45,10 @@ class ChatOp {
   final String? voiceFile;
   final String? voiceName;
   final int? voiceMs;
+
+  /// The picture: its name among the unsent files, and the name sent.
+  final String? imageFile;
+  final String? imageName;
   final List<int> ids;
   final int? userId;
   final DateTime at;
@@ -61,6 +67,8 @@ class ChatOp {
     'voice_file': voiceFile,
     'voice_name': voiceName,
     'voice_ms': voiceMs,
+    'image_file': imageFile,
+    'image_name': imageName,
     'ids': ids,
     'user_id': userId,
     'at': at.toUtc().toIso8601String(),
@@ -75,6 +83,8 @@ class ChatOp {
     voiceFile: j['voice_file'] as String?,
     voiceName: j['voice_name'] as String?,
     voiceMs: (j['voice_ms'] as num?)?.toInt(),
+    imageFile: j['image_file'] as String?,
+    imageName: j['image_name'] as String?,
     ids: [for (final i in (j['ids'] as List? ?? const [])) (i as num).toInt()],
     userId: (j['user_id'] as num?)?.toInt(),
     at: DateTime.tryParse('${j['at']}')?.toLocal(),
@@ -88,7 +98,7 @@ class ChatOp {
 /// Kept apart from [FamilyStore]: the chat is polled every second or two and
 /// must not wake the tree's screens. Everything works offline: the rooms read
 /// last are kept in the vault, and what is written without a connection
-/// (messages, recordings, deletions) waits here and is sent in order, each
+/// (messages, recordings, pictures, deletions) waits here and is sent in order, each
 /// with its own `Idempotency-Key`.
 class ChatStore extends ChangeNotifier {
   ChatStore({
@@ -129,8 +139,12 @@ class ChatStore extends ChangeNotifier {
   late MediaStore _voices = media.named('chat_voice_0');
   late MediaStore _unsent = media.named('chat_unsent_0');
 
-  /// Recordings not sent yet, where there are no files (the web).
-  final Map<String, List<int>> _memVoices = {};
+  /// The pictures of the messages: `<id>` the reading copy, `<id>_t` the
+  /// thumbnail, kept once fetched so that they show offline after.
+  late MediaStore _images = media.named('chat_image_0');
+
+  /// Recordings and pictures not sent yet, where there are no files (the web).
+  final Map<String, List<int>> _memFiles = {};
 
   ChatMarks _marks = ChatMarks();
   ChatUnread _unread = const ChatUnread();
@@ -185,11 +199,13 @@ class ChatStore extends ChangeNotifier {
     _outboxFile = vault.named('chat_outbox_${me.id}');
     _voices = media.named('chat_voice_${me.id}');
     _unsent = media.named('chat_unsent_${me.id}');
+    _images = media.named('chat_image_${me.id}');
     final marks = await _quietly(_marksFile.read);
     final saved = await _quietly(_roomsFile.read);
     final outbox = await _quietly(_outboxFile.read);
     await _quietly(_voices.open);
     await _quietly(_unsent.open);
+    await _quietly(_images.open);
     if (epoch != _epoch) return;
     _marks = ChatMarks.fromJson(marks);
     _restore(saved);
@@ -223,12 +239,14 @@ class ChatStore extends ChangeNotifier {
     _epoch++;
     final rooms = _roomsFile;
     final voices = _voices;
+    final images = _images;
     _reset();
     _account = null;
     _role = null;
     notifyListeners();
     await _quietly(rooms.clear);
     await _quietly(() => voices.keepOnly(const {}));
+    await _quietly(() => images.keepOnly(const {}));
   }
 
   void _reset() {
@@ -247,7 +265,8 @@ class ChatStore extends ChangeNotifier {
     _listsAt = -1;
     _ops = [];
     _flushing = null;
-    _memVoices.clear();
+    _memFiles.clear();
+    _fetching.clear();
     _throttled = null;
     _throttledKey = null;
   }
@@ -388,6 +407,7 @@ class ChatStore extends ChangeNotifier {
             pendingKey: o.key,
             refused: o.refused,
             localVoice: o.voiceFile == null ? null : (_unsent.pathOf(o.voiceFile!) ?? ''),
+            localImage: o.imageFile == null ? null : (_unsent.pathOf(o.imageFile!) ?? ''),
           ),
     ];
   }
@@ -400,6 +420,7 @@ class ChatStore extends ChangeNotifier {
     try {
       final rows = await r.messages(room);
       if (epoch != _epoch) return;
+      _forgetGone(_rooms[room] ?? const [], rows);
       _rooms[room] = rows;
       _roomErrors.remove(room);
       _offline = false;
@@ -445,6 +466,7 @@ class ChatStore extends ChangeNotifier {
       final now = _rooms[room] ?? current;
       final merged = [...now.where((m) => m.id < from), ...tail];
       if (_sameAs(now, merged)) return false;
+      _forgetGone(now, merged);
       _rooms[room] = merged;
       _saveSoon();
       notifyListeners();
@@ -517,12 +539,25 @@ class ChatStore extends ChangeNotifier {
   /// A recording of [ms] milliseconds; [name]'s extension is its kind.
   Future<String?> sendVoice(ChatRoomKey room, List<int> bytes, String name, int ms) async {
     final file = 'v_${PendingOp.newKey()}';
+    await _keepUnsent(file, bytes);
+    return _enqueue(ChatOp(kind: 'send', room: room.id, voiceFile: file, voiceName: name, voiceMs: ms));
+  }
+
+  /// A picture (owner, 2026-12-25), with [caption] as its words; [name]'s
+  /// extension is its kind. It shows at once and waits here without a
+  /// connection, like a recording.
+  Future<String?> sendImage(ChatRoomKey room, List<int> bytes, String name, {String caption = ''}) async {
+    final file = 'i_${PendingOp.newKey()}';
+    await _keepUnsent(file, bytes);
+    return _enqueue(ChatOp(kind: 'send', room: room.id, body: caption.trim(), imageFile: file, imageName: name));
+  }
+
+  Future<void> _keepUnsent(String file, List<int> bytes) async {
     if (_unsent.available) {
       await _unsent.save(file, bytes);
     } else {
-      _memVoices[file] = bytes;
+      _memFiles[file] = bytes;
     }
-    return _enqueue(ChatOp(kind: 'send', room: room.id, voiceFile: file, voiceName: name, voiceMs: ms));
   }
 
   /// Deletes [m]; one that was not sent yet is simply dropped.
@@ -599,9 +634,9 @@ class ChatStore extends ChangeNotifier {
 
   Future<void> _drop(ChatOp op) async {
     _ops.remove(op);
-    if (op.voiceFile != null) {
-      _memVoices.remove(op.voiceFile);
-      await _quietly(() => _unsent.remove(op.voiceFile!));
+    for (final file in [?op.voiceFile, ?op.imageFile]) {
+      _memFiles.remove(file);
+      await _quietly(() => _unsent.remove(file));
     }
     await _saveOps();
     notifyListeners();
@@ -658,15 +693,27 @@ class ChatStore extends ChangeNotifier {
         final room = ChatRoomKey.parse(op.room ?? '') ?? const ChatRoomKey.hall();
         ChatVoice? voice;
         if (op.voiceFile != null) {
-          final List<int>? bytes = _memVoices[op.voiceFile] ?? await _quietly<List<int>?>(() => _unsent.read(op.voiceFile!));
+          final List<int>? bytes = _memFiles[op.voiceFile] ?? await _quietly<List<int>?>(() => _unsent.read(op.voiceFile!));
           if (bytes == null) throw const ApiException(422, 'لم يعد المقطع على هذا الجهاز.');
           voice = ChatVoice(bytes: bytes, name: op.voiceName ?? 'voice.m4a', ms: op.voiceMs ?? 0);
         }
-        final sent = await r.send(room, body: op.body, voice: voice, key: op.key);
+        ChatImage? image;
+        if (op.imageFile != null) {
+          final List<int>? bytes = _memFiles[op.imageFile] ?? await _quietly<List<int>?>(() => _unsent.read(op.imageFile!));
+          if (bytes == null) throw const ApiException(422, 'لم تعد الصورة على هذا الجهاز.');
+          image = ChatImage(bytes: bytes, name: op.imageName ?? 'photo.jpg');
+        }
+        final sent = await r.send(room, body: op.body, voice: voice, image: image, key: op.key);
         if (voice != null) {
           if (_voices.available) await _quietly(() => _voices.save('${sent.id}', voice!.bytes));
-          _memVoices.remove(op.voiceFile);
+          _memFiles.remove(op.voiceFile);
           await _quietly(() => _unsent.remove(op.voiceFile!));
+        }
+        if (image != null) {
+          // His own picture is read from here, never downloaded back.
+          if (_images.available) await _quietly(() => _images.save('${sent.id}', image!.bytes));
+          _memFiles.remove(op.imageFile);
+          await _quietly(() => _unsent.remove(op.imageFile!));
         }
         await _settle(room, sent);
       case 'delete':
@@ -676,10 +723,13 @@ class ChatStore extends ChangeNotifier {
         _tombstone(op.ids);
       case 'clearThread':
         op.result = await r.clearThread(op.userId!, key: op.key);
-        _rooms.remove(ChatRoomKey.board(op.userId));
+        _forgetGone(_rooms.remove(ChatRoomKey.board(op.userId)) ?? const [], const []);
         _board = _board?.where((t) => t.userId != op.userId).toList();
       case 'clearAll':
         op.result = await r.clearAll(key: op.key);
+        for (final e in _rooms.entries) {
+          if (e.key.isBoard) _forgetGone(e.value, const []);
+        }
         _rooms.removeWhere((k, _) => k.isBoard);
         _board = const [];
     }
@@ -700,7 +750,25 @@ class ChatStore extends ChangeNotifier {
       final i = e.value.indexWhere((x) => x.id == m.id);
       if (i >= 0) e.value[i] = m;
     }
-    if (m.deleted) unawaited(_quietly(() => _voices.remove('${m.id}')));
+    if (m.deleted) _forgetFiles(m.id);
+  }
+
+  /// The recordings and pictures of messages deleted or cleared by someone
+  /// else since [before] leave the device too.
+  void _forgetGone(List<ChatMessage> before, List<ChatMessage> after) {
+    final now = {for (final m in after) m.id: m};
+    final from = after.isEmpty ? null : after.first.id;
+    for (final m in before) {
+      if (m.deleted || m.pending || !(m.hasVoice || m.hasImage)) continue;
+      final n = now[m.id];
+      if (n != null ? n.deleted : (from == null || m.id >= from)) _forgetFiles(m.id);
+    }
+  }
+
+  void _forgetFiles(int id) {
+    unawaited(_quietly(() => _voices.remove('$id')));
+    unawaited(_quietly(() => _images.remove('$id')));
+    unawaited(_quietly(() => _images.remove('${id}_t')));
   }
 
   void _tombstone(List<int> ids) {
@@ -711,9 +779,7 @@ class ChatStore extends ChangeNotifier {
         if (set.contains(m.id) && !m.deleted) e.value[i] = m.tombstone();
       }
     }
-    for (final id in ids) {
-      unawaited(_quietly(() => _voices.remove('$id')));
-    }
+    ids.forEach(_forgetFiles);
   }
 
   // ---- Recordings ----
@@ -735,31 +801,113 @@ class ChatStore extends ChangeNotifier {
   }
 
   bool _prefetching = false;
+  final List<(int, Future<void> Function())> _prefetchQueue = [];
 
-  /// Recordings are kept on the device as they arrive, to play offline.
+  /// Recordings and pictures are kept on the device as they arrive, to show
+  /// offline: first the thumbnails of the pictures (light, so a room shows
+  /// them at once), then the recordings, then the newest pictures to open.
+  /// A room read while another one's are still coming waits its turn.
   void _prefetch(List<ChatMessage> rows) {
-    if (!_voices.available || _prefetching) return;
-    final want = [
-      for (final m in rows.reversed.take(60))
-        if (m.hasVoice && !m.deleted && _voices.pathOf('${m.id}') == null) m.id,
-    ];
-    if (want.isEmpty) return;
-    _prefetching = true;
+    if (!_voices.available) return;
+    final recent = [for (final m in rows.reversed.take(60)) if (!m.deleted && !m.pending) m];
     final epoch = _epoch;
+    _prefetchQueue.addAll([
+      for (final m in recent)
+        if (m.hasImage && imagePathOf(m, thumb: true) == null)
+          (epoch, () async {
+            if (imagePathOf(m, thumb: true) == null) await _fetchImage(m.id, thumb: true);
+          }),
+      for (final m in recent)
+        if (m.hasVoice && _voices.pathOf('${m.id}') == null)
+          (epoch, () async {
+            if (_voices.pathOf('${m.id}') == null) await _voices.save('${m.id}', await repo!.voice(m.id));
+          }),
+      for (final m in recent.where((m) => m.hasImage).take(12))
+        if (_images.pathOf('${m.id}') == null)
+          (epoch, () async {
+            if (_images.pathOf('${m.id}') == null) await _fetchImage(m.id);
+          }),
+    ]);
+    if (_prefetching || _prefetchQueue.isEmpty) return;
+    _prefetching = true;
     unawaited(() async {
       try {
-        for (final id in want) {
-          if (epoch != _epoch || repo == null) return;
-          final bytes = await repo!.voice(id);
-          if (epoch != _epoch) return;
-          await _voices.save('$id', bytes);
+        while (_prefetchQueue.isNotEmpty) {
+          final (of, job) = _prefetchQueue.removeAt(0);
+          // Another account's since: not fetched.
+          if (of == _epoch && repo != null) await job();
         }
       } catch (_) {
-        // Tried again with the next page that brings them.
+        // No connection: tried again with the next page that brings them.
+        _prefetchQueue.clear();
       } finally {
         _prefetching = false;
       }
     }());
+  }
+
+  // ---- Pictures ----
+
+  /// The picture of [m] kept on this device: the reading copy, or with
+  /// [thumb] the thumbnail (else the reading copy, which also fits a bubble).
+  String? imagePathOf(ChatMessage m, {bool thumb = false}) {
+    final local = m.localImage;
+    if (local != null && local.isNotEmpty) return local;
+    if (m.pending) return null;
+    final view = _images.pathOf('${m.id}');
+    return thumb ? _images.pathOf('${m.id}_t') ?? view : view;
+  }
+
+  /// A picture not sent yet, where there are no files (the web).
+  Uint8List? unsentImage(ChatMessage m) {
+    final key = m.pendingKey;
+    final file = key == null ? null : _ops.where((o) => o.key == key).firstOrNull?.imageFile;
+    final bytes = file == null ? null : _memFiles[file];
+    if (bytes == null) return null;
+    // The same bytes each time, so the picture is not decoded again on every frame.
+    if (bytes is Uint8List) return bytes;
+    final copy = Uint8List.fromList(bytes);
+    _memFiles[file!] = copy;
+    return copy;
+  }
+
+  /// False where the device keeps no files: the web reads pictures by link.
+  bool get keepsImages => _images.available;
+
+  /// Fetches the picture of [m] and keeps it: its path, or null when it could
+  /// not be fetched (no connection). One download per file, whoever asks.
+  Future<String?> fetchImage(ChatMessage m, {bool thumb = false}) async {
+    final kept = imagePathOf(m, thumb: thumb);
+    if (kept != null) return kept;
+    if (!_images.available || m.pending || !m.hasImage || repo == null) return null;
+    try {
+      await _fetchImage(m.id, thumb: thumb);
+    } on ApiException catch (e) {
+      if (e.isNetwork && !_offline) {
+        _offline = true;
+        notifyListeners();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+    return imagePathOf(m, thumb: thumb);
+  }
+
+  final Map<String, Future<void>> _fetching = {};
+
+  Future<void> _fetchImage(int id, {bool thumb = false}) {
+    final name = thumb ? '${id}_t' : '$id';
+    final epoch = _epoch;
+    final images = _images;
+    return _fetching.putIfAbsent(name, () async {
+      try {
+        final bytes = await repo!.image(id, thumb: thumb);
+        if (epoch == _epoch) await images.save(name, bytes);
+      } finally {
+        _fetching.remove(name);
+      }
+    });
   }
 
   // ---- The device's copies ----

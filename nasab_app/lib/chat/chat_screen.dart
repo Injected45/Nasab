@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../widgets/digits.dart';
 import '../widgets/page_header.dart';
 import 'chat_models.dart';
+import 'chat_picture.dart';
 import 'chat_store.dart';
 import 'chat_widgets.dart';
 import 'voice_recorder.dart';
@@ -26,6 +29,15 @@ class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.onBack, this.controller});
   final VoidCallback? onBack;
   final ChatBackController? controller;
+
+  /// The device's picture picker: a file name and its bytes, or null when
+  /// cancelled. Tests replace it (the system picker cannot run there).
+  static Future<(String, Uint8List)?> Function() pickImage = _pickFromDevice;
+
+  static Future<(String, Uint8List)?> _pickFromDevice() async {
+    final file = (await FilePicker.pickFiles(type: FileType.image)).firstOrNull;
+    return file == null ? null : (file.name, await file.readAsBytes());
+  }
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -299,6 +311,30 @@ class _ChatScreenState extends State<ChatScreen> {
     await _recorder?.cancel();
   }
 
+  /// A picture from the device, with words under it if he wants (owner,
+  /// 2026-12-25). What he had typed becomes its words.
+  Future<void> _pickImage() async {
+    final key = _key;
+    if (key == null) return;
+    final picked = await ChatScreen.pickImage();
+    if (picked == null || !mounted) return;
+    final (name, bytes) = picked;
+    if (bytes.length > kMaxChatImageBytes) {
+      _say('الصورة أكبر من 15 ميغابايت. اختر صورة أصغر.');
+      return;
+    }
+    final typed = _input.text.trim();
+    final caption = await showDialog<String>(
+      context: context,
+      builder: (_) => _ImageSendDialog(bytes: bytes, caption: typed),
+    );
+    if (caption == null || !mounted || _key != key) return;
+    if (typed.isNotEmpty && _input.text.trim() == typed) _input.clear();
+    _wake();
+    final error = await _chat.sendImage(key, bytes, name, caption: caption.trim());
+    if (mounted && error != null) _say(error);
+  }
+
   // ---- Deleting ----
 
   Future<bool> _confirm(String title, String body, String confirm, {bool red = false}) async {
@@ -327,7 +363,12 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted && error != null) _say(error);
   }
 
-  Future<void> _adminMenu(ChatMessage m) async {
+  /// A long press on a message: copy its words, or choose a part of them
+  /// (owner, 2026-12-25: «نسخ اي جمله في المحادثات»), choose several, and,
+  /// where he may, delete it. A message that waits, or that the server
+  /// refused, can also be sent again or dropped.
+  Future<void> _messageMenu(ChatMessage m, bool canDelete) async {
+    final words = m.body.isNotEmpty;
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (sheet) => SafeArea(
@@ -336,69 +377,97 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: ChatColors.danger),
-                title: const Text('حذف هذه الرسالة'),
-                onTap: () => Navigator.of(sheet).pop('one'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.checklist, color: ChatColors.brand),
-                title: const Text('تحديد رسائل للحذف'),
-                onTap: () => Navigator.of(sheet).pop('many'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!mounted) return;
-    if (choice == 'one') await _delete(m);
-    if (choice == 'many') {
-      setState(
-        () => _selected
-          ..clear()
-          ..add(m.id),
-      );
-    }
-  }
-
-  /// A message that waits, or that the server refused: send again or drop.
-  Future<void> _unsentMenu(ChatMessage m) async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      builder: (sheet) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+              if (words) ...[
+                ListTile(
+                  key: const Key('chat-copy'),
+                  leading: const Icon(Icons.copy_rounded, color: ChatColors.brand),
+                  title: const Text('نسخ'),
+                  onTap: () => Navigator.of(sheet).pop('copy'),
+                ),
+                ListTile(
+                  key: const Key('chat-select-text'),
+                  leading: const Icon(Icons.text_fields_rounded, color: ChatColors.brand),
+                  title: const Text('تحديد جزء من النص'),
+                  onTap: () => Navigator.of(sheet).pop('part'),
+                ),
+              ],
+              if (!m.pending)
+                ListTile(
+                  key: const Key('chat-select-many'),
+                  leading: const Icon(Icons.checklist, color: ChatColors.brand),
+                  title: const Text('تحديد رسائل'),
+                  onTap: () => Navigator.of(sheet).pop('many'),
+                ),
               if (m.refused != null)
                 ListTile(
                   leading: const Icon(Icons.refresh_rounded, color: ChatColors.brand),
                   title: const Text('إعادة المحاولة'),
                   onTap: () => Navigator.of(sheet).pop('retry'),
                 ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: ChatColors.danger),
-                title: const Text('حذف هذه الرسالة'),
-                onTap: () => Navigator.of(sheet).pop('drop'),
-              ),
+              if (m.pending || canDelete)
+                ListTile(
+                  key: const Key('chat-delete-one'),
+                  leading: const Icon(Icons.delete_outline, color: ChatColors.danger),
+                  title: const Text('حذف هذه الرسالة'),
+                  onTap: () => Navigator.of(sheet).pop('delete'),
+                ),
             ],
           ),
         ),
       ),
     );
     if (!mounted) return;
-    if (choice == 'retry') {
-      final error = await _chat.retry(m.pendingKey!);
-      if (mounted && error != null) _say(error);
+    switch (choice) {
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: m.body));
+        if (mounted) _say('نُسخ النص');
+      case 'part':
+        await showDialog<void>(context: context, builder: (_) => _SelectTextDialog(text: m.body));
+      case 'many':
+        setState(
+          () => _selected
+            ..clear()
+            ..add(m.id),
+        );
+      case 'retry':
+        final error = await _chat.retry(m.pendingKey!);
+        if (mounted && error != null) _say(error);
+      case 'delete':
+        if (m.pending) {
+          await _chat.discard(m.pendingKey!);
+        } else {
+          await _delete(m);
+        }
     }
-    if (choice == 'drop') await _chat.discard(m.pendingKey!);
   }
 
   void _toggle(ChatMessage m) => setState(() {
     if (!_selected.remove(m.id)) _selected.add(m.id);
   });
+
+  bool _mayDelete(ChatMessage m, ChatRoomKey key) => !m.deleted && (m.mine || (_chat.isStaff && !key.isDirect));
+
+  /// The words of the chosen messages, in their order: one alone as it is,
+  /// several each under its author's name.
+  Future<void> _copySelected() async {
+    final key = _key;
+    if (key == null) return;
+    final chosen = [
+      for (final m in _chat.messagesOf(key))
+        if (_selected.contains(m.id) && !m.deleted && m.body.isNotEmpty) m,
+    ];
+    if (chosen.isEmpty) {
+      _say('لا نص في الرسائل المحددة');
+      return;
+    }
+    final text = chosen.length == 1
+        ? chosen.single.body
+        : chosen.map((m) => '${m.mine ? _chat.myName : m.authorName}: ${m.body}').join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    setState(_selected.clear);
+    _say(chosen.length == 1 ? 'نُسخ النص' : 'نُسخت ${chosen.length} رسالة');
+  }
 
   void _selectAll() {
     final key = _key;
@@ -487,6 +556,30 @@ class _ChatScreenState extends State<ChatScreen> {
       _peerName = name;
     });
     _open();
+  }
+
+  // ---- Pictures ----
+
+  /// On the web the pictures are links that last half an hour: one that
+  /// fails reads the room again for new links, once per link, so a picture
+  /// that is truly broken (its link the same after the re-read) is not asked
+  /// for again and again; one re-read at a time per room.
+  final Set<String> _triedLinks = {};
+  final Set<ChatRoomKey> _relinking = {};
+
+  void _relink(ChatRoomKey key, String link) {
+    if (!_triedLinks.add(link) || !_relinking.add(key)) return;
+    unawaited(_chat.loadRoom(key).whenComplete(() => _relinking.remove(key)));
+  }
+
+  void _openImage(ChatMessage m, ChatRoomKey key) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatImageScreen(message: m, room: key, onLinkFailed: (link) => _relink(key, link)),
+        ),
+      ),
+    );
   }
 
   @override
@@ -595,12 +688,16 @@ class _ChatScreenState extends State<ChatScreen> {
               count: _selected.length,
               onCancel: () => setState(_selected.clear),
               onSelectAll: _selectAll,
-              onDelete: _deleteSelected,
+              onCopy: _copySelected,
+              onDelete: _chat.messagesOf(key).where((m) => _selected.contains(m.id)).every((m) => _mayDelete(m, key))
+                  ? _deleteSelected
+                  : null,
             )
           else
             _Composer(
               controller: _input,
               onSend: _send,
+              onImage: _pickImage,
               recording: _recording,
               recordedFor: _recFor,
               onMic: _startRec,
@@ -637,7 +734,7 @@ class _ChatScreenState extends State<ChatScreen> {
       itemBuilder: (context, i) {
         final m = messages[i];
         final prev = i == 0 ? null : messages[i - 1];
-        final canDelete = !m.deleted && (m.mine || (staff && !key.isDirect));
+        final canDelete = _mayDelete(m, key);
         return ChatEntrance(
           key: ValueKey(m.pendingKey ?? m.id),
           child: _Bubble(
@@ -645,8 +742,9 @@ class _ChatScreenState extends State<ChatScreen> {
             showAuthor: prev == null || prev.authorName != m.authorName || prev.mine != m.mine,
             dayBreak: prev == null || chatDate(prev.createdAt) != chatDate(m.createdAt),
             firstUnread: _unreadFrom > 0 && !m.pending && m.id > _unreadFrom && (prev == null || prev.id <= _unreadFrom),
-            canDelete: canDelete,
-            onDelete: m.pending ? () => _unsentMenu(m) : (staff ? () => _adminMenu(m) : () => _delete(m)),
+            onMenu: m.deleted ? null : () => _messageMenu(m, canDelete),
+            onOpenImage: m.isImage && !m.deleted ? () => _openImage(m, key) : null,
+            onLinkFailed: (link) => _relink(key, link),
             selected: _selected.contains(m.id),
             onToggle: _selected.isNotEmpty && !m.deleted && !m.pending ? () => _toggle(m) : null,
             onOpenThread: staff && key.isHall && m.authorId != null ? () => _openThread(m.authorId!, m.authorName) : null,
@@ -663,8 +761,9 @@ class _Bubble extends StatelessWidget {
     required this.showAuthor,
     required this.dayBreak,
     required this.firstUnread,
-    required this.canDelete,
-    required this.onDelete,
+    this.onMenu,
+    this.onOpenImage,
+    this.onLinkFailed,
     this.onOpenThread,
     this.selected = false,
     this.onToggle,
@@ -674,8 +773,9 @@ class _Bubble extends StatelessWidget {
   final bool showAuthor;
   final bool dayBreak;
   final bool firstUnread;
-  final bool canDelete;
-  final VoidCallback onDelete;
+  final VoidCallback? onMenu;
+  final VoidCallback? onOpenImage;
+  final ValueChanged<String>? onLinkFailed;
   final VoidCallback? onOpenThread;
   final bool selected;
   final VoidCallback? onToggle;
@@ -757,7 +857,14 @@ class _Bubble extends StatelessWidget {
                                 ),
                         ),
                       ),
-                    _Body(message: message, mine: mine, canDelete: canDelete, onDelete: onDelete, onOpenThread: onOpenThread),
+                    _Body(
+                      message: message,
+                      mine: mine,
+                      onMenu: onMenu,
+                      onOpenImage: onOpenImage,
+                      onLinkFailed: onLinkFailed,
+                      onOpenThread: onOpenThread,
+                    ),
                     if (message.refused != null)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(bottom: 4, end: 4),
@@ -781,15 +888,19 @@ class _Body extends StatelessWidget {
   const _Body({
     required this.message,
     required this.mine,
-    required this.canDelete,
-    required this.onDelete,
+    this.onMenu,
+    this.onOpenImage,
+    this.onLinkFailed,
     this.onOpenThread,
   });
 
   final ChatMessage message;
   final bool mine;
-  final bool canDelete;
-  final VoidCallback onDelete;
+
+  /// A long press: copy, choose, delete (every message but a deleted one).
+  final VoidCallback? onMenu;
+  final VoidCallback? onOpenImage;
+  final ValueChanged<String>? onLinkFailed;
   final VoidCallback? onOpenThread;
 
   Widget _time({Color? tone}) {
@@ -812,7 +923,7 @@ class _Body extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final longPress = canDelete || message.pending ? onDelete : null;
+    final longPress = onMenu;
     if (message.deleted) {
       return Container(
         margin: const EdgeInsetsDirectional.only(bottom: 4),
@@ -829,6 +940,62 @@ class _Body extends StatelessWidget {
             SizedBox(width: 4),
             Text('حُذفت الرسالة', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: ChatColors.muted)),
           ],
+        ),
+      );
+    }
+
+    if (message.isImage) {
+      final words = message.body.isNotEmpty;
+      final tone = mine ? ChatColors.onFill : ChatColors.ink;
+      return GestureDetector(
+        onLongPress: longPress,
+        child: Container(
+          key: ValueKey('chat-image-${message.pendingKey ?? message.id}'),
+          width: 240,
+          margin: const EdgeInsetsDirectional.only(bottom: 4),
+          padding: const EdgeInsets.all(3),
+          decoration: _decoration(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: GestureDetector(
+                  onTap: onOpenImage,
+                  child: AspectRatio(
+                    aspectRatio: message.imageRatio,
+                    child: Semantics(
+                      image: true,
+                      label: 'صورة',
+                      child: ChatPicture(
+                        message: message,
+                        thumb: true,
+                        onLinkFailed: onLinkFailed,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 2),
+                child: words
+                    ? Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(text: message.body),
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.bottom,
+                              child: Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: _time()),
+                            ),
+                          ],
+                        ),
+                        style: TextStyle(fontSize: 14, height: 1.5, color: tone),
+                      )
+                    : Align(alignment: AlignmentDirectional.centerEnd, child: _time()),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -959,6 +1126,7 @@ class _Composer extends StatefulWidget {
   const _Composer({
     required this.controller,
     required this.onSend,
+    required this.onImage,
     required this.recording,
     required this.recordedFor,
     required this.onMic,
@@ -968,6 +1136,7 @@ class _Composer extends StatefulWidget {
 
   final TextEditingController controller;
   final VoidCallback onSend;
+  final VoidCallback onImage;
   final bool recording;
   final Duration recordedFor;
   final VoidCallback onMic;
@@ -1048,6 +1217,7 @@ class _ComposerState extends State<_Composer> {
                   ),
                   Expanded(
                     child: TextField(
+                      selectionWidthStyle: kTightSelection,
                       controller: widget.controller,
                       focusNode: _focus,
                       onTap: () {
@@ -1065,6 +1235,14 @@ class _ComposerState extends State<_Composer> {
                       hintLocales: const [Locale('ar')],
                       decoration: const InputDecoration(hintText: 'اكتب رسالتك…', counterText: ''),
                     ),
+                  ),
+                  IconButton(
+                    key: const Key('chat-attach-image'),
+                    onPressed: widget.onImage,
+                    icon: const Icon(Icons.image_outlined),
+                    tooltip: 'إرسال صورة',
+                    color: ChatColors.muted,
+                    visualDensity: VisualDensity.compact,
                   ),
                   IconButton(
                     onPressed: widget.onMic,
@@ -1164,11 +1342,20 @@ class _ThreadHeader extends StatelessWidget {
 }
 
 class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({required this.count, required this.onCancel, required this.onSelectAll, required this.onDelete});
+  const _SelectionBar({
+    required this.count,
+    required this.onCancel,
+    required this.onSelectAll,
+    required this.onCopy,
+    this.onDelete,
+  });
   final int count;
   final VoidCallback onCancel;
   final VoidCallback onSelectAll;
-  final VoidCallback onDelete;
+  final VoidCallback onCopy;
+
+  /// Null when one of them is not his to delete.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -1189,20 +1376,28 @@ class _SelectionBar extends StatelessWidget {
               ),
             ),
             IconButton(onPressed: onSelectAll, tooltip: 'تحديد الكل', icon: const Icon(Icons.select_all)),
-            const SizedBox(width: 4),
-            SizedBox(
-              width: 104,
-              child: FilledButton.icon(
-                onPressed: onDelete,
+            IconButton(
+              key: const Key('chat-copy-selected'),
+              onPressed: onCopy,
+              tooltip: 'نسخ',
+              icon: const Icon(Icons.copy_rounded),
+            ),
+            if (onDelete != null) ...[
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 104,
+                child: FilledButton.icon(
+                  onPressed: onDelete,
                 style: FilledButton.styleFrom(
                   backgroundColor: ChatColors.danger,
                   foregroundColor: ChatColors.onFill,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
-                icon: const Icon(Icons.delete_outline, size: 18),
-                label: const Text('حذف'),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('حذف'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -1294,7 +1489,7 @@ class _Inbox extends StatelessWidget {
                 ThreadUnreadBadge(count: unread[t.userId] ?? 0),
               ],
             ),
-            subtitle: _LastLine(body: t.lastBody, voice: t.lastVoice, deleted: t.lastDeleted),
+            subtitle: _LastLine(body: t.lastBody, voice: t.lastVoice, image: t.lastImage, deleted: t.lastDeleted),
             trailing: Text(
               chatDayStamp(t.lastAt),
               style: TextStyle(
@@ -1355,7 +1550,7 @@ class _Conversations extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: ChatColors.muted),
                   )
-                : _LastLine(body: board.lastBody, voice: board.lastVoice, deleted: board.lastDeleted),
+                : _LastLine(body: board.lastBody, voice: board.lastVoice, image: board.lastImage, deleted: board.lastDeleted),
           ),
         ),
         if (peers == null && chat.listsError == null)
@@ -1390,7 +1585,12 @@ class _Conversations extends StatelessWidget {
                 ),
                 subtitle: byId[p.id] == null
                     ? null
-                    : _LastLine(body: byId[p.id]!.lastBody, voice: byId[p.id]!.lastVoice, deleted: byId[p.id]!.lastDeleted),
+                    : _LastLine(
+                        body: byId[p.id]!.lastBody,
+                        voice: byId[p.id]!.lastVoice,
+                        image: byId[p.id]!.lastImage,
+                        deleted: byId[p.id]!.lastDeleted,
+                      ),
                 trailing: byId[p.id] == null
                     ? null
                     : Text(chatDayStamp(byId[p.id]!.lastAt), style: const TextStyle(fontSize: 11, color: ChatColors.muted)),
@@ -1404,20 +1604,22 @@ class _Conversations extends StatelessWidget {
 
 /// The last thing said in a conversation, for its row.
 class _LastLine extends StatelessWidget {
-  const _LastLine({required this.body, required this.voice, required this.deleted});
+  const _LastLine({required this.body, required this.voice, required this.deleted, this.image = false});
   final String body;
   final bool voice;
+  final bool image;
   final bool deleted;
 
   @override
   Widget build(BuildContext context) {
-    final gone = deleted || (body.isEmpty && !voice);
+    final gone = deleted || (body.isEmpty && !voice && !image);
     return Row(
       children: [
-        if (voice) const Padding(padding: EdgeInsetsDirectional.only(end: 4), child: Icon(Icons.mic_none_rounded, size: 14, color: ChatColors.muted)),
+        if (voice && !gone) const Padding(padding: EdgeInsetsDirectional.only(end: 4), child: Icon(Icons.mic_none_rounded, size: 14, color: ChatColors.muted)),
+        if (image && !gone) const Padding(padding: EdgeInsetsDirectional.only(end: 4), child: Icon(Icons.image_outlined, size: 14, color: ChatColors.muted)),
         Expanded(
           child: Text(
-            gone ? 'حُذفت الرسالة' : (body.isEmpty ? 'تسجيل صوتي' : body),
+            gone ? 'حُذفت الرسالة' : (body.isNotEmpty ? body : (image ? 'صورة' : 'تسجيل صوتي')),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12, color: ChatColors.muted, fontStyle: gone ? FontStyle.italic : FontStyle.normal),
@@ -1488,5 +1690,105 @@ class _Retry extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+/// The picture about to be sent, with a field for words under it.
+class _ImageSendDialog extends StatefulWidget {
+  const _ImageSendDialog({required this.bytes, required this.caption});
+  final Uint8List bytes;
+  final String caption;
+
+  @override
+  State<_ImageSendDialog> createState() => _ImageSendDialogState();
+}
+
+class _ImageSendDialogState extends State<_ImageSendDialog> {
+  late final _caption = TextEditingController(text: widget.caption);
+
+  @override
+  void dispose() {
+    _caption.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('إرسال صورة'),
+    contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(
+                widget.bytes,
+                key: const Key('chat-image-preview'),
+                fit: BoxFit.contain,
+                cacheWidth: 900,
+                errorBuilder: (_, _, _) => const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Icon(Icons.broken_image_outlined, size: 40, color: ChatColors.muted),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('chat-image-caption'),
+            selectionWidthStyle: kTightSelection,
+            controller: _caption,
+            minLines: 1,
+            maxLines: 3,
+            maxLength: 1000,
+            inputFormatters: kWesternDigits,
+            keyboardType: TextInputType.multiline,
+            hintLocales: const [Locale('ar')],
+            decoration: const InputDecoration(hintText: 'تعليق على الصورة (اختياري)', counterText: ''),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('إلغاء')),
+      FilledButton.icon(
+        key: const Key('chat-image-send'),
+        onPressed: () => Navigator.of(context).pop(_caption.text),
+        icon: const Icon(Icons.send_rounded, size: 18),
+        label: const Text('إرسال'),
+      ),
+    ],
+  );
+}
+
+/// A message's words, to choose any part of them and copy it.
+class _SelectTextDialog extends StatelessWidget {
+  const _SelectTextDialog({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('تحديد جزء من النص'),
+    content: SingleChildScrollView(
+      child: SelectableText(
+        text,
+        key: const Key('chat-selectable-text'),
+        selectionWidthStyle: kTightSelection,
+        style: const TextStyle(fontSize: 16, height: 1.6),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () async {
+          await Clipboard.setData(ClipboardData(text: text));
+          if (context.mounted) Navigator.of(context).pop();
+        },
+        child: const Text('نسخ الكل'),
+      ),
+      FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('تم')),
+    ],
   );
 }

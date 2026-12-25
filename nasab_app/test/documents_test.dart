@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/data/media_store.dart';
+import 'package:nasab_app/data/offline_pack.dart';
 import 'package:nasab_app/data/repositories/snapshot_cache.dart';
 import 'package:nasab_app/models/family_document.dart';
 import 'package:nasab_app/models/me.dart';
@@ -184,13 +185,31 @@ void main() {
 
     test('one uploaded online shows at once from the device, never downloaded back', () async {
       final s = await open();
-      final before = repo.fileCalls;
+      final before = repo.fetched.length;
       final r = await s.uploadDocument([7, 7], 'a.jpg', title: 'وثيقة');
       expect((r.ok, r.message), (true, 'تم رفع الوثيقة.'));
       await s.mediaSettled();
       expect(s.documents.single.path, isNotNull);
       expect(media.files['doc_1'], [7, 7]);
-      expect(repo.fileCalls, before);
+      // Only its light thumbnail, for the lists.
+      expect([for (final f in repo.fetched.skip(before)) (f.id, f.thumb)], [(1, true)]);
+      expect(s.documents.single.thumbPath, isNotNull);
+    });
+
+    test('the light thumbnails come first, then the pictures, and the lists read them from the device', () async {
+      repo.documentList = [tree];
+      repo.persons[7] = repo.persons[7]!.copyWith(images: const [SourceImage(id: 3, title: 'صفحة')]);
+      final s = await open(role: 'member');
+      expect([for (final f in repo.fetched.take(4)) (f.kind.name, f.id, f.thumb)], [
+        ('document', 1, true),
+        ('image', 3, true),
+        ('document', 1, false),
+        ('image', 3, false),
+      ]);
+      expect({for (final f in repo.fetched.skip(4)) f.kind}, {MediaKind.narration}, reason: 'the recordings last');
+      expect(s.documents.single.thumbPath, 'memory/doc_1_t');
+      expect(s.documents.single.picture.thumbPath, 'memory/doc_1_t');
+      expect(s.withFiles(repo.persons[7]!).images.single.thumbPath, 'memory/img_3_t');
     });
 
     test('a device that keeps no files (the web) shows it by the link the answer brings', () async {

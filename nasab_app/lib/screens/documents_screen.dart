@@ -147,6 +147,7 @@ class _DocumentTile extends StatelessWidget {
                 ),
                 child: SourcePicture(
                   document.picture,
+                  thumb: true,
                   fit: BoxFit.cover,
                   cacheWidth: 260,
                   onMissing: () {},
@@ -483,6 +484,7 @@ class _DocumentFormScreenState extends State<DocumentFormScreen> {
           ),
           const SizedBox(height: 16),
           TextField(
+            selectionWidthStyle: kTightSelection,
             key: const Key('document-title'),
             controller: _title,
             inputFormatters: [...kWesternDigits, _atMost(FamilyDocument.maxTitle)],
@@ -494,6 +496,7 @@ class _DocumentFormScreenState extends State<DocumentFormScreen> {
           ),
           const SizedBox(height: 12),
           TextField(
+            selectionWidthStyle: kTightSelection,
             key: const Key('document-note'),
             controller: _note,
             minLines: 3,

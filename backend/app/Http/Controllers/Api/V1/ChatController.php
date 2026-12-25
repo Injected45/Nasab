@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\ChatMessageResource;
 use App\Models\ChatMessage;
 use App\Services\Chat;
+use App\Support\Pictures;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -53,10 +54,15 @@ class ChatController extends Controller
             'body' => ['nullable', 'string'],
             'voice' => ['nullable', 'file', 'mimetypes:'.self::VOICE_TYPES, 'max:5120'],
             'voice_ms' => ['nullable', 'integer'],
+            'image' => ['nullable', 'file', 'mimes:'.implode(',', Chat::IMAGE_EXTENSIONS), 'max:15360'],
         ], [
             'room.required' => 'الرسالة فارغة.',
             'voice.max' => 'المقطع أكبر من المسموح.',
-        ], ['voice' => 'المقطع']);
+            'image.max' => 'الصورة أكبر من 15 ميغابايت. اختر صورة أصغر.',
+            'image.mimes' => 'الصورة: JPG أو PNG أو WEBP.',
+            'image.file' => 'تعذرت قراءة الصورة.',
+            'image.uploaded' => 'الصورة أكبر من 15 ميغابايت. اختر صورة أصغر.',
+        ], ['voice' => 'المقطع', 'image' => 'الصورة']);
         $message = $this->chat->send(
             $request->user(),
             $data['room'],
@@ -64,6 +70,7 @@ class ChatController extends Controller
             $data['body'] ?? null,
             $request->file('voice'),
             self::int($data['voice_ms'] ?? null),
+            $request->file('image'),
         );
 
         return (new ChatMessageResource($message->load('threadUser:id,name')))->response()->setStatusCode(201);
@@ -166,6 +173,31 @@ class ChatController extends Controller
         }
 
         return redirect()->away($disk->temporaryUrl($found->voice_path, now()->addMinutes(30)));
+    }
+
+    /**
+     * The picture of a message, for the app to keep (it shows offline after):
+     * `?size=thumb` for the bubble, `original` as it was sent, else the reading
+     * copy ([Pictures]).
+     */
+    public function image(Request $request, int $message): Response
+    {
+        $found = $this->chat->find($request->user(), $message);
+        abort_if($found->image_path === null, 404, Chat::NOT_FOUND);
+        $disk = Storage::disk(Chat::DISK);
+        abort_unless($disk->exists($found->image_path), 404, Chat::NOT_FOUND);
+        $file = Pictures::pathFor($found->image_path, Pictures::size($request->query('size')));
+
+        return $disk->response($file, null, self::SERVE);
+    }
+
+    /** Reached through the signed links of the message (route middleware `signed`): the web. */
+    public function imageStream(Request $request, int $message): Response
+    {
+        $found = ChatMessage::query()->find($message);
+        abort_if($found === null || $found->image_path === null, 404, Chat::NOT_FOUND);
+
+        return Pictures::stream($found->image_path, Pictures::size($request->query('size')));
     }
 
     /** @return array<int,int> */

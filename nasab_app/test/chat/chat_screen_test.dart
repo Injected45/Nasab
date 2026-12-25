@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/chat/chat_models.dart';
+import 'package:nasab_app/chat/chat_picture.dart';
+import 'package:nasab_app/chat/chat_screen.dart';
 import 'package:nasab_app/chat/chat_store.dart';
+import 'package:nasab_app/data/media_store.dart';
+import 'package:nasab_app/widgets/digits.dart';
 
 import '../fakes/fake_chat_repository.dart';
 import '../helpers.dart';
@@ -142,5 +147,162 @@ void main() {
     expect(server.count, 1);
     expect(find.byIcon(Icons.schedule_rounded), findsNothing);
     expect(find.textContaining('بلا اتصال', findRichText: true), findsOneWidget);
+  });
+
+  group('pictures and copying (owner, 2026-12-25)', () {
+    final pick = ChatScreen.pickImage;
+    tearDown(() => ChatScreen.pickImage = pick);
+
+    String? clip;
+    void mockClipboard(WidgetTester tester) {
+      clip = null;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') clip = (call.arguments as Map)['text'] as String?;
+        if (call.method == 'Clipboard.getData') return {'text': clip};
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    }
+
+    testWidgets('a picture is chosen, given the words he typed, sent, and opens full screen', (tester) async {
+      final server = FakeChatRepository(me: 1, users: {1: 'مدير', 3: 'عمر', 9: 'المشرف العام'}, staff: {9});
+      ChatScreen.pickImage = () async => ('جدي.png', Uint8List.fromList([1, 2, 3]));
+      await pumpApp(tester, role: 'member', chat: ChatStore(repo: server, media: MemoryMediaStore()));
+      await openChat(tester);
+
+      await tester.enterText(find.widgetWithText(TextField, 'اكتب رسالتك…'), 'شجرة جدي بخط يده');
+      await tester.tap(find.byKey(const Key('chat-attach-image')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-image-preview')), findsOneWidget);
+      final caption = tester.widget<TextField>(find.byKey(const Key('chat-image-caption')));
+      expect(caption.controller!.text, 'شجرة جدي بخط يده');
+      expect(caption.selectionWidthStyle, kTightSelection);
+      await tester.tap(find.byKey(const Key('chat-image-send')));
+      await tester.pumpAndSettle();
+
+      expect(server.sentImages.single.name, 'جدي.png');
+      expect(server.sentImages.single.bytes, [1, 2, 3]);
+      final sent = (await server.messages(hall)).single;
+      expect((sent.hasImage, sent.body), (true, 'شجرة جدي بخط يده'));
+      expect(find.widgetWithText(TextField, 'اكتب رسالتك…'), findsOneWidget); // the composer is empty again
+      expect(find.byType(ChatPicture), findsOneWidget);
+
+      await tester.tap(find.byType(ChatPicture));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-image-viewer')), findsOneWidget);
+      expect(find.widgetWithText(SelectableText, 'شجرة جدي بخط يده'), findsOneWidget);
+    });
+
+    testWidgets('a picture over 15 MB is refused before anything is sent; a cancelled one sends nothing', (tester) async {
+      final server = FakeChatRepository(me: 1);
+      ChatScreen.pickImage = () async => ('كبيرة.jpg', Uint8List(kMaxChatImageBytes + 1));
+      await pumpApp(tester, chat: ChatStore(repo: server, media: MemoryMediaStore()));
+      await openChat(tester);
+      await tester.tap(find.byKey(const Key('chat-attach-image')));
+      await tester.pumpAndSettle();
+      expect(find.text('الصورة أكبر من 15 ميغابايت. اختر صورة أصغر.'), findsOneWidget);
+      expect(find.byKey(const Key('chat-image-preview')), findsNothing);
+
+      await tester.pump(const Duration(seconds: 5)); // the notice goes from over the button
+      await tester.pumpAndSettle();
+      ChatScreen.pickImage = () async => ('صغيرة.jpg', Uint8List.fromList([9]));
+      await tester.tap(find.byKey(const Key('chat-attach-image')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('إلغاء'));
+      await tester.pumpAndSettle();
+      expect(server.count, 0);
+    });
+
+    testWidgets('a long press copies a message, or shows its words to choose a part of them', (tester) async {
+      mockClipboard(tester);
+      final server = FakeChatRepository(me: 1, users: {1: 'مدير', 3: 'عمر', 9: 'المشرف العام'}, staff: {9})
+        ..post(3, hall, 'نسب برعاص من الحسن');
+      await pumpApp(tester, role: 'member', chat: ChatStore(repo: server, media: MemoryMediaStore()));
+      await openChat(tester);
+
+      await tester.longPress(find.textContaining('نسب برعاص من الحسن', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-delete-one')), findsNothing); // not his to delete
+      await tester.tap(find.byKey(const Key('chat-copy')));
+      await tester.pumpAndSettle();
+      expect(clip, 'نسب برعاص من الحسن');
+      expect(find.text('نُسخ النص'), findsOneWidget);
+
+      await tester.longPress(find.textContaining('نسب برعاص من الحسن', findRichText: true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat-select-text')));
+      await tester.pumpAndSettle();
+      final words = tester.widget<SelectableText>(find.byKey(const Key('chat-selectable-text')));
+      expect((words.data, words.selectionWidthStyle), ('نسب برعاص من الحسن', kTightSelection));
+      await tester.tap(find.text('تم'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-selectable-text')), findsNothing);
+    });
+
+    testWidgets('several messages chosen are copied in order under their authors; delete only when all are his', (tester) async {
+      mockClipboard(tester);
+      final server = FakeChatRepository(me: 1, users: {1: 'مدير', 3: 'عمر', 9: 'المشرف العام'}, staff: {9})
+        ..post(3, hall, 'السلام عليكم');
+      final chat = ChatStore(repo: server, media: MemoryMediaStore());
+      await pumpApp(tester, role: 'member', chat: chat);
+      await openChat(tester);
+      await say(tester, 'وعليكم السلام');
+
+      await tester.longPress(find.textContaining('السلام عليكم', findRichText: true).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat-select-many')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 محددة'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'حذف'), findsNothing); // عمر's message is not his
+
+      await tester.tap(find.textContaining('وعليكم السلام', findRichText: true), warnIfMissed: false); // the row takes the tap
+      await tester.pumpAndSettle();
+      expect(find.text('2 محددة'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chat-copy-selected')));
+      await tester.pumpAndSettle();
+      expect(clip, 'عمر: السلام عليكم\n${chat.myName}: وعليكم السلام');
+      expect(find.text('نُسخت 2 رسالة'), findsOneWidget);
+      expect(find.text('2 محددة'), findsNothing);
+
+      // His own alone: he may delete them.
+      await tester.longPress(find.textContaining('وعليكم السلام', findRichText: true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat-select-many')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(FilledButton, 'حذف'), findsOneWidget);
+    });
+
+    testWidgets('on the web a picture whose link fails reads the room again once for new links, never in a loop', (tester) async {
+      // The web keeps no files: pictures are links that last half an hour.
+      final server = FakeChatRepository(me: 1)..post(3, hall, 'صفحة من الكتاب', image: [1]);
+      final chat = ChatStore(repo: server); // no files, as in a browser
+      expect(chat.keepsImages, isFalse);
+      await pumpApp(tester, chat: chat);
+      final before = server.roomReads;
+      await openChat(tester);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      // The test's network refuses every picture: the link is tried again once.
+      expect(find.text('تعذّر تحميل الصورة'), findsOneWidget);
+      final once = server.roomReads;
+      expect(once - before, inInclusiveRange(1, 2)); // opening the room, then the one re-read
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(server.roomReads, once, reason: 'the same link again is not asked for again');
+
+      // Half an hour later the links are new: a new failure reads once more.
+      server.linkVersion = 1;
+      await chat.loadRoom(hall);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(server.roomReads, once + 2); // ours, then the one re-read for the new link
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(server.roomReads, once + 2);
+    });
   });
 }

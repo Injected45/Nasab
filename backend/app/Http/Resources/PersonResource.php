@@ -7,6 +7,7 @@ use App\Models\PersonImage;
 use App\Models\User;
 use App\Services\PersonPermissions;
 use App\Services\TreeScope;
+use App\Support\Pictures;
 use App\Support\SensitiveFields;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -83,13 +84,14 @@ class PersonResource extends JsonResource
         ];
     }
 
-    /** Source pictures, each with a signed URL that expires like the narration's. */
+    /** Source pictures, each with signed links to its reading copy and its thumbnail ([Pictures]). */
     private function images(): array
     {
         return $this->resource->images()->get()->map(fn (PersonImage $i) => [
             'id' => $i->id,
             'title' => $i->title,
-            'url' => URL::temporarySignedRoute('person-images.stream', now()->addMinutes(30), ['image' => $i->id]),
+            'url' => Pictures::link('person-images.stream', ['image' => $i->id]),
+            'thumb_url' => Pictures::link('person-images.stream', ['image' => $i->id], Pictures::THUMB),
         ])->all();
     }
 

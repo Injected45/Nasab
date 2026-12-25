@@ -89,6 +89,7 @@ class _PickerSheetState extends State<_PickerSheet> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
+                selectionWidthStyle: kTightSelection,
                 inputFormatters: kWesternDigits,
                 autofocus: false,
                 decoration: const InputDecoration(

@@ -17,6 +17,7 @@ class _Row {
     this.b,
     this.voice,
     this.voiceMs,
+    this.image,
   });
   final int id;
   final int author;
@@ -28,6 +29,7 @@ class _Row {
   final int? b;
   List<int>? voice;
   int? voiceMs;
+  List<int>? image;
   bool deleted = false;
 
   String get room => a != null ? 'direct' : (thread != null ? 'board' : 'hall');
@@ -61,6 +63,12 @@ class FakeChatRepository implements ChatRepository {
   int writes = 0;
   int reads = 0;
 
+  /// Reads of a whole room (not from a cursor): a room opened, or read again.
+  int roomReads = 0;
+
+  /// Raised to sign the picture links anew (they last half an hour).
+  int linkVersion = 0;
+
   bool get _staff => staff.contains(me);
 
   bool _sees(_Row r) =>
@@ -84,6 +92,11 @@ class FakeChatRepository implements ChatRepository {
     authorId: _staff && !r.fromStaff ? r.author : null,
     hasVoice: !r.deleted && r.voice != null,
     voiceMs: r.deleted ? null : r.voiceMs,
+    hasImage: !r.deleted && r.image != null,
+    imageW: r.deleted || r.image == null ? null : 400,
+    imageH: r.deleted || r.image == null ? null : 300,
+    imageUrl: r.deleted || r.image == null ? null : 'https://api.test/chat-image/${r.id}?v=$linkVersion&signature=x',
+    thumbUrl: r.deleted || r.image == null ? null : 'https://api.test/chat-image/${r.id}?v=$linkVersion&size=thumb&signature=x',
   );
 
   void _online() {
@@ -116,7 +129,7 @@ class FakeChatRepository implements ChatRepository {
   };
 
   /// A message written straight on the server, by [author].
-  ChatMessage post(int author, ChatRoomKey room, String body, {List<int>? voice, int? voiceMs}) {
+  ChatMessage post(int author, ChatRoomKey room, String body, {List<int>? voice, int? voiceMs, List<int>? image}) {
     final asStaff = staff.contains(author);
     final row = _Row(
       id: _next++,
@@ -129,6 +142,7 @@ class FakeChatRepository implements ChatRepository {
       b: room.isDirect ? (author < room.withId! ? room.withId : author) : null,
       voice: voice,
       voiceMs: voiceMs,
+      image: image,
     );
     _rows.add(row);
     return _message(row);
@@ -140,7 +154,8 @@ class FakeChatRepository implements ChatRepository {
     r
       ..deleted = true
       ..body = ''
-      ..voice = null;
+      ..voice = null
+      ..image = null;
   }
 
   /// Cleared on the server by someone else.
@@ -152,6 +167,7 @@ class FakeChatRepository implements ChatRepository {
   Future<List<ChatMessage>> messages(ChatRoomKey room, {int? from}) async {
     _online();
     reads++;
+    if (from == null) roomReads++;
     if (room.isDirect && _staff) throw const ApiException(403, 'المحادثة الثنائية بين المشتركين وحدهم.');
     final rows = [for (final r in _rows) if (_sees(r) && _inRoom(r, room)) r];
     final page = from == null
@@ -161,14 +177,27 @@ class FakeChatRepository implements ChatRepository {
   }
 
   @override
-  Future<ChatMessage> send(ChatRoomKey room, {required String body, ChatVoice? voice, required String key}) async =>
-      _once(key, () {
-        if (room.isDirect && _staff) throw const ApiException(403, 'المحادثة الثنائية بين المشتركين وحدهم.');
-        if (room.isDirect && room.withId == me) throw const ApiException(422, 'لا يمكنك مراسلة نفسك.');
-        if (body.trim().isEmpty && voice == null) throw const ApiException(422, 'الرسالة فارغة.');
-        if (body.trim().length > 1000) throw const ApiException(422, 'الرسالة أطول من 1000 حرف.');
-        return post(me, room, body.trim(), voice: voice?.bytes, voiceMs: voice?.ms);
-      });
+  Future<ChatMessage> send(
+    ChatRoomKey room, {
+    required String body,
+    ChatVoice? voice,
+    ChatImage? image,
+    required String key,
+  }) async => _once(key, () {
+    if (room.isDirect && _staff) throw const ApiException(403, 'المحادثة الثنائية بين المشتركين وحدهم.');
+    if (room.isDirect && room.withId == me) throw const ApiException(422, 'لا يمكنك مراسلة نفسك.');
+    if (body.trim().isEmpty && voice == null && image == null) throw const ApiException(422, 'الرسالة فارغة.');
+    if (voice != null && image != null) throw const ApiException(422, 'أرسل الصورة وحدها أو المقطع وحده.');
+    if (body.trim().length > 1000) throw const ApiException(422, 'الرسالة أطول من 1000 حرف.');
+    if (image != null) sentImages.add(image);
+    return post(me, room, body.trim(), voice: voice?.bytes, voiceMs: voice?.ms, image: image?.bytes);
+  });
+
+  /// Every picture that reached the server, in order.
+  final List<ChatImage> sentImages = [];
+
+  /// Every picture asked for: the message's id, and whether its thumbnail.
+  final List<(int, bool)> imageReads = [];
 
   void _deletable(_Row r) {
     if (r.author != me && !(_staff && r.room != 'direct')) throw const ApiException(403, 'لا يمكنك حذف رسالة غيرك.');
@@ -240,6 +269,7 @@ class FakeChatRepository implements ChatRepository {
           lastBody: s.last.deleted ? '' : s.last.body,
           lastDeleted: s.last.deleted,
           lastVoice: !s.last.deleted && s.last.voice != null,
+          lastImage: !s.last.deleted && s.last.image != null,
           lastId: s.last.id,
           lastFromStaff: s.last.fromStaff,
         ),
@@ -264,6 +294,7 @@ class FakeChatRepository implements ChatRepository {
           messages: s.messages,
           lastBody: s.last.deleted ? '' : s.last.body,
           lastDeleted: s.last.deleted,
+          lastImage: !s.last.deleted && s.last.image != null,
           lastId: s.last.id,
           lastMine: s.last.author == me,
         ),
@@ -329,5 +360,15 @@ class FakeChatRepository implements ChatRepository {
   Future<String> voiceUrl(int id) async {
     _online();
     return 'https://api.test/chat-voice/$id?signature=x';
+  }
+
+  /// The picture's own bytes, then a marker byte for which copy it is.
+  @override
+  Future<Uint8List> image(int id, {bool thumb = false}) async {
+    _online();
+    final r = _find(id);
+    if (r.image == null) throw const ApiException(404, 'العنصر غير موجود.');
+    imageReads.add((id, thumb));
+    return Uint8List.fromList([...r.image!, thumb ? 1 : 2]);
   }
 }

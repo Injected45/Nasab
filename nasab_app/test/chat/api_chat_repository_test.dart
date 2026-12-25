@@ -115,4 +115,51 @@ void main() {
     expect((await repo.board()).single.lastFromStaff, isTrue);
     expect((await repo.peers()).single.name, 'عمر');
   });
+
+  test('a picture goes up in a form with its words and key, and comes down as the thumbnail or the reading copy', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.test/api/v1'));
+    final sent = <RequestOptions>[];
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
+      sent.add(o);
+      h.next(o);
+    }));
+    final server = DioAdapter(dio: dio);
+    final repo = ApiChatRepository(ApiClient(dio: dio, tokens: MemoryTokenStore()));
+    final picture = {
+      ...row,
+      'room': 'hall',
+      'peer_id': null,
+      'body': 'شجرة جدي',
+      'has_voice': false,
+      'voice_ms': null,
+      'has_image': true,
+      'image_w': 1086,
+      'image_h': 1448,
+      'image_url': 'https://api.test/api/v1/chat-image/12?expires=1&signature=x',
+      'image_thumb_url': 'https://api.test/api/v1/chat-image/12?expires=1&size=thumb&signature=x',
+    };
+    server.onPost('/chat/messages', (s) => s.reply(201, {'data': picture}), data: Matchers.any);
+    final m = await repo.send(
+      const ChatRoomKey.hall(),
+      body: 'شجرة جدي',
+      image: const ChatImage(bytes: [1, 2, 3], name: 'tree.png'),
+      key: 'k-9',
+    );
+    final form = sent.last.data as FormData;
+    expect([for (final f in form.fields) '${f.key}=${f.value}'], ['room=hall', 'body=شجرة جدي']);
+    expect(form.files.single.key, 'image');
+    expect(form.files.single.value.filename, 'tree.png');
+    expect(sent.last.headers['Idempotency-Key'], 'k-9');
+    expect((m.isImage, m.imageW, m.imageH), (true, 1086, 1448));
+    expect(m.imageRatio, closeTo(1086 / 1448, 0.001));
+    expect(m.thumbUrl, contains('size=thumb'));
+    expect(ChatMessage.fromApi(m.toApi()).toApi(), m.toApi());
+
+    server.onGet('/chat/messages/12/image', (s) => s.reply(200, 'v'));
+    expect(await repo.image(12), isNotEmpty);
+    expect(sent.last.queryParameters, isEmpty, reason: 'the reading copy');
+    server.onGet('/chat/messages/12/image', (s) => s.reply(200, 't'), queryParameters: {'size': 'thumb'});
+    expect(await repo.image(12, thumb: true), isNotEmpty);
+    expect(sent.last.queryParameters, {'size': 'thumb'});
+  });
 }

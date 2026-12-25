@@ -21,12 +21,17 @@ Digits are always 0-9, never ٠-٩ (owner, 2026-12-23), in what the app shows, t
 - Material's texts load through `LatinDigitsMaterialLocalizations`, because Flutter's own Arabic dates (the date picker) are written ٠-٩.
 - `test/latin_digits_test.dart` reads `lib/` for both and opens the date picker.
 
+Every text field also has `selectionWidthStyle: kTightSelection` (owner, 2026-12-24: a word could hardly be chosen and changed):
+- Flutter's default `BoxWidthStyle.max` lights a right-to-left selection from the chosen word to the end of its line, and puts the handles there.
+- `latin_digits_test.dart` checks each field. `text_selection_test.dart` long-presses words in the real Amiri font; the test font does not show the bug.
+- It was not the app's `NaskhTextScaler`: a linear scale showed the same.
+
 ## Commands
 
 ### Backend (run in `backend/`)
 
 ```bash
-./vendor/bin/pest                                   # full suite (needs MySQL; DB nasab_testing, see phpunit.xml)
+./vendor/bin/pest                                   # full suite (needs MySQL; DB nasab_testing, see phpunit.xml; add -d extension=gd on XAMPP: php -d extension=gd vendor/bin/pest)
 ./vendor/bin/pest tests/Feature/MergeTest.php       # one file
 ./vendor/bin/pest --filter="re-parents children"    # one test by name
 php artisan migrate:fresh --seed                    # local DB "nasab": real family data + 3 dev accounts
@@ -35,6 +40,7 @@ php artisan queue:work                              # needed for exports (queue 
 php artisan nasab:import-json <file.json>           # import a family file (all-or-nothing)
 php artisan nasab:create-admin "<name>" <phone>     # first production account (signs in by WhatsApp code)
 php artisan nasab:login-code <phone>                # a sign-in code by hand (10 min), when WhatsApp fails
+php artisan nasab:pictures                          # light copies of the pictures (safe to run again)
 ```
 
 Locally, MySQL is XAMPP MariaDB 10.4 (`root`, no password). CI runs MySQL 8.0 (`.github/workflows/ci.yml`).
@@ -185,6 +191,13 @@ Permissions and privacy are enforced in the API. The app only hides buttons, usi
 
 **Source pictures** (`person_images`: pages of a book or magazine about a person, several per person) sit on the `narrations` disk under `persons/{id}/images`, so backups and storage settings cover them. Direct writers upload and delete; everyone who can open the card reads them through signed URLs that expire after 30 minutes, or (the app, to keep a copy) through `GET /person-images/{id}/file` and `GET /persons/{id}/narration/file` under its own sign-in.
 
+**Light copies of the pictures** (owner, 2026-12-25: «صور المصادر بطيئة جداً»; a page saved as a screenshot was a 3.6 MB PNG, downloaded whole even for a thumbnail). `App\Support\Pictures` keeps beside each source picture and document a reading copy (`<path>.view.jpg`: the same pixels up to 2560, JPEG q90, because a page is read at 8× zoom; 3.6 MB → 0.65 MB) and a thumbnail (`<path>.thumb.jpg`, 400 px).
+- The original is never changed. `?size=thumb|original` on the `/file` routes and the signed links picks one; the reading copy is the default, so older apps got it too.
+- Made after the upload (`DB::afterCommit`), by `php artisan nasab:pictures` for earlier pictures, else when first asked for. A file GD cannot read (or of more than 40 MP) is served as it is. Phone photos are turned upright from their EXIF. Deleting a picture deletes its copies.
+- Picture links (`Pictures::link`) stay the same for half an hour (they last 30 to 60 minutes) and are sent with `Cache-Control: private, max-age=3600`, so a browser keeps what it fetched; before, every screen asked for new links and the web started each picture over.
+- The app fetches all thumbnails first (`img_<id>_t`, `doc_<id>_t`), then the pictures, then the recordings (`OfflinePack.files`). Small boxes read the thumbnail (`SourcePicture(thumb: true)`), and the full screen shows it until the picture has come.
+- Local tests need GD: `php -d extension=gd vendor/bin/pest` (XAMPP does not load it, and its `php.ini` is shared). CI loads `gd` and `exif`.
+
 ### Sync protocol (app ⇄ API)
 The app holds the whole tree on the device:
 - `GET /tree/snapshot` downloads it, with an ETag per privacy class.
@@ -243,15 +256,20 @@ Ported from the العدايل app (owner, 2026-12-21): its rooms, rules and Ara
 - **Rules** (`app/Services/Chat.php`, every message in its constants):
   - At most 1000 characters, and 20 messages per minute per account (429).
   - A voice clip is 1 to 60 s, sent in the same multipart request. It is checked by its contents (`VOICE_TYPES`: Android writes `video/mp4`, Chrome `video/webm`) and stored on the `narrations` disk under `chat/{user}/`.
+  - A picture (owner, 2026-12-25: «امكانية لاظافة ورفع صور وارسالها في المحادثات») is jpg, png or webp, at most 15 MB, sent in the same multipart request (`image`), with or without words, never with a voice («أرسل الصورة وحدها أو المقطع وحده.»). It is stored beside the voices, and its upright size (`image_w`, `image_h`, from `Pictures::uprightSize`) is kept so that a bubble has its shape before the picture comes. It gets the light copies of `App\Support\Pictures` (`?size=thumb`), and a tombstone, a clear or the stored answer forgets it like a voice.
   - Deleting leaves a tombstone. The author deletes his own; a super admin deletes any message except a direct one. Deleting several is all or nothing.
   - Clearing one board thread or all of them is super-admin only, and is a hard delete.
   - Deleted words also leave the stored answer of the write that sent them (`Idempotency::rewrite`). Files are removed in `DB::afterCommit`.
   - Audit actions are `chat.deleted` and `chat.cleared`. The tree version is never touched.
-- **Routes:** `/chat/*` run under their own limiter `throttle:chat` (300/min per account) instead of `throttle:api`, because an open room polls. Voices are served through `/chat/messages/{id}/voice` (under the account's sign-in, kept by the app) or a 30-minute signed URL (web).
+- **Routes:** `/chat/*` run under their own limiter `throttle:chat` (300/min per account) instead of `throttle:api`, because an open room polls. Voices are served through `/chat/messages/{id}/voice` (under the account's sign-in, kept by the app) or a 30-minute signed URL (web). Pictures likewise: `/chat/messages/{id}/image` and the signed `chat-image/{id}` (`image_url`, `image_thumb_url`).
 - **App (`lib/chat/`):**
   - `ChatStore` holds the rooms, the lists and the unread count.
   - The typing field asks for the Arabic keyboard (`hintLocales`, owner 2026-12-23). Android 7 and later honour it where the phone has Arabic; iOS and browsers keep the user's keyboard.
   - It keeps a copy and its own outbox in the vault (`chat_<id>`, `chat_outbox_<id>`) and voices in `MediaStore`.
+  - Pictures (`ChatPicture`, `chat_picture.dart`): «إرسال صورة» beside the microphone picks one (`ChatScreen.pickImage`, replaced in tests), and what was typed becomes its words. A bubble shows the thumbnail in the picture's shape; a tap opens it full screen (zoom up to 8×).
+    - Kept in `MediaStore` (`chat_image_<id>`: `<msg id>` and `<msg id>_t`): the thumbnails of a room first, then its recordings, then its 12 newest pictures; others when first shown, one download per file. His own picture is kept from what he sent. A deleted message's files go, also when someone else deleted it or the administration cleared the thread.
+    - Offline, it waits like a recording (`ChatOp.imageFile`). The web keeps no files: it reads the links, and a link that fails reads the room again, once per link (so a broken picture never loops).
+  - Copying (owner, 2026-12-25: «نسخ اي جمله في المحادثات»): a long press on any message opens «نسخ», «تحديد جزء من النص» (its words in a `SelectableText`), «تحديد رسائل», and «حذف هذه الرسالة» where he may. Chosen messages copy in order, several as «name: words» lines, and «حذف» shows only when all of them are his to delete.
   - On sign-in it warms المجلس, his thread and the lists, so they open offline.
   - In a browser the recorder asks for the microphone itself (`mic_access_web.dart`), never through `record`'s `hasPermission`: that one asks `navigator.permissions` first, which Safari may refuse to answer, and the page then said permission was missing without the browser asking. It records WebM, else AAC (Safari), else WAV, and says the browser's reason when it cannot.
   - Sending, deleting and clearing work offline like tree writes: ops in order, each with its `Idempotency-Key`. A refusal stays on the message with its reason.

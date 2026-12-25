@@ -40,6 +40,8 @@ Route::prefix('v1')->group(function () {
         ->whereNumber('document')->middleware('signed')->name('documents.stream');
     Route::get('chat-voice/{message}', [ChatController::class, 'stream'])
         ->whereNumber('message')->middleware('signed')->name('chat.voice');
+    Route::get('chat-image/{message}', [ChatController::class, 'imageStream'])
+        ->whereNumber('message')->middleware('signed')->name('chat.image');
 
     Route::middleware(['auth:sanctum', RecordLastSeen::class, Idempotency::class])->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
@@ -113,6 +115,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('messages/{message}', [ChatController::class, 'destroy'])->whereNumber('message');
             Route::get('messages/{message}/voice', [ChatController::class, 'voice'])->whereNumber('message');
             Route::get('messages/{message}/voice-url', [ChatController::class, 'voiceUrl'])->whereNumber('message');
+            Route::get('messages/{message}/image', [ChatController::class, 'image'])->whereNumber('message');
             Route::get('board', [ChatController::class, 'board']);
             Route::delete('board', [ChatController::class, 'clearAll']);
             Route::delete('board/{user}', [ChatController::class, 'clearThread'])->whereNumber('user');

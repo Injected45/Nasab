@@ -596,6 +596,7 @@ class _RequestTile extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('رفض الطلب'),
         content: TextField(
+          selectionWidthStyle: kTightSelection,
           controller: note,
           inputFormatters: kWesternDigits,
           decoration: const InputDecoration(labelText: 'سبب الرفض (اختياري)'),

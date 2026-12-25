@@ -15,12 +15,21 @@ class ChatVoice {
   final int ms;
 }
 
+/// A picture to send with a message (owner, 2026-12-25).
+class ChatImage {
+  const ChatImage({required this.bytes, required this.name});
+  final List<int> bytes;
+
+  /// The file name; its extension tells the server the kind (jpg, png, webp).
+  final String name;
+}
+
 /// Every chat call the app makes (`ChatController` on the backend).
 /// Writes take the `Idempotency-Key` of the write, repeated on every retry.
 abstract class ChatRepository {
   /// The newest page of a room, or everything from [from] on.
   Future<List<ChatMessage>> messages(ChatRoomKey room, {int? from});
-  Future<ChatMessage> send(ChatRoomKey room, {required String body, ChatVoice? voice, required String key});
+  Future<ChatMessage> send(ChatRoomKey room, {required String body, ChatVoice? voice, ChatImage? image, required String key});
   Future<ChatMessage> delete(int id, {required String key});
   Future<int> deleteMany(List<int> ids, {required String key});
   Future<int> clearThread(int userId, {required String key});
@@ -33,6 +42,9 @@ abstract class ChatRepository {
 
   /// A link that plays the recording for 30 minutes (the web version).
   Future<String> voiceUrl(int id);
+
+  /// The picture of a message: its thumbnail, or the reading copy.
+  Future<Uint8List> image(int id, {bool thumb = false});
 }
 
 class ApiChatRepository implements ChatRepository {
@@ -57,18 +69,27 @@ class ApiChatRepository implements ChatRepository {
   }
 
   @override
-  Future<ChatMessage> send(ChatRoomKey room, {required String body, ChatVoice? voice, required String key}) async {
+  Future<ChatMessage> send(
+    ChatRoomKey room, {
+    required String body,
+    ChatVoice? voice,
+    ChatImage? image,
+    required String key,
+  }) async {
     final fields = {..._roomQuery(room), 'body': body};
     final ApiResponse r;
-    if (voice == null) {
+    if (voice == null && image == null) {
       r = await _api.post('/chat/messages', data: fields, key: key);
     } else {
       r = await _api.upload(
         '/chat/messages',
         FormData.fromMap({
           ...fields,
-          'voice_ms': voice.ms,
-          'voice': MultipartFile.fromBytes(voice.bytes, filename: voice.name),
+          if (voice != null) ...{
+            'voice_ms': voice.ms,
+            'voice': MultipartFile.fromBytes(voice.bytes, filename: voice.name),
+          },
+          if (image != null) 'image': MultipartFile.fromBytes(image.bytes, filename: image.name),
         }),
         key: key,
       );
@@ -128,4 +149,8 @@ class ApiChatRepository implements ChatRepository {
 
   @override
   Future<String> voiceUrl(int id) async => (await _api.get('/chat/messages/$id/voice-url')).json['url'] as String;
+
+  @override
+  Future<Uint8List> image(int id, {bool thumb = false}) =>
+      _api.download('/chat/messages/$id/image', query: thumb ? const {'size': 'thumb'} : null);
 }

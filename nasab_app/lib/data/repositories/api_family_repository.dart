@@ -51,11 +51,14 @@ class ApiFamilyRepository implements FamilyRepository {
   }
 
   @override
-  Future<Uint8List> file(MediaFile f) => api.download(switch (f.kind) {
-    MediaKind.image => '/person-images/${f.id}/file',
-    MediaKind.narration => '/persons/${f.id}/narration/file',
-    MediaKind.document => '/documents/${f.id}/file',
-  });
+  Future<Uint8List> file(MediaFile f) => api.download(
+    switch (f.kind) {
+      MediaKind.image => '/person-images/${f.id}/file',
+      MediaKind.narration => '/persons/${f.id}/narration/file',
+      MediaKind.document => '/documents/${f.id}/file',
+    },
+    query: f.thumb ? const {'size': 'thumb'} : null,
+  );
 
   @override
   Future<Person> person(int id) async => Person.fromApi((await api.get('/persons/$id')).json);

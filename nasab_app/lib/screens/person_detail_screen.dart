@@ -461,6 +461,7 @@ Future<void> _addFather(
     builder: (ctx) => AlertDialog(
       title: Text('أبو ${store.genealogy.nameOf(p)}'),
       content: TextField(
+        selectionWidthStyle: kTightSelection,
         controller: name,
         autofocus: true,
         inputFormatters: kWesternDigits,
@@ -607,6 +608,7 @@ class _NarrationCardState extends State<_NarrationCard> {
       builder: (ctx) => AlertDialog(
         title: const Text('عنوان المروية'),
         content: TextField(
+          selectionWidthStyle: kTightSelection,
           controller: c,
           autofocus: true,
           inputFormatters: kWesternDigits,

@@ -375,11 +375,20 @@ class Person {
 
 /// A picture kept as a source for a person (a page of a book or magazine).
 class SourceImage {
-  const SourceImage({required this.id, required this.title, this.url, this.path, this.file});
+  const SourceImage({
+    required this.id,
+    required this.title,
+    this.url,
+    this.path,
+    this.file,
+    this.thumbUrl,
+    this.thumbPath,
+  });
   final int id;
   final String title;
 
-  /// Signed and expiring (person card only).
+  /// Signed and expiring (person card only): the server's reading copy, a
+  /// light JPEG of the same pixels (owner, 2026-12-25: the pictures were slow).
   final String? url;
 
   /// The copy on this device, when there is one.
@@ -388,11 +397,24 @@ class SourceImage {
   /// Waiting on this device to be sent: the name of its file there.
   final String? file;
 
+  /// The thumbnail (400 px on its long side), for the cards and the lists, and
+  /// shown under the large picture until it has come.
+  final String? thumbUrl;
+  final String? thumbPath;
+
   /// The name of the device's copy.
   String get fileName => 'img_$id';
 
-  SourceImage withPath(String? path) => SourceImage(id: id, title: title, url: url, path: path, file: file);
+  /// The name of the device's thumbnail.
+  String get thumbName => 'img_${id}_t';
 
-  factory SourceImage.fromApi(Map<String, dynamic> j) =>
-      SourceImage(id: j['id'] as int, title: j['title'] as String, url: j['url'] as String?);
+  SourceImage withPath(String? path, {String? thumbPath}) =>
+      SourceImage(id: id, title: title, url: url, path: path, file: file, thumbUrl: thumbUrl, thumbPath: thumbPath);
+
+  factory SourceImage.fromApi(Map<String, dynamic> j) => SourceImage(
+    id: j['id'] as int,
+    title: j['title'] as String,
+    url: j['url'] as String?,
+    thumbUrl: j['thumb_url'] as String?,
+  );
 }

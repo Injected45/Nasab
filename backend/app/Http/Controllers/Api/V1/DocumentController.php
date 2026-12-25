@@ -6,11 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\DocumentResource;
 use App\Models\Document;
 use App\Services\AuditLogger;
+use App\Support\Pictures;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -68,9 +68,11 @@ class DocumentController extends Controller
                 return $d;
             });
         } catch (\Throwable $e) {
-            Storage::disk(self::DISK)->delete($path);
+            Pictures::delete($path);
             throw $e;
         }
+        // The light copies for reading and for the lists, once the write is final.
+        DB::afterCommit(fn () => Pictures::prepare($path));
 
         return (new DocumentResource($document->load('persons:id,deleted_at')))->response()->setStatusCode(201);
     }
@@ -100,28 +102,25 @@ class DocumentController extends Controller
             $this->audit->log($request->user(), 'document.deleted', $document, before: ['title' => $document->title]);
         });
         // Not before the write is final: a keyed one commits after this returns.
-        DB::afterCommit(fn () => Storage::disk(self::DISK)->delete($document->path));
+        DB::afterCommit(fn () => Pictures::delete($document->path));
 
         return response()->json(['message' => 'تم حذف الوثيقة.']);
     }
 
-    /** The picture for the signed-in app, which keeps it for use offline. */
-    public function file(Document $document): Response
+    /**
+     * The picture for the signed-in app, which keeps it for use offline:
+     * `?size=thumb` for the lists, `original` as it was uploaded, else the
+     * reading copy ([Pictures]).
+     */
+    public function file(Request $request, Document $document): Response
     {
-        return NarrationController::send($document->path);
+        return NarrationController::send(Pictures::pathFor($document->path, Pictures::size($request->query('size'))));
     }
 
     /** Reached through a temporary signed URL (route middleware `signed`): the web. */
-    public function stream(Document $document): Response
+    public function stream(Request $request, Document $document): Response
     {
-        $disk = Storage::disk(self::DISK);
-        abort_unless($disk->exists($document->path), 404);
-
-        if (config('filesystems.disks.'.self::DISK.'.driver') === 'local') {
-            return response()->file($disk->path($document->path));
-        }
-
-        return redirect()->away($disk->temporaryUrl($document->path, now()->addMinutes(30)));
+        return Pictures::stream($document->path, Pictures::size($request->query('size')));
     }
 
     private static function rules(): array
