@@ -10,6 +10,7 @@ import '../state/outbox.dart' show isLocalId;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 
 /// No letter past [most], counted as the server counts them.
 TextInputFormatter _atMost(int most) =>
@@ -130,6 +131,8 @@ class _SuggestionFormState extends State<_SuggestionForm> {
           const SizedBox(height: 10),
           TextField(
             selectionWidthStyle: kTightSelection,
+            contextMenuBuilder: editMenu,
+            selectAllOnFocus: false,
             key: const Key('suggestion-title'),
             controller: _title,
             inputFormatters: [...kWesternDigits, _atMost(Suggestion.maxTitle)],
@@ -143,6 +146,8 @@ class _SuggestionFormState extends State<_SuggestionForm> {
           const SizedBox(height: 10),
           TextField(
             selectionWidthStyle: kTightSelection,
+            contextMenuBuilder: editMenu,
+            selectAllOnFocus: false,
             key: const Key('suggestion-body'),
             controller: _body,
             minLines: 5,
@@ -265,6 +270,8 @@ class _SuggestionDetailState extends State<_SuggestionDetail> {
                 const SizedBox(height: 16),
                 TextField(
                   selectionWidthStyle: kTightSelection,
+                  contextMenuBuilder: editMenu,
+                  selectAllOnFocus: false,
                   key: const Key('suggestion-reply'),
                   controller: _reply,
                   minLines: 3,

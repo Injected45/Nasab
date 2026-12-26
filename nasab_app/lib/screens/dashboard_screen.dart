@@ -8,6 +8,7 @@ import '../state/outbox.dart' show isLocalId;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/page_header.dart';
 import 'person_detail_screen.dart';
 import 'person_form_screen.dart';
@@ -51,6 +52,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           subtitle: 'الأنساب • البطون • الذاكرة العائلية',
           bottom: TextField(
             selectionWidthStyle: kTightSelection,
+            contextMenuBuilder: editMenu,
+            selectAllOnFocus: false,
             inputFormatters: kWesternDigits,
             controller: _search,
             onChanged: (_) => setState(() {}),
@@ -502,6 +505,8 @@ class _EventDialogState extends State<_EventDialog> {
             const SizedBox(height: 12),
             TextField(
               selectionWidthStyle: kTightSelection,
+              contextMenuBuilder: editMenu,
+              selectAllOnFocus: false,
               inputFormatters: kWesternDigits,
               controller: _title,
               decoration: const InputDecoration(labelText: 'العنوان'),
@@ -509,6 +514,8 @@ class _EventDialogState extends State<_EventDialog> {
             const SizedBox(height: 8),
             TextField(
               selectionWidthStyle: kTightSelection,
+              contextMenuBuilder: editMenu,
+              selectAllOnFocus: false,
               inputFormatters: kWesternDigits,
               controller: _details,
               maxLines: 3,

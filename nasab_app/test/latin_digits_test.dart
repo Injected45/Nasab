@@ -80,6 +80,21 @@ void main() {
     expect(missing, isEmpty);
   });
 
+  // Owner, 2026-12-26: the menu with «تحديد الكل» everywhere, and no field that
+  // selects all of its text by itself when entered (the web did).
+  test('every text field has the menu of the app', () {
+    final missing = <String>[];
+    for (final f in _sources()) {
+      final text = f.readAsStringSync();
+      final fields = RegExp(r'(?<![\w.])(TextField|TextFormField)\(').allMatches(text).length;
+      final readable = RegExp(r'(?<![\w.])SelectableText\(').allMatches(text).length;
+      if ('contextMenuBuilder: editMenu'.allMatches(text).length != fields + readable || 'selectAllOnFocus: false'.allMatches(text).length != fields) {
+        missing.add(_name(f));
+      }
+    }
+    expect(missing, isEmpty);
+  });
+
   // Flutter's own Arabic dates are written ٠-٩: the app loads Material's texts
   // with its dates in 0-9.
   testWidgets('the dates of the date picker are written 0-9', (tester) async {

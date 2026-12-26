@@ -4,6 +4,7 @@ import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import 'digits.dart';
+import 'text_editing.dart';
 
 /// Asks before deleting [p] with its whole branch, naming how many of his or
 /// her descendants go with it. Shared by the person page and the family editor
@@ -70,6 +71,8 @@ class _DeletePersonDialogState extends State<_DeletePersonDialog> {
                 const SizedBox(height: 8),
                 TextField(
                   selectionWidthStyle: kTightSelection,
+                  contextMenuBuilder: editMenu,
+                  selectAllOnFocus: false,
                   key: const Key('delete-count'),
                   controller: _typed,
                   keyboardType: TextInputType.number,

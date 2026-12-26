@@ -10,6 +10,7 @@ import '../domain/phone.dart';
 import '../state/auth_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/logo.dart';
 
 /// Sign-in by the registered phone and a code sent on WhatsApp from the
@@ -131,6 +132,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 16),
                               TextField(
                                 selectionWidthStyle: kTightSelection,
+                                contextMenuBuilder: editMenu,
+                                selectAllOnFocus: false,
                                 key: const Key('login-phone'),
                                 controller: _phone,
                                 keyboardType: TextInputType.phone,
@@ -155,6 +158,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 12),
                               TextField(
                                 selectionWidthStyle: kTightSelection,
+                                contextMenuBuilder: editMenu,
+                                selectAllOnFocus: false,
                                 key: const Key('login-code'),
                                 controller: _code,
                                 autofocus: true,

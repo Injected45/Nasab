@@ -8,6 +8,7 @@ import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 import 'digits.dart';
+import 'text_editing.dart';
 
 /// Opens a searchable bottom sheet and returns the chosen person's id. The names
 /// above كعب are not offered (owner, 2026-12-19).
@@ -90,6 +91,8 @@ class _PickerSheetState extends State<_PickerSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
                 selectionWidthStyle: kTightSelection,
+                contextMenuBuilder: editMenu,
+                selectAllOnFocus: false,
                 inputFormatters: kWesternDigits,
                 autofocus: false,
                 decoration: const InputDecoration(

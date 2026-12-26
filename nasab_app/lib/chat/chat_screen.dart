@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/page_header.dart';
 import 'chat_models.dart';
 import 'chat_picture.dart';
@@ -1218,6 +1219,8 @@ class _ComposerState extends State<_Composer> {
                   Expanded(
                     child: TextField(
                       selectionWidthStyle: kTightSelection,
+                      contextMenuBuilder: editMenu,
+                      selectAllOnFocus: false,
                       controller: widget.controller,
                       focusNode: _focus,
                       onTap: () {
@@ -1740,6 +1743,8 @@ class _ImageSendDialogState extends State<_ImageSendDialog> {
           TextField(
             key: const Key('chat-image-caption'),
             selectionWidthStyle: kTightSelection,
+            contextMenuBuilder: editMenu,
+            selectAllOnFocus: false,
             controller: _caption,
             minLines: 1,
             maxLines: 3,
@@ -1777,6 +1782,7 @@ class _SelectTextDialog extends StatelessWidget {
         text,
         key: const Key('chat-selectable-text'),
         selectionWidthStyle: kTightSelection,
+        contextMenuBuilder: editMenu,
         style: const TextStyle(fontSize: 16, height: 1.6),
       ),
     ),

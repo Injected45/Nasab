@@ -26,6 +26,13 @@ Every text field also has `selectionWidthStyle: kTightSelection` (owner, 2026-12
 - `latin_digits_test.dart` checks each field. `text_selection_test.dart` long-presses words in the real Amiri font; the test font does not show the bug.
 - It was not the app's `NaskhTextScaler`: a linear scale showed the same.
 
+Every text field also has `contextMenuBuilder: editMenu` and `selectAllOnFocus: false` (owner, 2026-12-26: «نفس ما يتم في محادثات واتساب»; `lib/widgets/text_editing.dart`, checked by `latin_digits_test.dart`):
+- The menu is «قص»، «نسخ»، «لصق»، «تحديد الكل», and «تحديد» at a bare cursor. Flutter's own hides on the web, and on an iPhone leaves «تحديد الكل» out once a word is chosen.
+- On an iPhone (the web link) `TouchTextEditing`, around the whole app, changes what Flutter does there: a tap puts the cursor on the letter (not at the word's edge), holding selects the word (not a grey floating cursor), and an end of the selection moves with the finger at once. Android already did the first two.
+- `prepareWebTextInput` turns the browser's menu off, which is what lets Flutter's show, and makes the browser's hidden field untouchable and clear: Safari moved the cursor in it by its own font. `refocusWebTextInput` brings the keyboard back when the finger lifts, the only moment Safari allows it.
+- The menu is written in Amiri: Flutter's default font is fetched from the internet when the menu first opens, and it was drawn cut in half.
+- `touch_text_editing_test.dart` pins it. Playwright's WebKit can try a build of it, but not the iPhone's keyboard.
+
 ## Commands
 
 ### Backend (run in `backend/`)

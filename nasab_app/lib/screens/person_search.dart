@@ -7,6 +7,7 @@ import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/person_picker.dart' show personLineage;
 import 'person_detail_screen.dart';
 
@@ -45,6 +46,8 @@ class _TreeSearchScreenState extends State<TreeSearchScreen> {
             sliver: SliverToBoxAdapter(
               child: TextField(
                 selectionWidthStyle: kTightSelection,
+                contextMenuBuilder: editMenu,
+                selectAllOnFocus: false,
                 key: const Key('tree-search-field'),
                 autofocus: true,
                 inputFormatters: kWesternDigits,

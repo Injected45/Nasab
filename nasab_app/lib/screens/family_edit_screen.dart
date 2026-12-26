@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/delete_person_dialog.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/person_picker.dart';
 import 'person_detail_screen.dart';
 import 'person_form_screen.dart';
@@ -528,6 +529,8 @@ class _AddChildDialogState extends State<AddChildDialog> {
         children: [
           TextField(
             selectionWidthStyle: kTightSelection,
+            contextMenuBuilder: editMenu,
+            selectAllOnFocus: false,
             key: const Key('child-name'),
             autofocus: true,
             inputFormatters: kWesternDigits,
@@ -856,6 +859,8 @@ class _NotesDialogState extends State<_NotesDialog> {
       title: Text(widget.title),
       content: TextField(
         selectionWidthStyle: kTightSelection,
+        contextMenuBuilder: editMenu,
+        selectAllOnFocus: false,
         key: const Key('wife-notes-field'),
         controller: _text,
         autofocus: true,
@@ -912,6 +917,8 @@ class _NameDialogState extends State<_NameDialog> {
       title: Text(widget.title),
       content: TextField(
         selectionWidthStyle: kTightSelection,
+        contextMenuBuilder: editMenu,
+        selectAllOnFocus: false,
         key: const Key('name-field'),
         controller: _text,
         autofocus: true,

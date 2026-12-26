@@ -15,6 +15,7 @@ import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/person_picker.dart';
 import 'user_activity_screen.dart';
 
@@ -96,6 +97,8 @@ class _UsersScreenState extends State<UsersScreen> {
               // In the list, not above it: a short phone keeps the room for the accounts.
               () => TextField(
                 selectionWidthStyle: kTightSelection,
+                contextMenuBuilder: editMenu,
+                selectAllOnFocus: false,
                 key: const Key('users-search'),
                 controller: _query,
                 inputFormatters: kWesternDigits,
@@ -526,6 +529,8 @@ class _UserFormState extends State<_UserForm> {
             const SizedBox(height: 10),
             TextField(
               selectionWidthStyle: kTightSelection,
+              contextMenuBuilder: editMenu,
+              selectAllOnFocus: false,
               controller: _name,
               inputFormatters: kWesternDigits,
               decoration: InputDecoration(labelText: 'الاسم', errorText: _err('name')),
@@ -533,6 +538,8 @@ class _UserFormState extends State<_UserForm> {
             const SizedBox(height: 10),
             TextField(
               selectionWidthStyle: kTightSelection,
+              contextMenuBuilder: editMenu,
+              selectAllOnFocus: false,
               controller: _phone,
               keyboardType: TextInputType.phone,
               inputFormatters: kWesternDigits,

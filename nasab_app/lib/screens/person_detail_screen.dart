@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/delete_person_dialog.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/source_images_card.dart';
 import 'family_card_screen.dart';
 import 'person_form_screen.dart';
@@ -462,6 +463,8 @@ Future<void> _addFather(
       title: Text('أبو ${store.genealogy.nameOf(p)}'),
       content: TextField(
         selectionWidthStyle: kTightSelection,
+        contextMenuBuilder: editMenu,
+        selectAllOnFocus: false,
         controller: name,
         autofocus: true,
         inputFormatters: kWesternDigits,
@@ -609,6 +612,8 @@ class _NarrationCardState extends State<_NarrationCard> {
         title: const Text('عنوان المروية'),
         content: TextField(
           selectionWidthStyle: kTightSelection,
+          contextMenuBuilder: editMenu,
+          selectAllOnFocus: false,
           controller: c,
           autofocus: true,
           inputFormatters: kWesternDigits,

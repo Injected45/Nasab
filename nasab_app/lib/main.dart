@@ -21,9 +21,11 @@ import 'data/shared_exports.dart';
 import 'state/auth_store.dart';
 import 'state/family_store.dart';
 import 'state/ui_memory.dart';
+import 'widgets/web_text_input.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await prepareWebTextInput();
   UiMemory.init(await SharedPreferences.getInstance());
 
   // The tree comes from the Laravel API (cached on the device for offline

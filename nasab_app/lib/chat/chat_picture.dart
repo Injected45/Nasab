@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import 'chat_models.dart';
 import 'chat_store.dart';
 import 'chat_widgets.dart';
@@ -218,6 +219,7 @@ class ChatImageScreen extends StatelessWidget {
                 child: SelectableText(
                   message.body,
                   selectionWidthStyle: kTightSelection,
+                  contextMenuBuilder: editMenu,
                   style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.5),
                 ),
               ),

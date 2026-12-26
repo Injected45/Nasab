@@ -12,6 +12,7 @@ import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 import 'digits.dart';
+import 'text_editing.dart';
 
 /// The largest picture the server accepts (15 MB).
 const kMaxSourceImageBytes = 15 * 1024 * 1024;
@@ -399,6 +400,8 @@ class _SourceTitleDialogState extends State<_SourceTitleDialog> {
     title: const Text('اسم المصدر'),
     content: TextField(
       selectionWidthStyle: kTightSelection,
+      contextMenuBuilder: editMenu,
+      selectAllOnFocus: false,
       key: const Key('source-title'),
       controller: _title,
       autofocus: true,

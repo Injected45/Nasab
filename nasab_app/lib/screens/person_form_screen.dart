@@ -14,6 +14,7 @@ import '../state/outbox.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/person_picker.dart';
 import 'family_edit_screen.dart';
 
@@ -406,6 +407,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                 children: [
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _name,
                     decoration: const InputDecoration(
@@ -418,6 +421,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _nick,
                     decoration: const InputDecoration(
@@ -553,6 +558,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                       Expanded(
                         child: TextFormField(
                           selectionWidthStyle: kTightSelection,
+                          contextMenuBuilder: editMenu,
+                          selectAllOnFocus: false,
                           inputFormatters: kWesternDigits,
                           controller: _birth,
                           keyboardType: const TextInputType.numberWithOptions(
@@ -569,6 +576,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                         Expanded(
                           child: TextFormField(
                             selectionWidthStyle: kTightSelection,
+                            contextMenuBuilder: editMenu,
+                            selectAllOnFocus: false,
                             inputFormatters: kWesternDigits,
                             controller: _death,
                             keyboardType: const TextInputType.numberWithOptions(
@@ -586,6 +595,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _birthPlace,
                     decoration: const InputDecoration(
@@ -595,6 +606,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _place,
                     decoration: const InputDecoration(
@@ -605,6 +618,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                     gap,
                     TextFormField(
                       selectionWidthStyle: kTightSelection,
+                      contextMenuBuilder: editMenu,
+                      selectAllOnFocus: false,
                       inputFormatters: kWesternDigits,
                       controller: _burial,
                       decoration: const InputDecoration(
@@ -615,6 +630,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _phone,
                     keyboardType: TextInputType.phone,
@@ -628,6 +645,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _nationalId,
                     keyboardType: TextInputType.number,
@@ -670,6 +689,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _source,
                     decoration: const InputDecoration(
@@ -679,6 +700,8 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                   gap,
                   TextFormField(
                     selectionWidthStyle: kTightSelection,
+                    contextMenuBuilder: editMenu,
+                    selectAllOnFocus: false,
                     inputFormatters: kWesternDigits,
                     controller: _bio,
                     maxLines: 3,
@@ -772,6 +795,8 @@ class _BatnDialogState extends State<BatnDialog> {
     padding: const EdgeInsets.only(top: 10),
     child: TextField(
       selectionWidthStyle: kTightSelection,
+      contextMenuBuilder: editMenu,
+      selectAllOnFocus: false,
       key: Key(key),
       controller: c,
       minLines: lines,
@@ -795,6 +820,8 @@ class _BatnDialogState extends State<BatnDialog> {
           children: [
             TextField(
               selectionWidthStyle: kTightSelection,
+              contextMenuBuilder: editMenu,
+              selectAllOnFocus: false,
               inputFormatters: kWesternDigits,
               controller: _wife,
               decoration: InputDecoration(

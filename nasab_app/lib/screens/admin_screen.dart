@@ -18,6 +18,7 @@ import '../theme/app_theme.dart';
 import '../update/build_info.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/logo.dart';
 import '../widgets/page_header.dart';
 import '../widgets/person_picker.dart';
@@ -597,6 +598,8 @@ class _RequestTile extends StatelessWidget {
         title: const Text('رفض الطلب'),
         content: TextField(
           selectionWidthStyle: kTightSelection,
+          contextMenuBuilder: editMenu,
+          selectAllOnFocus: false,
           controller: note,
           inputFormatters: kWesternDigits,
           decoration: const InputDecoration(labelText: 'سبب الرفض (اختياري)'),

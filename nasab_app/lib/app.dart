@@ -12,6 +12,7 @@ import 'state/family_store.dart';
 import 'theme/app_theme.dart';
 import 'update/update_gate.dart';
 import 'widgets/digits.dart';
+import 'widgets/text_editing.dart';
 
 class NasabApp extends StatelessWidget {
   const NasabApp({super.key, required this.auth, required this.store, this.chat});
@@ -44,7 +45,7 @@ class NasabApp extends StatelessWidget {
         ],
         // On wide screens (web/desktop) keep a phone-width column on a deep
         // emerald backdrop, echoing the original prototype's device frame.
-        builder: (context, child) => UpdateGate(child: MediaQuery(
+        builder: (context, child) => TouchTextEditing(child: UpdateGate(child: MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: NaskhTextScaler(MediaQuery.textScalerOf(context)),
           ),
@@ -75,7 +76,7 @@ class NasabApp extends StatelessWidget {
               );
             },
           ),
-        )),
+        ))),
         home: const AuthGate(signedIn: SessionScope(child: ChatSession(child: HomeShell()))),
       ),
     );

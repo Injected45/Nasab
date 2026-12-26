@@ -10,6 +10,7 @@ import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/digits.dart';
+import '../widgets/text_editing.dart';
 import '../widgets/person_picker.dart';
 import '../widgets/source_images_card.dart';
 import 'person_detail_screen.dart';
@@ -485,6 +486,8 @@ class _DocumentFormScreenState extends State<DocumentFormScreen> {
           const SizedBox(height: 16),
           TextField(
             selectionWidthStyle: kTightSelection,
+            contextMenuBuilder: editMenu,
+            selectAllOnFocus: false,
             key: const Key('document-title'),
             controller: _title,
             inputFormatters: [...kWesternDigits, _atMost(FamilyDocument.maxTitle)],
@@ -497,6 +500,8 @@ class _DocumentFormScreenState extends State<DocumentFormScreen> {
           const SizedBox(height: 12),
           TextField(
             selectionWidthStyle: kTightSelection,
+            contextMenuBuilder: editMenu,
+            selectAllOnFocus: false,
             key: const Key('document-note'),
             controller: _note,
             minLines: 3,
