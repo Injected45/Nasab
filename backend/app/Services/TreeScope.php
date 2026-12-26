@@ -114,6 +114,19 @@ class TreeScope
         }
         $above = $kaab === null ? $aboveAll : array_slice($aboveAll, 0, $kaab);
 
+        // A daughter married outside the part has children the app cannot see:
+        // it is told so by her id alone, or it would show her line as ended
+        // (Genealogy.endedLines; owner, 2026-12-26).
+        $elsewhere = [];
+        foreach ($rows as $p) {
+            $wife = $couples->get($p->marriage_id)?->wife_id;
+            if ($wife !== null && isset($persons[$wife]) && ! isset($persons[$p->id])) {
+                $elsewhere[$wife] = true;
+            }
+        }
+        $elsewhere = array_keys($elsewhere);
+        sort($elsewhere);
+
         return new ScopeSet(
             persons: $persons,
             marriages: $marriages,
@@ -121,6 +134,7 @@ class TreeScope
             topDepth: $kaab ?? count($aboveAll),
             throughKaab: $kaab !== null,
             above: $above,
+            mothersElsewhere: $elsewhere,
         );
     }
 

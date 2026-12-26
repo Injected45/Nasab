@@ -15,6 +15,17 @@ bool isFamilyDaughter(Person? p) =>
 /// opens in a screen of its own (owner, 2026-12-26).
 typedef WifeRef = ({Marriage? marriage, Person? record, String name});
 
+/// The mother a card draws beside the father (owner, 2026-12-26: «أسرة المبروك
+/// والده محمود يفترض تعرض زوجة محمود والتي هي أم المبروك وهكذا لكل الفروع
+/// والأصول»): the wife his marriage names, with her record when she has one.
+/// Null when no mother is recorded.
+WifeRef? motherOnCard(Genealogy g, Person child) {
+  final marriage = g.marriageById(child.marriageId);
+  final record = g.motherOf(child);
+  final name = marriage?.wifeName ?? record?.firstName ?? '';
+  return name.isEmpty ? null : (marriage: marriage, record: record, name: name);
+}
+
 /// One wife (or husband, when the chosen person is a woman) with the children
 /// of that marriage, split into sons and daughters. [spouseName] is null for
 /// the children not recorded under any marriage.
@@ -186,7 +197,8 @@ class AncestryLevel {
 /// وجده وأعمامه إلى أن يصل إلى محمد برعاص»): from محمد الملقب برعاص down to
 /// the person, one generation per row, each with his brothers (the uncles and
 /// great-uncles of the person); the person's own row shows his brothers and
-/// sisters, and his mother stands beside his father.
+/// sisters. Beside every father stands the mother of the next on the line, where
+/// she is recorded (owner, 2026-12-26; before, only the person's own mother).
 ///
 /// برعاص himself, and the men of his line above him, go up to رسول الله ﷺ
 /// instead (owner, 2026-12-10: «عرض نسب محمد برعاص لأعلى إلى رسول الله صلى
@@ -271,12 +283,12 @@ class AncestryCard {
           // A woman on the line (فاطمة): her husband, the father.
           partner = g.byId(next.fatherId) ?? g.byId(marriage?.husbandId);
           partnerName = partner == null ? null : g.nameOf(partner);
-        } else if (n + 1 == line.length - 1) {
-          // The person's father: his mother beside him. The marriage's wife
-          // name is the full one («كاملة يونس فضيل …»).
-          partner = g.motherOf(next);
-          partnerName = marriage?.wifeName ?? partner?.firstName;
-          partnerMarriage = marriage;
+        } else {
+          // Every father on the line: the mother of the next one beside him.
+          final mother = motherOnCard(g, next);
+          partner = mother?.record;
+          partnerName = mother?.name;
+          partnerMarriage = mother?.marriage;
         }
         if ((partnerName ?? '').isEmpty) partnerName = null;
       }

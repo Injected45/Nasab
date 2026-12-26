@@ -263,6 +263,27 @@ class Genealogy {
   /// when he is moved or deleted.
   int descendantCount(int id) => _under[id] ?? 0;
 
+  /// How many of them are alive.
+  int livingUnder(int id) => _livingUnder[id] ?? 0;
+
+  late final Map<int, int> _livingUnder = () {
+    final n = <int, int>{};
+    for (final p in persons) {
+      if (!p.isAlive) continue;
+      for (final a in ancestorsOf(p.id).skip(1)) {
+        n[a.id] = (n[a.id] ?? 0) + 1;
+      }
+    }
+    return n;
+  }();
+
+  /// The children whose line passes through [id], as [ancestorsOf] and
+  /// [descendantCount] follow it: a woman's only when recorded under her alone.
+  List<Person> lineChildrenOf(int id) => [
+    ...childrenOf(id),
+    ...?_byMother[id]?.where((c) => c.fatherId == null),
+  ];
+
   late final Map<int, int> _under = () {
     final n = <int, int>{};
     for (final p in persons) {
@@ -272,6 +293,32 @@ class Genealogy {
     }
     return n;
   }();
+
+  /// حسين بن محمد برعاص, whose offspring [endedLines] is about; a test pins the
+  /// id to the name (another حسين, 142, is among his descendants).
+  static const husaynId = 119;
+
+  /// The deceased of حسين's offspring, men and women, with no child recorded:
+  /// the tree page draws them in bright red (owner, 2026-12-26: «انقطع نسله»).
+  /// Worked out from the tree and never stored, so a child added later, or
+  /// «حيّ», takes the colour off by itself.
+  late final Set<int> endedLines = {
+    for (final p in persons)
+      if (!p.isAlive && !_mayHaveHiddenChildren(p) && kidsOf(p).isEmpty && _ofHusayn(p)) p.id,
+  };
+
+  /// By his fathers alone: one recorded under his mother is of another family
+  /// («عائلة بوظاوي», 241), and nothing is known here of its line.
+  bool _ofHusayn(Person p) =>
+      lineIdsOf(p.id).contains(husaynId) && ancestorsOf(p.id).every((a) => a.fatherId != null || a.motherId == null);
+
+  bool hasEnded(Person p) => endedLines.contains(p.id);
+
+  /// An account that sees part of the tree misses the children of a daughter
+  /// married outside it: where the server names her, or says nothing about it,
+  /// she is not called childless.
+  bool _mayHaveHiddenChildren(Person p) =>
+      scope != null && p.gender == Gender.female && (scope!.mothersElsewhere?.contains(p.id) ?? true);
 
   bool isUnder(int id, int ancestorId) =>
       ancestorsOf(id).any((p) => p.id == ancestorId);

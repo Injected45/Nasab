@@ -6,6 +6,7 @@ import '../models/person.dart';
 import '../state/family_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/gem.dart';
 import '../widgets/page_header.dart';
 import '../widgets/person_picker.dart';
 import 'kinship_card_screen.dart';
@@ -307,10 +308,7 @@ class _KinshipResultView extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
               child: Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  gradient: AppColors.heroGradient,
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                decoration: GemDecoration(colors: AppColors.heroGradient.colors, rim: 0),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -422,9 +420,10 @@ class _Path extends StatelessWidget {
             width: double.infinity,
             margin: const EdgeInsets.only(bottom: 2),
             padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-            decoration: BoxDecoration(
-              color: i == 0 ? AppColors.emerald100 : AppColors.sand50,
-              borderRadius: BorderRadius.circular(10),
+            decoration: GemDecoration(
+              colors: [i == 0 ? AppColors.emerald100 : AppColors.sand50],
+              radius: 10,
+              rim: 0,
             ),
             child: Text(
               g.nameOf(steps[i]),

@@ -223,7 +223,6 @@ class _KinshipTree {
             role: role,
             name: _name(p),
             big: big,
-            large: !big,
             showMedal: rect.width >= 140,
             deceased: !p.isAlive,
           ),

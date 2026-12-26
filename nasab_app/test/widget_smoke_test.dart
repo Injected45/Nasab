@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'helpers.dart';
 import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
+import 'package:nasab_app/screens/branches_view.dart';
 
 void main() {
   Future<void> pumpApp(WidgetTester tester) async {
@@ -48,7 +49,7 @@ void main() {
 
     await tester.tap(find.text('الفروع'));
     await tester.pumpAndSettle();
-    expect(find.text('الشجرة الكاملة للفروع'), findsOneWidget);
+    expect(find.byType(BranchesView), findsOneWidget);
 
     await tester.tap(find.text('القرابة'));
     await tester.pumpAndSettle();

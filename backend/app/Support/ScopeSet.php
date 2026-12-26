@@ -15,6 +15,7 @@ final class ScopeSet
      * @param  array<int, true>  $persons
      * @param  array<int, true>  $marriages
      * @param  list<int>  $above  ids above the ceiling, nearest first, up to كعب
+     * @param  list<int>  $mothersElsewhere  women of the scope with children by a husband outside it
      */
     public function __construct(
         public readonly array $persons,
@@ -23,6 +24,7 @@ final class ScopeSet
         public readonly int $topDepth,
         public readonly bool $throughKaab,
         public readonly array $above,
+        public readonly array $mothersElsewhere = [],
     ) {}
 
     public static function nothing(): self
@@ -60,6 +62,7 @@ final class ScopeSet
             'top_depth' => $this->topDepth,
             'through_kaab' => $this->throughKaab,
             'above' => $this->above,
+            'mothers_elsewhere' => $this->mothersElsewhere,
         ];
     }
 

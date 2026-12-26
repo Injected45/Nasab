@@ -6,6 +6,7 @@ import '../domain/family_card.dart';
 import '../domain/genealogy.dart';
 import '../domain/kinship.dart';
 import '../models/person.dart';
+import 'gem.dart';
 import 'logo.dart';
 
 part 'kinship_card_view.dart';
@@ -85,8 +86,8 @@ class _Sheet extends StatelessWidget {
 }
 
 /// The upward card (owner, 2026-12-10): the person's line from محمد الملقب
-/// برعاص down to him, each generation with its brothers, his mother beside
-/// his father. Same frame, size and sharing as [FamilyCardView].
+/// برعاص down to him, each generation with its brothers, and beside each father
+/// the mother of the next. Same frame, size and sharing as [FamilyCardView].
 class AncestryCardView extends StatelessWidget {
   const AncestryCardView({
     super.key,
@@ -141,6 +142,9 @@ const _father = _Tone(Color(0xFF1B9468), Color(0xFF062E1E), 'الأب');
 const _mother = _Tone(Color(0xFF8A5CC8), Color(0xFF2A0F4C), 'الأم');
 const _son = _Tone(Color(0xFF3683D6), Color(0xFF0A2A57), 'الذكور');
 const _daughter = _Tone(Color(0xFFE0759C), Color(0xFF731B42), 'الإناث');
+
+/// A deceased person whose line ended, on any box ([EndedGem]).
+const _ended = _Tone(Color(0xFFFF1717), Color(0xFFA80008), '');
 const _neutral = _Tone(Color(0xFF8A8172), Color(0xFF2B2720), '');
 
 const _gold = Color(0xFFE2B652);
@@ -652,28 +656,20 @@ class _Bevel extends StatelessWidget {
     padding: EdgeInsets.all(rim),
     child: ClipRRect(
       borderRadius: BorderRadius.circular(math.max(0, radius - rim)),
+      // The polished stone of every box, in its own colours.
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [tone.hi, tone.lo],
-          ),
-        ),
+        key: identical(tone, _ended) ? const Key('ended-gem') : null,
+        decoration: identical(tone, _ended)
+            ? EndedGem(radius: math.max(0, radius - rim), rim: 0, lift: false)
+            : GemDecoration(
+                colors: [tone.hi, tone.lo],
+                radius: math.max(0, radius - rim),
+                rim: 0,
+                lift: false,
+              ),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Glossy top half and a darker lower edge: the raised look.
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x55FFFFFF), Color(0x14FFFFFF), Color(0x00FFFFFF), Color(0x33000000)],
-                  stops: [0, 0.45, 0.52, 1],
-                ),
-              ),
-            ),
             child,
             if (mourning > 0) Positioned.fill(child: _MourningRibbon(reach: mourning)),
           ],
@@ -801,7 +797,6 @@ class _PersonCard extends StatelessWidget {
     required this.name,
     this.big = false,
     this.showMedal = true,
-    this.large = false,
     this.deceased = false,
     this.emblem = false,
   });
@@ -812,83 +807,103 @@ class _PersonCard extends StatelessWidget {
   final bool emblem;
   final bool deceased;
 
-  /// A wife standing beside her husband: as big as his card, so her name is too.
-  final bool large;
 
   final _Tone tone;
   final String role;
   final String name;
   final bool big;
 
+  static const _shadow = [Shadow(color: Color(0x99000000), blurRadius: 4, offset: Offset(0, 1.5))];
+
+  static TextStyle _nameStyle(double size) =>
+      TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: Colors.white, height: 1.2, shadows: _shadow);
+
+  /// The largest letters [name] can take in [room], on up to three lines and
+  /// with no word broken (owner, 2026-12-26: «يكون حجم الخط المكتوب مناسب مع
+  /// حجم الحاوية»).
+  static double _fitting(BuildContext context, String name, Size room, double most) {
+    final base = DefaultTextStyle.of(context).style;
+    final words = name.split(' ');
+    bool fits(double size) {
+      final style = base.merge(_nameStyle(size));
+      final text = TextPainter(
+        text: TextSpan(text: name, style: style),
+        textDirection: TextDirection.rtl,
+        maxLines: 3,
+      )..layout(maxWidth: room.width);
+      var ok = text.height <= room.height && !text.didExceedMaxLines;
+      text.dispose();
+      for (final word in ok ? words : const <String>[]) {
+        final one = TextPainter(text: TextSpan(text: word, style: style), textDirection: TextDirection.rtl)..layout();
+        ok = ok && one.width <= room.width;
+        one.dispose();
+      }
+      return ok;
+    }
+
+    var lo = 6.0, hi = math.max(6.0, most);
+    if (fits(hi)) return hi;
+    for (var i = 0; i < 7; i++) {
+      final mid = (lo + hi) / 2;
+      fits(mid) ? lo = mid : hi = mid;
+    }
+    return lo;
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final medal = big ? 52.0 : (large ? 46.0 : 38.0);
-    final ribbon = deceased ? (big ? 30.0 : 24.0) : 0.0;
-    final side = big ? 10.0 : 7.0;
-    return _Bevel(
-      tone: tone,
-      radius: big ? 22 : 18,
-      rim: big ? 3 : 2.4,
-      lift: big ? 1.3 : 1,
-      mourning: ribbon,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(start: side, end: side, top: 5, bottom: 5),
-        // A short card (a large family, see _TreeLayout._compact) shrinks its
-        // medallion and its role line to its height.
-        child: LayoutBuilder(builder: (context, box) => Row(
-          children: [
-            if (showMedal) ...[
-              _Medallion(name, tone, math.min(medal, box.maxHeight), emblem: emblem),
-              SizedBox(width: big ? 10 : 7),
-            ],
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (role.isNotEmpty)
-                    Text(
-                      role,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: math.min(big ? 13.5 : 11.5, box.maxHeight * 0.3),
-                        fontWeight: FontWeight.w700,
-                        color: _gold,
-                        height: 1.25,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, outer) {
+      final rim = big ? 3.0 : 2.4;
+      final side = big ? 10.0 : 7.0;
+      final h = outer.maxHeight - 2 * rim - 8, w = outer.maxWidth - 2 * rim - 2 * side;
+      // The same order on every card, so that they match: the medallion, the
+      // role in small letters, and the rest for the name.
+      final medal = showMedal ? math.min(h * 0.62, w * 0.2) : 0.0;
+      final roleSize = (h * 0.24).clamp(7.0, 14.0);
+      final roleW = role.isEmpty ? 0.0 : roleSize * 2.8;
+      final room = Size(
+        math.max(1, w - (medal > 0 ? medal + 6 : 0) - (roleW > 0 ? roleW + 5 : 0)),
+        math.max(1, h),
+      );
+      final size = _fitting(context, name, room, h * 0.68);
+      return _Bevel(
+        tone: tone,
+        radius: big ? 22 : 18,
+        rim: rim,
+        lift: big ? 1.3 : 1,
+        mourning: deceased ? (h * 0.3).clamp(14.0, big ? 30.0 : 24.0) : 0,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: side, vertical: 4),
+          child: Row(
+            children: [
+              if (medal > 0) ...[_Medallion(name, tone, medal, emblem: emblem), const SizedBox(width: 6)],
+              if (roleW > 0) ...[
+                SizedBox(
+                  width: roleW,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    // Two words go one over the other: «الزوجة» over «الأولى».
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: roleSize * 3.1),
+                      child: Text(
+                        role,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: roleSize, fontWeight: FontWeight.w700, color: _goldLight, height: 1.25),
                       ),
                     ),
-                  Flexible(
-                    child: LayoutBuilder(
-                      builder: (context, c) {
-                        final text = Text(
-                          name,
-                          maxLines: big ? 1 : null,
-                          softWrap: !big,
-                          style: TextStyle(
-                            fontSize: big ? 23 : (large ? 20 : 15),
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            height: 1.25,
-                            shadows: const [Shadow(color: Color(0x99000000), blurRadius: 4, offset: Offset(0, 1.5))],
-                          ),
-                        );
-                        // A long name is made smaller, never cut.
-                        return FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerStart,
-                          child: big ? text : SizedBox(width: c.maxWidth, child: text),
-                        );
-                      },
-                    ),
                   ),
-                ],
+                ),
+                const SizedBox(width: 5),
+              ],
+              Expanded(
+                child: Text(name, textAlign: TextAlign.center, maxLines: 3, style: _nameStyle(size)),
               ),
-            ),
-          ],
-        )),
-      ),
-    );
-  }
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// A child: a small raised capsule with a medallion and the name.
@@ -912,7 +927,7 @@ class _ChildChip extends StatelessWidget {
       // A narrow chip gives the whole width to the name, so it stays readable.
       final medal = c.maxWidth >= 120;
       // Across the rounded left end, clear of the name.
-      final ribbon = deceased ? h * 0.6 : 0.0;
+      final ribbon = deceased ? math.min(h * 0.6, c.maxWidth * 0.42) : 0.0;
       return _Bevel(
         tone: tone,
         radius: h / 2,
@@ -921,8 +936,11 @@ class _ChildChip extends StatelessWidget {
         mourning: ribbon,
         child: Padding(
           padding: EdgeInsetsDirectional.only(
-            start: medal ? 3 : h * 0.3,
-            end: deceased ? h * 0.42 : (medal ? h * 0.32 : h * 0.3),
+            // By the width too, so that a tall narrow chip leaves its name room.
+            start: medal ? 3 : math.min(h * 0.3, c.maxWidth * 0.09),
+            end: deceased
+                ? math.min(h * 0.42, c.maxWidth * 0.2)
+                : math.min(h * 0.3, c.maxWidth * (medal ? 0.12 : 0.09)),
           ),
           child: Row(
             children: [
@@ -933,12 +951,11 @@ class _ChildChip extends StatelessWidget {
               Expanded(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: medal ? AlignmentDirectional.centerStart : Alignment.center,
                   child: Text(
                     name,
                     maxLines: 1,
                     style: TextStyle(
-                      fontSize: h * 0.56,
+                      fontSize: h * 0.62,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                       height: 1.2,
@@ -969,17 +986,11 @@ class _GroupPill extends StatelessWidget {
 
   // The text grows with the pill (15 on a pill 30 high).
   Widget _pill(double h) => Container(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(h / 2),
-      gradient: const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xFFFBE7A0), Color(0xFFDDAE45), Color(0xFFB5821E)],
-      ),
-      boxShadow: const [
-        BoxShadow(color: Color(0x99000000), blurRadius: 8, offset: Offset(0, 4)),
-      ],
-      border: Border.all(color: const Color(0xFF7A5208), width: 0.8),
+    decoration: GemDecoration(
+      colors: const [Color(0xFFFBE7A0), Color(0xFFDDAE45), Color(0xFFB5821E)],
+      radius: h / 2,
+      rim: 0.8,
+      rimColor: const Color(0xFF7A5208),
     ),
     padding: const EdgeInsets.symmetric(horizontal: 8),
     child: FittedBox(
@@ -1101,13 +1112,15 @@ class _TreeLayout {
   /// in a small box above him, so a tap goes up to the family he was born in
   /// (owner, 2026-12-10: «اجعل بطاقة الأسرة تعرض الأب لأصعد إليه بالضغط»).
   /// No box for a name above كعب (owner, 2026-12-19).
+  /// Beside the father, joined by the rings, the mother (owner, 2026-12-26), so
+  /// that of a man's several wives it is clear whose child this is.
   void _parentOnTop() {
     final m = card.main;
     final up = g.byId(m.fatherId) ?? g.byId(m.motherId);
     if (up == null || g.isAboveKaab(up.id)) return;
     final width = w;
     final mainRect = items.firstWhere((it) => it.who?.id == m.id).rect;
-    final h = 30.0 * math.min(k, 1.3);
+    final h = 36.0 * math.min(k, 1.3);
     final dy = h + _drop;
     // Everything moves down to make room.
     for (var i = 0; i < items.length; i++) {
@@ -1129,26 +1142,53 @@ class _TreeLayout {
     final label = up.gender == Gender.female
         ? (her ? 'والدتها' : 'والدته')
         : (her ? 'والدها' : 'والده');
-    final cw = math.min(width * 0.6, 150 + 30 * k);
     final x = mainRect.center.dx;
-    final left = (x - cw / 2).clamp(0.0, width - cw);
-    _put(
-      Rect.fromLTWH(left, 0, cw, h),
-      _ChildChip(
-        '$label ${g.nameOf(up)}',
-        up.gender == Gender.female ? _mother : _father,
-        deceased: !up.isAlive,
-        medal: up.firstName,
-      ),
-      up,
+    final box = _ChildChip(
+      '$label ${g.nameOf(up)}',
+      up.gender == Gender.female ? _mother : _father,
+      deceased: !up.isAlive,
+      medal: up.firstName,
     );
-    lines.add([Offset(x, h), Offset(x, mainRect.top + dy)]);
+    final mother = up.gender == Gender.female ? null : motherOnCard(g, m);
+    if (mother == null) {
+      final cw = math.min(width * 0.6, 150 + 30 * k);
+      final left = (x - cw / 2).clamp(0.0, width - cw);
+      _put(Rect.fromLTWH(left, 0, cw, h), box, up);
+      lines.add([Offset(x, h), Offset(x, mainRect.top + dy)]);
+      return;
+    }
+    // Side by side across the width; the longer name gets the wider box.
+    const gap = 30.0;
+    final ofFamily = isFamilyDaughter(mother.record);
+    final herName = ofFamily ? mother.record!.firstName : mother.name;
+    final his = g.nameOf(up).length + 6, hers = herName.length + 7;
+    final fw = (width - gap) * (his / (his + hers)).clamp(0.36, 0.6);
+    final father = Rect.fromLTWH(width - fw, 0, fw, h);
+    final wife = Rect.fromLTWH(0, 0, width - gap - fw, h);
+    _put(father, box, up);
+    _putWife(
+      wife,
+      _ChildChip(
+        '${her ? 'والدتها' : 'والدته'} $herName',
+        _mother,
+        deceased: mother.record != null && !mother.record!.isAlive,
+        medal: herName,
+        emblem: ofFamily,
+      ),
+      (marriage: mother.marriage, record: mother.record, name: herName),
+    );
+    final ring = Offset((wife.right + father.left) / 2, h / 2);
+    final midY = h + _drop / 2;
+    lines
+      ..add([Offset(wife.right, h / 2), Offset(father.left, h / 2)])
+      ..add([ring, Offset(ring.dx, midY), Offset(x, midY), Offset(x, mainRect.top + dy)]);
+    rings.add(ring);
   }
 
   /// The upward card: one row per generation from برعاص down to the person.
   /// The man on the line stands in a column on the right, joined to the next
   /// by the gold trunk; his brothers hang to the left under a heading, and the
-  /// mother stands beside the father, joined by the rings.
+  /// mother of the next one stands beside him, joined by the rings.
   static _TreeLayout ancestry(AncestryCard a, Genealogy g, {double k = 1, double w = width, double sp = 1}) {
     final l = _TreeLayout._(FamilyCard(main: a.main, branches: const []), g, k, w, sp);
     if (a.lineOnly) {
@@ -1174,7 +1214,7 @@ class _TreeLayout {
       final tone = i == last
           ? (x.gender == Gender.female ? _daughter : _son)
           : (x.gender == Gender.female ? _mother : _father);
-      _put(r, _ChildChip(name, tone, deceased: !x.isAlive), x);
+      _put(r, _ChildChip(name, _toneFor(x, tone), deceased: !x.isAlive), x);
       if (i > 0) lines.add([Offset(w / 2, y - gap), Offset(w / 2, y)]);
       y += h + gap;
     }
@@ -1232,7 +1272,7 @@ class _TreeLayout {
           final row = n ~/ per, col = n % per;
           final r = Rect.fromLTWH(width - (col + 1) * cw - col * runGap, y + row * rowStep, cw, h);
           final x = a.levels[i + n].person;
-          _put(r, _ChildChip(nameOf(x, i + n), toneOf(x, i + n), deceased: !x.isAlive), x);
+          _put(r, _ChildChip(nameOf(x, i + n), _toneFor(x, toneOf(x, i + n)), deceased: !x.isAlive), x);
           if (before == null) {
             join(r.center.dx, r.top);
           } else if (col == 0) {
@@ -1260,7 +1300,7 @@ class _TreeLayout {
       final isMain = i == last, isTop = i == 0, isFather = i == last - 1;
       final boxH = (isMain || isTop ? 46.0 : 38.0) * math.min(k, 1.5);
       final r = Rect.fromLTWH(chainX, y, chainW, boxH);
-      _put(r, _ChildChip(nameOf(x, i), toneOf(x, i), deceased: !x.isAlive), x);
+      _put(r, _ChildChip(nameOf(x, i), _toneFor(x, toneOf(x, i)), deceased: !x.isAlive), x);
       join(trunkX, r.top);
       prev = Offset(trunkX, r.bottom);
 
@@ -1277,13 +1317,10 @@ class _TreeLayout {
           deceased: mate != null && !mate.isAlive,
           emblem: lv.partnerFromFamily,
         );
-        // His mother leads where a wife on the family card does (_putSpouse).
         if (x.gender == Gender.female) {
           _put(mr, chip, mate);
-        } else if (lv.partnerFromFamily) {
-          _put(mr, chip, _parentOf(mate!));
         } else {
-          items.add(_Placed(mr, chip, null, (marriage: lv.partnerMarriage, record: mate, name: partnerName)));
+          _putWife(mr, chip, (marriage: lv.partnerMarriage, record: mate, name: partnerName));
         }
         lines.add([Offset(mr.right, mr.center.dy), Offset(r.left, mr.center.dy)]);
         rings.add(Offset((mr.right + r.left) / 2, mr.center.dy));
@@ -1324,7 +1361,7 @@ class _TreeLayout {
           final s = sibs[m];
           _put(
             Rect.fromLTWH(sideW - (col + 1) * cw - col * colGap, top + row * (_chipH + _chipGap), cw, _chipH),
-            _ChildChip(g.nameOf(s), s.gender == Gender.female ? _daughter : _son, deceased: !s.isAlive),
+            _ChildChip(g.nameOf(s), _toneFor(s, s.gender == Gender.female ? _daughter : _son), deceased: !s.isAlive),
             s,
           );
         }
@@ -1336,11 +1373,14 @@ class _TreeLayout {
     height = y - rowGap;
   }
 
+  /// [tone], or the ruby of a deceased person whose line ended.
+  _Tone _toneFor(Person? p, _Tone tone) => p != null && g.hasEnded(p) ? _ended : tone;
+
   _Tone get _mainTone => card.mainIsFemale ? _mother : _father;
   _Tone get _spouseTone => card.mainIsFemale ? _father : _mother;
 
   Widget _mainCard() => _PersonCard(
-    tone: _mainTone,
+    tone: _toneFor(card.main, _mainTone),
     role: card.mainIsFemale ? 'الأم' : 'الأب',
     name: g.nameOf(card.main),
     big: true,
@@ -1356,7 +1396,7 @@ class _TreeLayout {
     'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر',
   ];
 
-  Widget _spouseCard(FamilyBranch b, {bool large = false}) {
+  Widget _spouseCard(FamilyBranch b) {
     if (b.unclassified) {
       return _PersonCard(tone: _neutral, role: '', name: FamilyCard.unclassifiedTitle, showMedal: false);
     }
@@ -1366,8 +1406,7 @@ class _TreeLayout {
     final ord = card.mainIsFemale ? _masc : _fem;
     final role = !several ? base : (i < ord.length ? '$base ${ord[i]}' : '$base ${i + 1}');
     return _PersonCard(
-      large: large,
-      tone: _spouseTone,
+      tone: _toneFor(b.spouse, _spouseTone),
       role: role,
       name: b.shownSpouseName!.isEmpty ? '—' : b.shownSpouseName!,
       // Only a spouse with her own record has a known life status.
@@ -1384,11 +1423,16 @@ class _TreeLayout {
   /// stood); for a wife from outside, what is written about her.
   Person? _parentOf(Person p) => g.byId(p.fatherId) ?? g.byId(p.motherId);
 
-  void _putSpouse(Rect r, FamilyBranch b, {bool large = false}) {
-    final box = _spouseCard(b, large: large);
+  void _putSpouse(Rect r, FamilyBranch b) {
+    final box = _spouseCard(b);
     if (b.unclassified || card.mainIsFemale) return _put(r, box, b.spouse);
-    if (b.fromFamily) return _put(r, box, _parentOf(b.spouse!));
-    items.add(_Placed(r, box, null, (marriage: b.marriage, record: b.spouse, name: b.shownSpouseName ?? '')));
+    _putWife(r, box, (marriage: b.marriage, record: b.spouse, name: b.shownSpouseName ?? ''));
+  }
+
+  /// The box of a wife or a mother, on either card, leading as [_putSpouse] says.
+  void _putWife(Rect r, Widget box, WifeRef wife) {
+    if (isFamilyDaughter(wife.record)) return _put(r, box, _parentOf(wife.record!));
+    items.add(_Placed(r, box, null, wife));
   }
 
   /// One person on top (with the wife beside him when there is one), and the
@@ -1404,7 +1448,7 @@ class _TreeLayout {
       final mainR = Rect.fromLTWH(width - w, 0, w, h);
       final wifeR = Rect.fromLTWH(0, 0, w, h);
       _put(mainR, _mainCard(), card.main);
-      _putSpouse(wifeR, b, large: true);
+      _putSpouse(wifeR, b);
       lines.add([Offset(wifeR.right, h / 2), Offset(mainR.left, h / 2)]);
       rings.add(Offset(cx, h / 2));
       // The children's line leaves from the rings between husband and wife.
@@ -1563,7 +1607,7 @@ class _TreeLayout {
         lines.add([Offset(railX, m), Offset(chipR, m)]);
         _put(
           Rect.fromLTRB(chipL, m - _chipH / 2, chipR, m + _chipH / 2),
-          _ChildChip(g.nameOf(kids[i]), tone, deceased: !kids[i].isAlive),
+          _ChildChip(g.nameOf(kids[i]), _toneFor(kids[i], tone), deceased: !kids[i].isAlive),
           kids[i],
         );
       }
@@ -1578,7 +1622,7 @@ class _TreeLayout {
         lines.add([Offset(railX, m), Offset(right ? l : r, m)]);
         _put(
           Rect.fromLTRB(l, m - _chipH / 2, r, m + _chipH / 2),
-          _ChildChip(g.nameOf(kids[i]), tone, deceased: !kids[i].isAlive),
+          _ChildChip(g.nameOf(kids[i]), _toneFor(kids[i], tone), deceased: !kids[i].isAlive),
           kids[i],
         );
       }

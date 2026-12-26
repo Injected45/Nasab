@@ -13,6 +13,7 @@ import 'package:nasab_app/state/family_store.dart';
 import 'package:nasab_app/state/family_view.dart';
 import 'package:nasab_app/state/outbox.dart';
 import 'package:nasab_app/widgets/person_picker.dart';
+import 'package:nasab_app/widgets/page_header.dart';
 
 import 'fakes/fake_auth_api.dart';
 import 'fakes/fake_family_repository.dart';
@@ -163,6 +164,26 @@ void main() {
       expect(find.byKey(const Key('tree-search')), findsNothing, reason: 'the home page has its own');
       await openTab(tester, 'الشجرة');
       expect(find.byKey(const Key('tree-search')), findsOneWidget);
+    });
+
+    // Owner, 2026-12-26: the floating buttons covered the names under them.
+    testWidgets('«بحث» and «الوثائق» are in the header, over nothing; «الشجرة» again goes back up to them', (tester) async {
+      await open(tester);
+      final search = find.byKey(const Key('tree-search')), documents = find.byKey(const Key('tree-documents'));
+      expect(find.byType(FloatingActionButton), findsNothing);
+      for (final b in [search, documents]) {
+        expect(find.ancestor(of: b, matching: find.byType(PageHeader)), findsOneWidget);
+      }
+      // A short screen, so that the small test tree is longer than it.
+      tester.view.physicalSize = const Size(430, 600);
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(search);
+      await tester.drag(find.ancestor(of: search, matching: find.byType(ListView)).first, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(search.evaluate().isEmpty || tester.getTopLeft(search).dy < top.dy, isTrue, reason: 'it moves with the page');
+      await tester.tap(find.text('الشجرة').last);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(search), top);
     });
   });
 

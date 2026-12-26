@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasab_app/domain/genealogy.dart';
+import 'package:nasab_app/screens/person_detail_screen.dart';
 import 'package:nasab_app/screens/tree_screen.dart';
 import 'package:nasab_app/state/ui_memory.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -170,13 +171,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('الفروع'));
     await tester.pumpAndSettle();
-    expect(find.text('كعب'), findsNWidgets(2)); // the fixed button and the row
-    expect(tester.getTopLeft(find.text('كعب').last).dy, lessThan(tester.getTopLeft(find.text('الربيع')).dy));
-    expect(find.text('مرة'), findsOneWidget);
+    // It stands on برعاص's families: كعب is only the fixed button.
+    expect(find.text('كعب'), findsOneWidget);
     expect(find.text('لؤي'), findsNothing);
     expect(find.text('آدم'), findsNothing);
 
-    await tester.tap(find.text('مرة'));
+    final kaab = Genealogy(t.persons, t.marriages).kaab!;
+    openPerson(
+      tester.element(find.byType(TreeScreen)),
+      t.persons.firstWhere((p) => p.firstName == 'مرة' && p.fatherId == kaab.id).id,
+    );
     await tester.pumpAndSettle();
     expect(find.text('مرة كعب'), findsOneWidget); // «سلسلة النسب» on his card
     expect(find.text('1 من كعب'), findsOneWidget); // «الجيل»

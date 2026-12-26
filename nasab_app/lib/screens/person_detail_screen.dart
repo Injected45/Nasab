@@ -154,7 +154,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
               collapseMode: CollapseMode.parallax,
               background: Container(
                 decoration: const BoxDecoration(
-                  gradient: AppColors.heroGradient,
+                  gradient: AppColors.headerGradient,
                   border: Border(
                     bottom: BorderSide(color: AppColors.gold500, width: 2),
                   ),

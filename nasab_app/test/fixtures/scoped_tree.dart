@@ -53,6 +53,14 @@ import 'package:nasab_app/models/tree_scope.dart';
       topDepth: kaab ?? aboveAll.length,
       throughKaab: kaab != null,
       above: kaab == null ? aboveAll : aboveAll.sublist(0, kaab),
+      mothersElsewhere: [
+        for (final id in {
+          for (final p in all)
+            if (!persons.contains(p.id))
+              for (final m in marriages)
+                if (m.id == p.marriageId && persons.contains(m.wifeId)) m.wifeId!,
+        }) id,
+      ]..sort(),
     ),
   );
 }

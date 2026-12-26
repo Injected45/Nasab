@@ -7,7 +7,7 @@ void main() {
   testWidgets(
     'banners: the number opens the branches, anywhere else goes one level up',
     (tester) async {
-      tester.view.physicalSize = const Size(430, 900);
+      tester.view.physicalSize = const Size(430, 780);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
@@ -57,7 +57,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('حسين'), findsNothing); // it did not open its branches
       expect(find.textContaining('طي ما فوق'), findsOneWidget); // the ancestors unfolded
-      expect(tester.getTopLeft(find.text('محمد ﷺ').last).dy, inInclusiveRange(0, 900));
+      expect(tester.getTopLeft(find.text('محمد ﷺ').last).dy, inInclusiveRange(0, 780));
 
       // the number opens the branches
       await tester.ensureVisible(find.byKey(const Key('banner-expand')).last);

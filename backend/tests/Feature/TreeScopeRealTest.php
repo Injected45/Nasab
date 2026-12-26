@@ -108,3 +108,16 @@ it('sends 52 names up to محمد (66) with the branches of أبوفراج, ever
         }
     }
 });
+
+// Owner, 2026-12-26: the app draws a deceased person with no children in red.
+// خديجة (195), a daughter of أبوفراج, has hers by a husband outside the part:
+// her id says so, and none of theirs is sent.
+it('names the daughters whose children are outside his part, by id alone', function () {
+    $scope = app(TreeScope::class)->for(mahdiUpTo(66, 152));
+    expect($scope->mothersElsewhere)->toContain(195)->not->toContain(193);
+    foreach ($scope->mothersElsewhere as $id) {
+        expect($scope->hasPerson($id))->toBeTrue("$id");
+    }
+    $this->actingAs(mahdiUpTo(66, 152), 'sanctum')->getJson('/api/v1/tree/snapshot')
+        ->assertOk()->assertJsonPath('scope.mothers_elsewhere', $scope->mothersElsewhere);
+});

@@ -3,13 +3,18 @@ import 'package:provider/provider.dart';
 
 import '../domain/genealogy.dart';
 import '../models/person.dart';
+import '../state/auth_store.dart';
 import '../state/family_store.dart';
 import '../state/ui_memory.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/gem.dart';
 import '../widgets/page_header.dart';
+import 'documents_screen.dart';
+import 'branches_view.dart';
 import 'person_detail_screen.dart';
 import 'person_chart.dart';
+import 'person_search.dart';
 
 enum TreeView { chart, trunk, lineage, batn, full }
 
@@ -19,6 +24,11 @@ class TreeBackController {
 
   /// True when the tree consumed the back press (it left a sub-view).
   bool handle() => _handler?.call() ?? false;
+
+  VoidCallback? _toTop;
+
+  /// Back up to the header, where «بحث» and «الوثائق» are.
+  void toTop() => _toTop?.call();
 }
 
 class TreeScreen extends StatefulWidget {
@@ -96,17 +106,28 @@ class _TreeScreenState extends State<TreeScreen> {
     UiMemory.setValue('treeScroll', 0.0);
   }
 
-  /// Back inside the tree: any sub-view returns to the default (trunk) view.
+  final _branches = BranchesBack();
+
+  /// Back inside the tree: from a branch to the one before it, then any sub-view
+  /// returns to the default (trunk) view.
   bool _stepBack() {
     if (_view == TreeView.trunk) return false;
+    if (_view == TreeView.full && _branches.handle()) return true;
     _setView(TreeView.trunk);
     return true;
+  }
+
+  void _scrollToTop() {
+    _userScrolled = true;
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
   }
 
   @override
   void initState() {
     super.initState();
     widget.controller?._handler = _stepBack;
+    widget.controller?._toTop = _scrollToTop;
     _anchor = UiMemory.getString('treeAnchor') ?? TreeScreen.defaultAnchor;
     if (_anchor == 'adam') {
       // Builds up to 39 had a button for آدم: a phone left on it opens at the start.
@@ -129,6 +150,7 @@ class _TreeScreenState extends State<TreeScreen> {
   @override
   void dispose() {
     widget.controller?._handler = null;
+    widget.controller?._toTop = null;
     _scroll.dispose();
     super.dispose();
   }
@@ -162,6 +184,8 @@ class _TreeScreenState extends State<TreeScreen> {
   }
   @override
   Widget build(BuildContext context) {
+    final owner = context.select<AuthStore, String?>((a) => a.me?.name) ?? 'نسب برعاص';
+    final ownId = context.select<AuthStore, int?>((a) => a.me?.linkedPersonId);
     final g = context.select<FamilyStore, Genealogy>((s) => s.genealogy);
     final prophet = g.prophet;
     final baras = g.baras;
@@ -189,22 +213,31 @@ class _TreeScreenState extends State<TreeScreen> {
       },
       child: ListView(
         controller: _scroll,
-        padding: const EdgeInsets.only(bottom: 100),
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
           _WithSelected((selected) => PageHeader(
-            title: 'شجرة النسب',
-            // The first tab of a shorter app has nowhere to go back to.
-            onBack: widget.onBack == null && _view == TreeView.trunk
-                ? null
-                : () {
-                    if (!_stepBack()) widget.onBack?.call();
-                  },
-            subtitle: 'المحدد: ${g.nameOf(selected)}',
-            // The five views in one row, then the starts of the chain in one row.
+            // Whose app this is, as the administration registered him (owner,
+            // 2026-12-26).
+            title: owner,
+            titleSize: 24,
+            longTitle: true,
+            // The five views in one row, then the starts of the chain in one row,
+            // then the search and the documents.
             bottom: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _ViewBar(selected: _view, onTap: _setView),
+                _ViewBar(
+                  selected: _view,
+                  onTap: _setView,
+                  // His own name is already beside the logo.
+                  person: selected.id == ownId ? null : g.nameOf(selected),
+                  // The first tab of a shorter app has nowhere to go back to.
+                  onBack: widget.onBack == null && _view == TreeView.trunk
+                      ? null
+                      : () {
+                          if (!_stepBack()) widget.onBack?.call();
+                        },
+                ),
                 if (anchors.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   // Equal heights: a long name shrinks on its line, never breaks.
@@ -215,10 +248,11 @@ class _TreeScreenState extends State<TreeScreen> {
                         for (var i = 0; i < anchors.length; i++) ...[
                           if (i > 0) const SizedBox(width: 6),
                           Expanded(
-                            // The long name gets the room of two, so all three
-                            // read at one size.
-                            flex: anchors[i].$1 == 'baras' ? 2 : 1,
+                            // By the length of the names; the Prophet's ﷺ is
+                            // written larger.
+                            flex: switch (anchors[i].$1) { 'baras' => 9, 'prophet' => 7, _ => 4 },
                             child: _AnchorButton(
+                              prophet: anchors[i].$1 == 'prophet',
                               key: Key('anchor-${anchors[i].$1}'),
                               label: anchors[i].$2,
                               selected:
@@ -232,6 +266,8 @@ class _TreeScreenState extends State<TreeScreen> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 10),
+                const _ToolsRow(),
               ],
             ),
           )),
@@ -253,9 +289,11 @@ class _TreeScreenState extends State<TreeScreen> {
                 person: selected,
                 groups: g.childrenByBatn(selected.id),
               )),
-              TreeView.full => _WithSelected((selected) => _FullTreeView(
+              TreeView.full => _WithSelected((selected) => BranchesView(
                 genealogy: g,
                 selectedId: selected.id,
+                ownId: ownId,
+                back: _branches,
               )),
             },
           ),
@@ -341,9 +379,17 @@ class _LineageView extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Material(
-                        color: i == 0 ? AppColors.emerald100 : AppColors.sand50,
+                        color: Colors.transparent,
                         borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
+                        child: Ink(
+                          decoration: g.hasEnded(chain[i])
+                              ? const EndedGem(pads: false)
+                              : GemDecoration(
+                                  colors: [i == 0 ? AppColors.emerald100 : AppColors.sand50],
+                                  rim: 0,
+                                  pads: false,
+                                ),
+                          child: InkWell(
                           borderRadius: BorderRadius.circular(14),
                           onTap: () {
                             store.select(chain[i].id);
@@ -363,7 +409,9 @@ class _LineageView extends StatelessWidget {
                                           Flexible(
                                             child: Text(
                                               g.nameOf(chain[i]),
-                                              style: AppTheme.naskh(size: 18),
+                                              style: g.hasEnded(chain[i])
+                                                  ? AppTheme.naskh(size: 18, color: Colors.white)
+                                                  : AppTheme.naskh(size: 18),
                                             ),
                                           ),
                                           if (chain[i].isLocked) ...[
@@ -382,7 +430,7 @@ class _LineageView extends StatelessWidget {
                                           style: AppTheme.naskh(
                                             size: 14.5,
                                             weight: FontWeight.w400,
-                                            color: AppColors.ink500,
+                                            color: g.hasEnded(chain[i]) ? Colors.white : AppColors.ink500,
                                           ),
                                         ),
                                       const SizedBox(height: 6),
@@ -417,7 +465,7 @@ class _LineageView extends StatelessWidget {
                               ],
                             ),
                           ),
-                        ),
+                        )),
                       ),
                     ),
                   ),
@@ -455,6 +503,14 @@ class _BatnView extends StatelessWidget {
 class BatnBox extends StatelessWidget {
   const BatnBox({super.key, required this.group});
   final BatnGroup group;
+
+  static Widget _gem(bool ended, Widget chip) =>
+      DecoratedBox(
+        decoration: ended
+            ? const EndedGem(radius: 99, rim: 1.4)
+            : const GemDecoration(colors: [AppColors.emerald100], radius: 99, rim: 0),
+        child: chip,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -506,180 +562,30 @@ class BatnBox extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   for (final c in list)
-                    ActionChip(
+                    _gem(g.hasEnded(c), ActionChip(
                   avatar: PersonAvatar(c, size: 24),
-                  backgroundColor: AppColors.emerald100,
+                  backgroundColor: Colors.transparent,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   side: BorderSide.none,
                   shape: const StadiumBorder(),
                   label: Text(
                     '${g.nameOf(c)} (${c.birthYear == null ? 'سنة غير محددة' : Person.formatYear(c.birthYear)})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 12.5,
+                      color: g.hasEnded(c) ? Colors.white : null,
+                      shadows: g.hasEnded(c) ? EndedGem.nameShadow : null,
                     ),
                   ),
                   onPressed: () {
                     store.select(c.id);
                     openPerson(context, c.id);
                   },
-                ),
+                )),
                 ],
               ),
             ],
         ],
-      ),
-    );
-  }
-}
-
-/// Descendants tree from كعب and the in-laws' roots, rendered as a flat list so very deep
-/// lineages (the real tree is ~80 generations) neither overflow the row
-/// width nor nest thousands of widgets. The path to the selected person
-/// starts expanded.
-class _FullTreeView extends StatefulWidget {
-  const _FullTreeView({required this.genealogy, required this.selectedId});
-  final Genealogy genealogy;
-  final int selectedId;
-
-  @override
-  State<_FullTreeView> createState() => _FullTreeViewState();
-}
-
-class _FullTreeViewState extends State<_FullTreeView> {
-  static const _maxIndent = 6;
-  final _selectedKey = GlobalKey();
-  late Set<int> _expanded = _initialExpanded();
-
-  Set<int> _initialExpanded() => {
-        for (final p in widget.genealogy.ancestorsOf(widget.selectedId).skip(1)) p.id,
-        for (final r in _roots()) r.id,
-      };
-
-  @override
-  void didUpdateWidget(covariant _FullTreeView old) {
-    super.didUpdateWidget(old);
-    if (old.selectedId != widget.selectedId) {
-      _expanded = {..._expanded, ..._initialExpanded()};
-    }
-  }
-
-  List<Person> _roots() => widget.genealogy.shownRoots;
-
-  /// Visible rows in depth-first order (iterative: no recursion limit).
-  List<(Person, int)> _rows() {
-    final g = widget.genealogy;
-    final out = <(Person, int)>[];
-    final seen = <int>{};
-    final stack = <(Person, int)>[for (final r in _roots().reversed) (r, 0)];
-    while (stack.isNotEmpty) {
-      final (p, depth) = stack.removeLast();
-      if (!seen.add(p.id)) continue;
-      out.add((p, depth));
-      if (_expanded.contains(p.id)) {
-        for (final c in g.childrenOf(p.id).reversed) {
-          stack.add((c, depth + 1));
-        }
-      }
-    }
-    return out;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = _rows();
-    return SectionCard(
-      title: 'الشجرة الكاملة للفروع',
-      icon: Icons.park_rounded,
-      padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ActionChip(
-                  avatar: const Icon(Icons.unfold_less_rounded, size: 18),
-                  label: Text('طي الكل', style: AppTheme.naskh(size: 15)),
-                  onPressed: () => setState(
-                    () => _expanded = {for (final r in _roots()) r.id},
-                  ),
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.my_location_rounded, size: 18),
-                  label: Text('المحدد', style: AppTheme.naskh(size: 15)),
-                  onPressed: () {
-                    setState(() => _expanded = _initialExpanded());
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      final c = _selectedKey.currentContext;
-                      if (c == null || !c.mounted) return;
-                      Scrollable.ensureVisible(
-                        c,
-                        alignment: 0.3,
-                        duration: const Duration(milliseconds: 350),
-                        curve: Curves.easeInOut,
-                      );
-                    });
-                  },
-                ),
-              ],
-            ),
-          ),
-          for (final (p, depth) in rows) _row(context, p, depth),
-        ],
-      ),
-    );
-  }
-
-  Widget _row(BuildContext context, Person p, int depth) {
-    final kids = widget.genealogy.childrenOf(p.id).length;
-    final open = _expanded.contains(p.id);
-    final isSelected = p.id == widget.selectedId;
-    final indent = (depth < _maxIndent ? depth : _maxIndent) * 14.0;
-    return InkWell(
-      key: isSelected ? _selectedKey : null,
-      onTap: () {
-        context.read<FamilyStore>().select(p.id);
-        openPerson(context, p.id);
-      },
-      child: Container(
-        margin: EdgeInsetsDirectional.only(start: indent),
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-        decoration: depth == 0
-            ? null
-            : const BoxDecoration(border: BorderDirectional(start: BorderSide(color: AppColors.gold500, width: 1.5))),
-        child: Row(
-          children: [
-            PersonAvatar(p, size: 32, highlighted: isSelected),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                p.firstName,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: isSelected ? AppColors.emerald800 : AppColors.ink900,
-                ),
-              ),
-            ),
-            // Deep rows stop indenting; the generation number keeps the place.
-            if (depth >= _maxIndent) ...[
-              PillBadge('ج $depth', tone: BadgeTone.gold),
-              const SizedBox(width: 4),
-            ],
-            if (kids > 0) ...[
-              PillBadge('$kids', tone: BadgeTone.neutral),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: open ? 'طي' : 'توسيع',
-                icon: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded),
-                onPressed: () => setState(() => open ? _expanded.remove(p.id) : _expanded.add(p.id)),
-              ),
-            ] else
-              const SizedBox(width: 40),
-          ],
-        ),
       ),
     );
   }
@@ -692,23 +598,77 @@ class _AnchorButton extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.prophet = false,
   });
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
+  /// The Prophet's ﷺ, unlike any other (owner, 2026-12-26): the lapis blue and
+  /// gold of his banner, chosen or not.
+  final bool prophet;
+
+  Widget _prophetButton() => DecoratedBox(
+    // Chosen: a halo of gold around it, and a wider rim.
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(22),
+      boxShadow: selected ? [BoxShadow(color: AppColors.gold400.withValues(alpha: 0.75), blurRadius: 10)] : null,
+    ),
+    child: Material(
+      color: Colors.transparent,
+      child: Ink(
+        decoration: GemDecoration(
+          colors: const [Color(0xFF1F6FB0), Color(0xFF0B2F52), Color(0xFF06192A)],
+          radius: 22,
+          rim: selected ? 3 : 1.6,
+          pads: false,
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: AppTheme.naskh(
+                    size: 20,
+                    weight: FontWeight.w800,
+                    color: const Color(0xFFFFE9A8),
+                    height: 1.3,
+                  ).copyWith(shadows: const [Shadow(color: Color(0xCC020A14), blurRadius: 3, offset: Offset(0, 1.2))]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (prophet) return _prophetButton();
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
-      side: BorderSide(
-        color: AppColors.gold400.withValues(alpha: selected ? 0 : 0.45),
-      ),
     );
+    // Raised like the boxes of the branches (owner, 2026-12-26): green, and
+    // gold when chosen.
     return Material(
-      color: selected ? AppColors.gold500 : Colors.white.withValues(alpha: 0.08),
+      color: Colors.transparent,
       shape: shape,
-      child: InkWell(
+      child: Ink(
+        decoration: GemDecoration(
+          colors: selected
+              ? const [AppColors.gold500]
+              : const [Color(0xFF1E8A64), AppColors.emerald700, AppColors.emerald900],
+          radius: 12,
+          pads: false,
+        ),
+        child: InkWell(
         customBorder: shape,
         onTap: onTap,
         child: Padding(
@@ -729,16 +689,63 @@ class _AnchorButton extends StatelessWidget {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }
 
-/// The five views of the tree tab, side by side in one bar.
+/// «بحث» and «الوثائق» in the header (owner, 2026-12-26: floating over the page
+/// they covered the names under them): part of the page, over nothing.
+class _ToolsRow extends StatelessWidget {
+  const _ToolsRow();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tool(String key, String label, IconData icon, Widget Function() page) => Expanded(
+      child: OutlinedButton.icon(
+        key: Key(key),
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page())),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.gold400,
+          backgroundColor: Colors.white.withValues(alpha: 0.08),
+          side: BorderSide(color: AppColors.gold400.withValues(alpha: 0.45)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          minimumSize: const Size(0, 44),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        icon: Icon(icon, size: 20),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: AppTheme.naskh(size: 15, weight: FontWeight.w800, color: AppColors.gold400, height: 1.3),
+          ),
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        tool('tree-search', 'بحث', Icons.search_rounded, () => const TreeSearchScreen()),
+        const SizedBox(width: 6),
+        tool('tree-documents', 'الوثائق', Icons.history_edu_rounded, () => const DocumentsScreen()),
+      ],
+    );
+  }
+}
+
+/// The five views of the tree tab, side by side in one bar, under its title.
 class _ViewBar extends StatelessWidget {
-  const _ViewBar({required this.selected, required this.onTap});
+  const _ViewBar({required this.selected, required this.onTap, required this.person, this.onBack});
   final TreeView selected;
+
+  /// The name the views are about, when it is not the account's own.
+  final String? person;
   final ValueChanged<TreeView> onTap;
+
+  /// Here and not beside the logo, so that the name has the whole line.
+  final VoidCallback? onBack;
 
   static const _views = [
     (TreeView.trunk, 'السلسلة', Icons.link_rounded),
@@ -757,17 +764,42 @@ class _ViewBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.gold400.withValues(alpha: 0.35)),
       ),
-      child: Row(
+      child: Column(
         children: [
-          for (final (v, label, icon) in _views)
-            Expanded(
-              child: _ViewTab(
-                label: label,
-                icon: icon,
-                selected: selected == v,
-                onTap: () => onTap(v),
-              ),
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(10, onBack == null ? 4 : 0, onBack == null ? 10 : 0, onBack == null ? 6 : 0),
+            child: Row(
+              children: [
+                Text('شجرة النسب', maxLines: 1, style: AppTheme.brand(context, size: 19)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: person == null ? const SizedBox.shrink() : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Text(
+                      'المحدد: $person',
+                      maxLines: 1,
+                      style: const TextStyle(color: Color(0xFFD6EBE2), fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                if (onBack != null) ...[const SizedBox(width: 4), HeaderBackButton(onPressed: onBack!)],
+              ],
             ),
+          ),
+          Row(
+            children: [
+              for (final (v, label, icon) in _views)
+                Expanded(
+                  child: _ViewTab(
+                    label: label,
+                    icon: icon,
+                    selected: selected == v,
+                    onTap: () => onTap(v),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -793,12 +825,15 @@ class _ViewTab extends StatelessWidget {
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? AppColors.gold500 : Colors.transparent,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: Padding(
+          child: Ink(
+            decoration: selected
+                ? const GemDecoration(colors: [AppColors.gold500], radius: 12, rim: 0, lift: false)
+                : null,
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 7),
             child: Column(
               mainAxisSize: MainAxisSize.min,

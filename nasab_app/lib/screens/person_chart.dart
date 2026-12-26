@@ -12,6 +12,7 @@ import '../state/family_store.dart';
 import '../state/ui_memory.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/gem.dart';
 import 'person_detail_screen.dart';
 
 /// A one-person family chart, drawn like a printed nasab poster: the person
@@ -109,7 +110,7 @@ class PersonChartView extends StatelessWidget {
 
     Widget person_(Person x, _Tone tone, {String? text}) => _Box(
       text: text ?? g.nameOf(x),
-      tone: tone,
+      tone: _Tone.of(g, x, tone),
       onTap: () => center(x),
       onLongPress: () => openPerson(context, x.id),
     );
@@ -294,6 +295,7 @@ class PersonChartView extends StatelessWidget {
           name: g.nameOf(p),
           nasab: g.shownNasabOf(p.id, limit: 5).substring(g.nameOf(p).length).trim(),
           nickname: p.nickname,
+          ended: g.hasEnded(p),
           onOpen: () => openPerson(context, p.id),
         ),
         if (link != null)
@@ -419,7 +421,7 @@ class PersonChartView extends StatelessWidget {
               text: g.nameOf(x),
               subtitle: x.nickname,
               tone: i == 0
-                  ? _sons
+                  ? _Tone.of(g, x, _sons)
                   : (isProphet
                         ? _prophetTone
                         : (viaMother ? _maternal : _paternal)),
@@ -502,9 +504,26 @@ class PersonChartView extends StatelessWidget {
 }
 
 class _Tone {
-  const _Tone(this.fill, this.edge);
+  const _Tone(this.fill, this.edge, {this.ink = AppColors.ink900, this.softInk = AppColors.ink700});
   final Color fill;
   final Color edge;
+
+  /// The name, and the line under it.
+  final Color ink;
+  final Color softInk;
+
+  /// [tone], or bright red for a deceased person whose line ended
+  /// ([Genealogy.endedLines]).
+  static _Tone of(Genealogy g, Person p, _Tone tone) => g.hasEnded(p) ? _ended : tone;
+  static const _ended = _Tone(AppColors.endedRed, AppColors.gold500, ink: Colors.white, softInk: Colors.white);
+
+  bool get _isEnded => identical(this, _ended);
+  List<Shadow>? get shadows => _isEnded ? EndedGem.nameShadow : null;
+
+  /// The box in this colour, its size unchanged.
+  GemDecoration get gem => _isEnded
+      ? const EndedGem(pads: false)
+      : GemDecoration(colors: [fill], rimColor: edge, pads: false);
 }
 
 /// The person at the top of the chart: dark plate with a gold edge.
@@ -513,8 +532,12 @@ class _RootBox extends StatelessWidget {
     required this.name,
     required this.nasab,
     this.nickname,
+    this.ended = false,
     required this.onOpen,
   });
+
+  /// Red ground: [Genealogy.endedLines].
+  final bool ended;
   final String name;
   final String nasab;
   final String? nickname;
@@ -527,18 +550,9 @@ class _RootBox extends StatelessWidget {
       borderRadius: BorderRadius.circular(22),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: const Color(0xFF101713),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: AppColors.gold500, width: 2.5),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x33000000),
-              blurRadius: 8,
-              offset: Offset(0, 3),
-            ),
-          ],
-        ),
+        decoration: ended
+            ? const EndedGem(radius: 22, rim: 2.5)
+            : const GemDecoration(colors: [Color(0xFF101713)], radius: 22, rim: 2.5),
         child: Column(
           children: [
             Text(
@@ -601,11 +615,7 @@ class _Branch extends StatelessWidget {
                   horizontal: 18,
                   vertical: 7,
                 ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF101713),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.gold500, width: 2),
-                ),
+                decoration: const GemDecoration(colors: [Color(0xFF101713)], radius: 16, rim: 2),
                 child: Text(
                   title,
                   style: AppTheme.naskh(size: 19, color: Colors.white),
@@ -628,11 +638,7 @@ class _SubHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-    decoration: BoxDecoration(
-      color: const Color(0xFFE9E0FF),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFF8D6BD9)),
-    ),
+    decoration: const GemDecoration(colors: [Color(0xFFE9E0FF)], radius: 12, rim: 1, rimColor: Color(0xFF8D6BD9)),
     child: Text(text, style: AppTheme.naskh(size: 16)),
   );
 }
@@ -845,13 +851,10 @@ class _Box extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: tone.fill,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: tone.edge, width: 1.6),
-      ),
-      elevation: 1.5,
-      child: InkWell(
+      color: Colors.transparent,
+      child: Ink(
+        decoration: tone.gem,
+        child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         onLongPress: onLongPress,
@@ -877,9 +880,9 @@ class _Box extends StatelessWidget {
                               textAlign: TextAlign.center,
                               style: AppTheme.naskh(
                                 size: 18,
-                                color: AppColors.ink900,
+                                color: tone.ink,
                                 height: 1.5,
-                              ),
+                              ).copyWith(shadows: tone.shadows),
                             ),
                             if (subtitle != null && subtitle!.isNotEmpty)
                               Text(
@@ -888,7 +891,7 @@ class _Box extends StatelessWidget {
                                 style: AppTheme.naskh(
                                   size: 14.5,
                                   weight: FontWeight.w400,
-                                  color: AppColors.ink700,
+                                  color: tone.softInk,
                                 ),
                               ),
                           ],
@@ -914,9 +917,9 @@ class _Box extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: AppTheme.naskh(
                       size: 18,
-                      color: AppColors.ink900,
+                      color: tone.ink,
                       height: 1.5,
-                    ),
+                    ).copyWith(shadows: tone.shadows),
                   ),
                   if (subtitle != null && subtitle!.isNotEmpty)
                     Text(
@@ -925,7 +928,7 @@ class _Box extends StatelessWidget {
                       style: AppTheme.naskh(
                         size: 14.5,
                         weight: FontWeight.w400,
-                        color: AppColors.ink700,
+                        color: tone.softInk,
                       ),
                     ),
                   ?trailing,
@@ -934,7 +937,7 @@ class _Box extends StatelessWidget {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -959,7 +962,7 @@ class FullChainView extends StatefulWidget {
 }
 
 /// «8 أسماء», «36 اسمًا»: the noun follows the number.
-String _namesCount(int n) => switch (n % 100) {
+String namesCount(int n) => switch (n % 100) {
   _ when n == 1 => 'اسم واحد',
   _ when n == 2 => 'اسمان',
   >= 3 && <= 10 => '$n أسماء',
@@ -1139,7 +1142,7 @@ class _FullChainViewState extends State<FullChainView> {
                   ),
                   label: Text(
                     folded
-                        ? 'صعود: أجداد $anchorName حتى ${g.nameOf(root)} (${_namesCount(anchorAt)})'
+                        ? 'صعود: أجداد $anchorName حتى ${g.nameOf(root)} (${namesCount(anchorAt)})'
                         : 'طي ما فوق $anchorName',
                     style: AppTheme.naskh(size: 16),
                   ),
@@ -1369,7 +1372,7 @@ class _ChainNodeState extends State<_ChainNode> {
           _Box(
             text: boxText,
             subtitle: boxSub,
-            tone: widget.tone,
+            tone: _Tone.of(g, p, widget.tone),
             fill: widget.uniform,
             maxWidth: widget.uniform ? double.infinity : 260,
             minWidth: widget.uniform ? double.infinity : 190,
@@ -2338,22 +2341,7 @@ class _SectionPlate extends StatelessWidget {
         onTap: onTap,
         child: Ink(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF2A2A26), Color(0xFF050505)],
-            ),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.gold500, width: 2.2),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x55000000),
-                blurRadius: 5,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
+          decoration: const GemDecoration(colors: [Color(0xFF2A2A26), Color(0xFF050505)], radius: 18, rim: 2.2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2399,15 +2387,7 @@ class _MiniPlate extends StatelessWidget {
     alignment: AlignmentDirectional.centerStart,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF2A2A26), Color(0xFF050505)],
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.gold500, width: 1.8),
-      ),
+      decoration: const GemDecoration(colors: [Color(0xFF2A2A26), Color(0xFF050505)], rim: 1.8),
       child: Text(
         text,
         style: AppTheme.naskh(
@@ -2510,6 +2490,7 @@ class _BranchPlatesState extends State<_BranchPlates> {
                             name: sons[i].firstName,
                             fontSize: nameSize,
                             count: g.kidsOf(sons[i]).length,
+                            ended: g.hasEnded(sons[i]),
                             selected: sons[i].id == _selected,
                             onTap: () {
                               if (g.kidsOf(sons[i]).isEmpty) {
@@ -2624,6 +2605,7 @@ class _BranchChip extends StatelessWidget {
     super.key,
     this.wide = false,
     this.colors = const [Color(0xFF17895F), Color(0xFF0A4A35)],
+    this.ended = false,
     this.subtitle,
     required this.name,
     required this.fontSize,
@@ -2632,6 +2614,9 @@ class _BranchChip extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
   });
+
+  /// A deceased person whose line ended: a ruby instead of [colors].
+  final bool ended;
   final bool wide;
   final List<Color> colors;
   final String? subtitle;
@@ -2654,25 +2639,14 @@ class _BranchChip extends StatelessWidget {
           width: wide ? double.infinity : null,
           height: wide ? 86 : 78,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: colors,
-            ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? const Color(0xFFF0CB69) : AppColors.gold500,
-              width: selected ? 3 : 2,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x55000000),
-                blurRadius: 5,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
+          decoration: ended
+              ? const EndedGem(radius: 16, rim: 2)
+              : GemDecoration(
+                  colors: colors,
+                  radius: 16,
+                  rim: selected ? 3 : 2,
+                  rimColor: selected ? const Color(0xFFF0CB69) : null,
+                ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -2683,9 +2657,9 @@ class _BranchChip extends StatelessWidget {
                     name,
                     style: AppTheme.naskh(
                       size: fontSize,
-                      color: const Color(0xFFFFF3C4),
+                      color: ended ? Colors.white : const Color(0xFFFFF3C4),
                       height: 1.3,
-                    ),
+                    ).copyWith(shadows: ended ? EndedGem.nameShadow : null),
                   ),
                 ),
               ),
@@ -2699,9 +2673,9 @@ class _BranchChip extends StatelessWidget {
                     style: AppTheme.naskh(
                       size: 14,
                       weight: FontWeight.w400,
-                      color: Colors.white70,
+                      color: ended ? Colors.white : Colors.white70,
                       height: 1.2,
-                    ),
+                    ).copyWith(shadows: ended ? EndedGem.nameShadow : null),
                   ),
                 ),
               if (count > 0)
@@ -3079,6 +3053,8 @@ class _ArrowTree extends StatelessWidget {
               count: g.kidsOf(node).length,
               selected: selected != null,
               wide: true,
+              // The same red for a son and a daughter, at every level.
+              ended: g.hasEnded(node),
               colors: _shaded(_levelColors(j), node.gender == Gender.female),
               onTap: () {
                 if (!hasKids) {
@@ -3126,11 +3102,7 @@ class _PathStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.gold100,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.gold500),
-      ),
+      decoration: const GemDecoration(colors: [AppColors.gold100], rim: 1, rimColor: AppColors.gold500),
       child: Wrap(
         spacing: 4,
         runSpacing: 4,

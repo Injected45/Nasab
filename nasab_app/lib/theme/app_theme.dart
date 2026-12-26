@@ -18,6 +18,8 @@ abstract final class AppColors {
   static const ink500 = Color(0xFF687B72);
   static const border = Color(0xFFE2DFD5);
   static const orange600 = Color(0xFFEA580C);
+  /// A deceased person with no children on the tree page (owner, 2026-12-26).
+  static const endedRed = Color(0xFFE80000);
   static const danger = Color(0xFFB42318);
   static const dangerBg = Color(0xFFFEF3F2);
 
@@ -25,6 +27,14 @@ abstract final class AppColors {
     begin: Alignment.topRight,
     end: Alignment.bottomLeft,
     colors: [emerald950, emerald800],
+  );
+
+  /// The top of every tab and of the person card: one shade lighter than
+  /// [heroGradient] (owner, 2026-12-26).
+  static const headerGradient = LinearGradient(
+    begin: Alignment.topRight,
+    end: Alignment.bottomLeft,
+    colors: [emerald900, emerald700],
   );
   static const goldGradient = LinearGradient(
     colors: [Color(0xFFF0CB69), Color(0xFFB88824)],

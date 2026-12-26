@@ -112,6 +112,7 @@ void main() {
     final drawn = [
       p,
       g.byId(p.fatherId)!, // his father, above him
+      g.motherOf(p)!, // and beside him his mother
       for (final b in card.branches) ...[if (b.spouse != null) b.spouse!, ...b.sons, ...b.daughters],
     ];
     final deceased = drawn.where((x) => !x.isAlive).length;
@@ -615,7 +616,9 @@ void main() {
       expect(find.text('كاملة'), findsOneWidget);
       expect(find.text('كاملة يونس فضيل محمود الشوبكي'), findsNothing);
       expect(find.text('رابحة عيسى معيوف'), findsOneWidget);
-      expect(find.byKey(const Key('family-emblem')), findsOneWidget);
+      // كاملة, and above him his mother مريم, a daughter of the family too.
+      expect(find.text('والدته مريم'), findsOneWidget);
+      expect(find.byKey(const Key('family-emblem')), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
 
@@ -638,7 +641,8 @@ void main() {
       expect((a.levels[a.levels.length - 2].shownPartnerName, a.levels[a.levels.length - 2].partnerFromFamily), ('كاملة', true));
       await tester.pumpWidget(MaterialApp(home: AncestryCardView(card: a, genealogy: g)));
       expect(find.text('كاملة'), findsOneWidget);
-      expect(find.byKey(const Key('family-emblem')), findsOneWidget);
+      // كاملة beside his father, and مريم beside his grandfather.
+      expect(find.byKey(const Key('family-emblem')), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
   });
@@ -733,11 +737,52 @@ void main() {
       expect(store.genealogy.byId(170)!.firstName, isNotEmpty);
     });
 
+    // Owner, 2026-12-26: «أسرة المبروك والده محمود يفترض تعرض زوجة محمود والتي
+    // هي أم المبروك وهكذا لكل الفروع والأصول».
+    testWidgets('beside «والده محمود» on the card of المبروك, his mother; a tap opens what is written about her', (tester) async {
+      await openOn(tester, 145);
+      expect(find.text('والده محمود'), findsOneWidget);
+      expect(find.text('والدته الشاكة (أدرسية)'), findsOneWidget);
+      expect(find.textContaining('جازية'), findsNothing, reason: 'his father\'s other wives are not his mother');
+      await tester.tap(find.byKey(const ValueKey('card-wife-126')));
+      await tester.pumpAndSettle();
+      expect(find.byType(WifeInfoScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a mother of the family: her name alone, and her father\'s family on a tap', (tester) async {
+      await openOn(tester, 219); // المهدي, a son of عبدالله (205) and كاملة
+      expect(find.text('والدته كاملة'), findsOneWidget);
+      expect(find.byKey(const Key('family-emblem')), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('card-open-170')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(2));
+    });
+
+    test('on the upward card every father has the mother of the next beside him, where she is recorded', () {
+      String? beside(AncestryCard a, int id) =>
+          a.levels.singleWhere((l) => l.person.id == id).shownPartnerName;
+      final a = AncestryCard.of(g, g.byId(219)!)!;
+      expect(beside(a, 205), 'كاملة');
+      expect(beside(a, g.byId(205)!.fatherId!), 'مريم');
+      expect(beside(a, 132), 'خطرية (برعصيه - عريق - مشري)');
+      for (final p in g.persons) {
+        final up = AncestryCard.of(g, p);
+        if (up == null) continue;
+        for (var i = 0; i + 1 < up.levels.length; i++) {
+          final l = up.levels[i];
+          if (l.person.gender == Gender.female) continue;
+          expect(l.partnerName, motherOnCard(g, up.levels[i + 1].person)?.name);
+        }
+      }
+    });
+
     testWidgets('the shared image leads nowhere', (tester) async {
       tester.view.physicalSize = const Size(1320, 2868);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, g.byId(205)!), genealogy: g)));
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, g.byId(145)!), genealogy: g)));
+      expect(find.text('والدته الشاكة (أدرسية)'), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('card-')), findsNothing);
     });
   });

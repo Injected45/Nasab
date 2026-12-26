@@ -49,10 +49,10 @@ FamilyStore memoryStore({
 
 /// The app signed in as [role] (default super admin) over [store]; the
 /// store's intended selection becomes the account's linked person.
-Future<Widget> testApp(FamilyStore store, {String role = 'super_admin'}) async {
+Future<Widget> testApp(FamilyStore store, {String role = 'super_admin', String? name}) async {
   fakeOf(store).role = role;
   final auth = await signedInAuth(
-    me: {...meFor(role), 'linked_person_id': _intendedSelection[store]},
+    me: {...meFor(role), 'name': ?name, 'linked_person_id': _intendedSelection[store]},
   );
   // Most tests walk the chain from برعاص; anchor_buttons_test covers the real default.
   TreeScreen.defaultAnchor = 'baras';
