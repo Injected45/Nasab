@@ -277,11 +277,24 @@ class _BranchSectionState extends State<_BranchSection> {
       onTitleTap: wife == null || proposer ? null : () => setState(() => _notesOpen = !_notesOpen),
       trailing: wife == null
           ? null
-          : IconButton(
-              key: ValueKey('wife-rename-${wife.id}'),
-              tooltip: 'تعديل اسم الزوجة',
-              icon: const Icon(_renameIcon),
-              onPressed: () => _renameWife(context, wife),
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: ValueKey('wife-rename-${wife.id}'),
+                  tooltip: 'تعديل اسم الزوجة',
+                  icon: const Icon(_renameIcon),
+                  onPressed: () => _renameWife(context, wife),
+                ),
+                // Only a wife with no children (owner, 2026-12-26).
+                if (admin && kids.isEmpty)
+                  IconButton(
+                    key: ValueKey('wife-delete-${wife.id}'),
+                    tooltip: 'حذف الزوجة',
+                    icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
+                    onPressed: () => _deleteWife(context, wife),
+                  ),
+              ],
             ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -437,6 +450,33 @@ class _BranchSectionState extends State<_BranchSection> {
     );
     if (name == null || !context.mounted) return;
     final r = await store.renameWife(m, name);
+    if (context.mounted) showToast(context, r.message);
+  }
+
+  Future<void> _deleteWife(BuildContext context, Marriage m) async {
+    final store = context.read<FamilyStore>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('حذف الزوجة «${m.wifeName}»؟'),
+        content: Text(
+          store.wifeRecordGoes(m)
+              ? 'ستُحذف هذه الزوجة من الأسرة، ومعها سجلها، نهائياً. لا يمكن التراجع.'
+              : 'ستُحذف هذه الزوجة من الأسرة نهائياً. لا يمكن التراجع.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('إلغاء')),
+          FilledButton(
+            key: const Key('wife-delete-confirm'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final r = await store.deleteWife(m);
     if (context.mounted) showToast(context, r.message);
   }
 

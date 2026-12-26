@@ -101,6 +101,10 @@ class ApiFamilyRepository implements FamilyRepository {
       _marriage(await api.put('/marriages/$id', data: {...fields, 'version': version}, key: key));
 
   @override
+  Future<String> deleteMarriage(int id, {String? key}) async =>
+      (await api.delete('/marriages/$id', key: key)).json['message'] as String;
+
+  @override
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key}) async {
     final j = (await api.post('/persons/$childId/father', key: key, data: {
       'first_name': name,

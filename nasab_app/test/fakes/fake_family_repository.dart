@@ -12,7 +12,8 @@ import 'package:nasab_app/models/family_event.dart';
 import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
 import 'package:nasab_app/models/suggestion.dart';
-import 'package:nasab_app/state/family_store.dart' show kDocumentsAdminOnly, kWifeDirectOnly;
+import 'package:nasab_app/state/family_store.dart'
+    show kDocumentsAdminOnly, kWifeDeleteAdminOnly, kWifeDirectOnly, kWifeHasChildren;
 
 import '../fixtures/seed_data.dart';
 
@@ -28,6 +29,7 @@ class FakeFamilyRepository implements FamilyRepository {
   final Map<int, int> _personVersion = {};
   final Map<int, int> _marriageVersion = {};
   final List<int> _deleted = [];
+  final List<int> _deletedMarriages = [];
 
   /// Fail the next calls as if offline.
   bool offline = false;
@@ -127,6 +129,14 @@ class FakeFamilyRepository implements FamilyRepository {
     _marriageVersion[m.id] = version;
   }
 
+  /// Simulates another device deleting a marriage.
+  void serverDeleteMarriage(int id) {
+    version++;
+    marriages.remove(id);
+    _deletedMarriages.add(id);
+    _marriageVersion[id] = version;
+  }
+
   void serverDelete(int id) {
     version++;
     persons.remove(id);
@@ -164,8 +174,9 @@ class FakeFamilyRepository implements FamilyRepository {
     return TreeDelta(
       version: version,
       persons: [for (final id in changed) if (persons.containsKey(id)) _row(persons[id]!)],
-      marriages: [for (final e in _marriageVersion.entries) if (e.value > since) marriages[e.key]!],
+      marriages: [for (final e in _marriageVersion.entries) if (e.value > since && marriages.containsKey(e.key)) marriages[e.key]!],
       deletedPersons: [for (final id in _deleted) if (changed.contains(id)) id],
+      deletedMarriages: [for (final id in _deletedMarriages) if ((_marriageVersion[id] ?? 0) > since && !marriages.containsKey(id)) id],
       scope: this.scope,
     );
   }
@@ -514,6 +525,30 @@ class FakeFamilyRepository implements FamilyRepository {
     serverEditMarriage(updated);
     return updated;
   }
+
+  /// As MarriageWriter::delete: a wife with no children, by a super admin;
+  /// her own record goes too when it was hers alone.
+  @override
+  Future<String> deleteMarriage(int id, {String? key}) => _once(key, () async {
+    if (role != 'super_admin') throw const ApiException(403, kWifeDeleteAdminOnly);
+    final m = marriages[id] ?? (throw _noRecord);
+    if (persons.values.any((p) => p.marriageId == id)) {
+      throw const ApiException(422, kWifeHasChildren, fieldErrors: {'marriage': [kWifeHasChildren]});
+    }
+    final w = m.wifeId == null ? null : persons[m.wifeId];
+    final alone = w != null &&
+        w.fatherId == null &&
+        w.motherId == null &&
+        !marriages.values.any((o) => o.id != id && (o.wifeId == w.id || o.husbandId == w.id)) &&
+        !persons.values.any((p) => p.motherId == w.id || p.fatherId == w.id);
+    writes.add({'delete_marriage': id, 'with_record': alone});
+    serverDeleteMarriage(id);
+    if (alone) serverDelete(w.id);
+    for (final r in requests.where((r) => r.payload['marriage_id'] == id || (alone && r.personId == w.id)).toList()) {
+      serverDecide(r.id, approve: false);
+    }
+    return 'تم حذف الزوجة.';
+  });
 
   @override
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key}) => _once(key, () async {

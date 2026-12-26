@@ -25,6 +25,12 @@ class MarriageWriter
     /** What a member may not propose about a wife: her own record, and what is written about her. */
     public const DIRECT_ONLY = 'تعديل معلومات الزوجة وربطها بسجلها متاح للمشرفين والإدارة.';
 
+    /** Deleting a wife, like deleting a name, is the super admin's. */
+    public const DELETE_ADMIN_ONLY = 'حذف الزوجة من صلاحية المشرف العام فقط.';
+
+    /** Only a wife with no children (owner, 2026-12-26). */
+    public const HAS_CHILDREN = 'لا يمكن حذف هذه الزوجة لأن لها أبناء مسجّلين.';
+
     public function __construct(
         private readonly PersonPermissions $perms,
         private readonly MarriageLinkGuard $guard,
@@ -158,6 +164,60 @@ class MarriageWriter
             $this->versions->touch($locked);
             $locked->save();
             $this->audit->log($user, 'person.updated', $locked, before: $before, after: $locked->attributesToArray());
+        });
+    }
+
+    /**
+     * Deletes a wife added by mistake (owner, 2026-12-26: «اجعل الحذف للزوجة
+     * الغير مرتبطة بابناء فقط»): the marriage, if no child hangs on it, and
+     * her own record when it was made for her alone (no parents, no other
+     * husband, no children) — else it would stand in the tree as a root.
+     * Both are soft-deleted, as a branch is; what was proposed about her can
+     * no longer apply. Answers whether her record went too.
+     */
+    public function delete(User $user, Marriage $marriage): bool
+    {
+        if (! $user->isSuperAdmin()) {
+            throw new AuthorizationException(self::DELETE_ADMIN_ONLY);
+        }
+
+        return DB::transaction(function () use ($user, $marriage) {
+            $locked = Marriage::query()->lockForUpdate()->findOrFail($marriage->id);
+            if (Person::query()->where('marriage_id', $locked->id)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['marriage' => self::HAS_CHILDREN]);
+            }
+            $wife = $locked->wife_id === null ? null : Person::query()->lockForUpdate()->find($locked->wife_id);
+            $alone = $wife !== null
+                && $wife->father_id === null && $wife->mother_id === null
+                && ! Marriage::query()->where('id', '!=', $locked->id)
+                    ->where(fn ($q) => $q->where('wife_id', $wife->id)->orWhere('husband_id', $wife->id))->exists()
+                && ! Person::query()->where(fn ($q) => $q->where('mother_id', $wife->id)->orWhere('father_id', $wife->id))->exists();
+
+            $before = $locked->attributesToArray();
+            $this->versions->touch($locked);
+            $locked->save();
+            $locked->delete();
+            $this->audit->log($user, 'marriage.deleted', $locked, before: $before);
+            if ($alone) {
+                $this->versions->touch($wife);
+                $wife->save();
+                $wife->delete();
+                $this->audit->log($user, 'person.deleted', $wife, before: ['wife_of_marriage' => $locked->id]);
+            }
+
+            ChangeRequest::query()
+                ->where('status', ChangeRequestStatus::Pending)
+                ->get()
+                ->filter(fn (ChangeRequest $cr) => (int) ($cr->payload['marriage_id'] ?? 0) === $locked->id
+                    || ($alone && $cr->person_id === $wife->id))
+                ->each(fn (ChangeRequest $cr) => $cr->forceFill([
+                    'status' => ChangeRequestStatus::Rejected,
+                    'reviewed_by' => $user->id,
+                    'reviewed_at' => now(),
+                    'review_note' => 'حُذفت الزوجة من الشجرة.',
+                ])->save());
+
+            return $alone;
         });
     }
 

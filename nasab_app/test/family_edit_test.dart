@@ -951,4 +951,53 @@ void main() {
     expect(find.text('تم إرسال التعديل إلى قائمة الاعتماد المركزي.'), findsOneWidget);
     expect(store.genealogy.byId(son.id)!.firstName, son.firstName);
   });
+
+  // Owner, 2026-12-26: «اجعل الحذف للزوجة الغير مرتبطة بابناء فقط اما اذا ارتبط
+  // بها ابناء فلا يتم الحذف».
+  testWidgets('a wife with no children can be deleted; one with children cannot', (tester) async {
+    await open(tester, 205, moreMarriages: [
+      const Marriage(id: 9001, husbandId: 205, wifeName: 'زوجة بالخطأ', originType: Marriage.outsideLabel, order: 9),
+    ]);
+    final g = store.genealogy;
+    for (final m in g.marriagesOf(205).where((m) => g.childrenOfMarriage(m).isNotEmpty)) {
+      expect(find.byKey(ValueKey('wife-delete-${m.id}')), findsNothing, reason: m.wifeName);
+    }
+
+    await tapKey(tester, const ValueKey('wife-delete-9001'));
+    expect(find.text('حذف الزوجة «زوجة بالخطأ»؟'), findsOneWidget);
+    expect(find.text('ستُحذف هذه الزوجة من الأسرة نهائياً. لا يمكن التراجع.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('wife-delete-confirm')));
+    await tester.pumpAndSettle();
+    expect(repo.writes.last, {'delete_marriage': 9001, 'with_record': false});
+    expect(store.genealogy.marriageById(9001), isNull);
+    expect(find.text('الزوجة: زوجة بالخطأ'), findsNothing);
+    expect(find.text('تم حذف الزوجة.'), findsOneWidget);
+  });
+
+  testWidgets('a wife whose record is hers alone: the dialog says it goes too, and «إلغاء» keeps her', (tester) async {
+    await open(tester, 205, morePersons: [
+      const Person(id: 9100, firstName: 'هند', gender: Gender.female, isAlive: false, stage: 5),
+    ], moreMarriages: [
+      const Marriage(id: 9002, husbandId: 205, wifeName: 'هند', wifeId: 9100, originType: Marriage.outsideLabel, order: 9),
+    ]);
+    await tapKey(tester, const ValueKey('wife-delete-9002'));
+    expect(find.text('ستُحذف هذه الزوجة من الأسرة، ومعها سجلها، نهائياً. لا يمكن التراجع.'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(store.genealogy.marriageById(9002), isNotNull);
+
+    await tapKey(tester, const ValueKey('wife-delete-9002'));
+    await tester.tap(find.byKey(const Key('wife-delete-confirm')));
+    await tester.pumpAndSettle();
+    expect(repo.writes.last, {'delete_marriage': 9002, 'with_record': true});
+    expect(store.genealogy.byId(9100), isNull);
+  });
+
+  testWidgets('a branch supervisor has no delete for a wife', (tester) async {
+    await open(tester, 205, role: 'branch_supervisor', moreMarriages: [
+      const Marriage(id: 9001, husbandId: 205, wifeName: 'زوجة بالخطأ', originType: Marriage.outsideLabel, order: 9),
+    ]);
+    expect(find.byKey(const ValueKey('wife-rename-9001')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wife-delete-9001')), findsNothing);
+  });
 }

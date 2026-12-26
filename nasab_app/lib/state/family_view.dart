@@ -114,6 +114,16 @@ class FamilyView {
           'stage': child.stage,
         });
         persons[child.id] = child.copyWith(fatherId: op.id);
+      case OpKind.deleteMarriage:
+        // As MarriageWriter::delete: her own record goes when it was hers
+        // alone, and what was proposed about her is closed.
+        final wifeId = marriages[op.id]?.wifeId ?? f['wife_id'] as int?;
+        final lonely = wifeId != null && (rows ? lonelyWife(wifeId, op.id) : !persons.containsKey(wifeId));
+        if (rows) {
+          marriages.remove(op.id);
+          if (lonely) persons.remove(wifeId);
+        }
+        requests.removeWhere((r) => r.payload['marriage_id'] == op.id || (lonely && r.personId == wifeId));
       case OpKind.deletePerson:
         _delete({...?(f['known'] as List?)?.cast<int>(), if (rows) ...branchIds(op.id)}, rows: rows);
       case OpKind.mergePerson:
@@ -224,6 +234,19 @@ class FamilyView {
   }
 
   /// Links into the branch from outside it are dropped, not followed.
+  /// Whether the record [wifeId] is the wife of marriage [marriageId] and
+  /// nothing else: no parents, no other marriage, nobody whose parent she is.
+  /// Such a record goes with the marriage; kept, it would stand alone as the
+  /// first name of a line.
+  bool lonelyWife(int wifeId, int marriageId) {
+    final w = persons[wifeId];
+    return w != null &&
+        w.fatherId == null &&
+        w.motherId == null &&
+        !marriages.values.any((m) => m.id != marriageId && (m.wifeId == wifeId || m.husbandId == wifeId)) &&
+        !persons.values.any((p) => p.motherId == wifeId || p.fatherId == wifeId);
+  }
+
   void _delete(Set<int> ids, {required bool rows}) {
     if (rows) {
       persons.removeWhere((id, _) => ids.contains(id));

@@ -51,6 +51,14 @@ class MarriageController extends Controller
             : (new MarriageResource($result))->response();
     }
 
+    /** A wife with no children (super admin); her own record goes with her when it was hers alone. */
+    public function destroy(Request $request, Marriage $marriage): JsonResponse
+    {
+        $withRecord = $this->writer->delete($request->user(), $marriage);
+
+        return response()->json(['message' => 'تم حذف الزوجة.', 'wife_record_deleted' => $withRecord]);
+    }
+
     /** As PersonController's: the app reads the request's id and the message. */
     private static function queued(ChangeRequest $cr, string $message): JsonResponse
     {

@@ -16,6 +16,10 @@ enum OpKind {
   addMarriage(OpRecord.marriage, creates: true),
   updateMarriage(OpRecord.marriage, versioned: true),
 
+  /// A wife with no children (owner, 2026-12-26). `wife_name` names her here;
+  /// `wife_id` is her own record, which goes with her when it was hers alone.
+  deleteMarriage(OpRecord.marriage),
+
   /// A father above `child_id`, who has none.
   addFather(OpRecord.person, creates: true),
 

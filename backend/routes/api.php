@@ -66,6 +66,7 @@ Route::prefix('v1')->group(function () {
         Route::post('persons/{person}/father', [PersonController::class, 'addFather'])->whereNumber('person');
         Route::post('persons/{person}/marriages', [MarriageController::class, 'store'])->whereNumber('person');
         Route::put('marriages/{marriage}', [MarriageController::class, 'update'])->whereNumber('marriage');
+        Route::delete('marriages/{marriage}', [MarriageController::class, 'destroy'])->whereNumber('marriage');
         Route::post('persons/{person}/merge', MergeController::class)->whereNumber('person');
         Route::post('persons/{person}/narration', [NarrationController::class, 'store'])->whereNumber('person');
         Route::delete('persons/{person}/narration', [NarrationController::class, 'destroy'])->whereNumber('person');

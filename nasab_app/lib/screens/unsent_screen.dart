@@ -79,6 +79,8 @@ class _UnsentTile extends StatelessWidget {
         return 'إضافة الزوجة «${f['wife_name']}» إلى ${_name(store, f['husband_id'])}';
       case OpKind.updateMarriage:
         return 'تعديل الزوجة «${store.genealogy.marriageById(op.id)?.wifeName ?? f['wife_name'] ?? '—'}»';
+      case OpKind.deleteMarriage:
+        return 'حذف الزوجة «${f['wife_name'] ?? store.genealogy.marriageById(op.id)?.wifeName ?? '—'}»';
       case OpKind.addFather:
         return 'إضافة «${f['first_name']}» أبًا لـ ${_name(store, f['child_id'])}';
       case OpKind.deletePerson:

@@ -38,6 +38,10 @@ const kProposalSavedOnDevice = 'حُفظ على الجهاز، وسيُرسل ل
 /// What a member may not propose about a wife (the server's MarriageWriter::DIRECT_ONLY).
 const kWifeDirectOnly = 'تعديل معلومات الزوجة وربطها بسجلها متاح للمشرفين والإدارة.';
 
+/// MarriageWriter::DELETE_ADMIN_ONLY and HAS_CHILDREN (owner, 2026-12-26).
+const kWifeDeleteAdminOnly = 'حذف الزوجة من صلاحية المشرف العام فقط.';
+const kWifeHasChildren = 'لا يمكن حذف هذه الزوجة لأن لها أبناء مسجّلين.';
+
 /// Outcome of a UI action: success flag and the Arabic message to show.
 class StoreResult {
   const StoreResult(this.ok, this.message, {this.queued = false});
@@ -941,6 +945,14 @@ class FamilyStore extends ChangeNotifier {
         adminOnly('حذف الأسماء من صلاحية المشرف العام فقط.');
         if (g.byId(op.id) == null) throw gone;
         return false;
+      case OpKind.deleteMarriage:
+        adminOnly(kWifeDeleteAdminOnly);
+        final m = g.marriageById(op.id);
+        if (m == null) throw gone;
+        if (g.childrenOfMarriage(m).isNotEmpty) {
+          throw const ApiException(422, kWifeHasChildren, fieldErrors: {'marriage': [kWifeHasChildren]});
+        }
+        return false;
       case OpKind.mergePerson:
         adminOnly('غير مصرح لك بهذا الإجراء.');
         final target = op.fields['target_id'] as int;
@@ -1169,6 +1181,8 @@ class FamilyStore extends ChangeNotifier {
       case OpKind.deletePerson:
         final known = [for (final id in (f['known'] as List).cast<int>()) if (!isLocalId(id)) id];
         return _Answer(message: await repo.deletePerson(op.id, known: known, key: key));
+      case OpKind.deleteMarriage:
+        return _Answer(message: await repo.deleteMarriage(op.id, key: key));
       case OpKind.mergePerson:
         await repo.merge(op.id, f['target_id'] as int, key: key);
         return const _Answer(message: 'تم دمج السجل المكرر ونقل كافة التفرعات بنجاح.');
@@ -1264,6 +1278,7 @@ class FamilyStore extends ChangeNotifier {
   /// the same decision from someone else.
   static bool _alreadyDone(PendingOp op, ApiException e) => switch (op.kind) {
     OpKind.deletePerson ||
+    OpKind.deleteMarriage ||
     OpKind.deleteEvent ||
     OpKind.deleteImage ||
     OpKind.deleteDocument ||
@@ -1708,6 +1723,34 @@ class FamilyStore extends ChangeNotifier {
       return StoreResult(true, n == 1 ? 'تم حذف الاسم وكل بياناته.' : 'تم حذف الاسم وذريته ($n) وكل بياناتهم.');
     }
     return _do(() => _submit(OpKind.deletePerson, id: id, fields: {'known': branch.toList()}));
+  }
+
+  /// Whether deleting [m] takes her own record with her.
+  bool wifeRecordGoes(Marriage m) => m.wifeId != null && _view.lonelyWife(m.wifeId!, m.id);
+
+  /// Deletes the wife [m], who has no children (super admin; owner,
+  /// 2026-12-26: «اجعل الحذف للزوجة الغير مرتبطة بابناء فقط»). Her own record
+  /// goes with her when it was hers alone (FamilyView.lonelyWife). One added
+  /// here and never sent is simply not sent, with such a record.
+  Future<StoreResult> deleteWife(Marriage m) async {
+    const done = 'تم حذف الزوجة.';
+    final id = _aliases[m.id] ?? m.id;
+    final wifeId = m.wifeId == null ? null : _aliases[m.wifeId] ?? m.wifeId;
+    final creation = _outbox.creationOf(id);
+    if (creation != null && !creation.attempted && creation.kind == OpKind.addMarriage) {
+      if (role != AppRole.superAdmin) return const StoreResult(false, kWifeDeleteAdminOnly);
+      if (genealogy.marriageById(id) case final shown? when genealogy.childrenOfMarriage(shown).isNotEmpty) {
+        return const StoreResult(false, kWifeHasChildren);
+      }
+      final lonely = wifeId != null && _view.lonelyWife(wifeId, id);
+      await discardUnsent(creation.key);
+      final record = lonely ? _outbox.creationOf(wifeId) : null;
+      if (record != null && !record.attempted && record.kind == OpKind.createPerson) {
+        await discardUnsent(record.key);
+      }
+      return const StoreResult(true, done);
+    }
+    return _do(() => _submit(OpKind.deleteMarriage, id: id, fields: {'wife_name': m.wifeName, 'wife_id': ?wifeId}));
   }
 
   /// Folds [duplicateId] into [targetId]. Super admin only.

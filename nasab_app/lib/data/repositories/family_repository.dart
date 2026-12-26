@@ -411,6 +411,10 @@ abstract class FamilyRepository {
   /// A member only proposes `wife_name`.
   Future<MarriageWrite> updateMarriage(int id, Map<String, dynamic> fields, int version, {String? key});
 
+  /// Deletes a wife with no children (super admin), with her own record when
+  /// it was hers alone; answers the server's message.
+  Future<String> deleteMarriage(int id, {String? key});
+
   /// Creates a father above [childId] (who has none) and links them.
   Future<WriteResult> addFatherOf(int childId, String name, {String? nickname, String? key});
 

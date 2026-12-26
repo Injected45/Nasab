@@ -323,6 +323,13 @@ Measured on the real tree (2026-12-19); `test/smooth_test.dart` pins it.
   - Lineage (`LineageService`, `Genealogy`) follows the father, or else the mother, so supervisor branches include such children.
 - **Wife links:** `marriages.wife_id` links a wife who has her own person record. Imported, exported, returned by the API and re-pointed on merge.
 - **A wife from outside the family:** `marriages.wife_info` keeps what is known of her (four-part name, tribe, anything else) as one text while she has no person record. When she gets one (`FamilyStore.createWifeRecord`), the text moves into its `bio` and the column is emptied, so it has one home at a time. It shows in the family editor, never on cards or in tree boxes.
+- **Deleting a wife (owner, 2026-12-26):** «اجعل الحذف للزوجة الغير مرتبطة بابناء فقط».
+  - It is for a super admin only, and only for a wife with no children. «حذف الزوجة» (🗑) sits beside ✎ in her section of «تعديل الأسرة» and shows only then.
+  - The server call is `DELETE /marriages/{id}` (`MarriageWriter::delete`). It refuses with `DELETE_ADMIN_ONLY` (403), and with `HAS_CHILDREN` (422) while any person has her `marriage_id`.
+  - The marriage is soft-deleted and reaches devices through `deleted.marriages`.
+  - Her own record goes with her when it was hers alone, because left behind it would stand as the first name of a line. "Alone" means: no father, no mother, no other marriage, and nobody whose parent she is. A daughter of the family keeps hers. `FamilyView.lonelyWife` is the app's twin of this rule.
+  - Pending requests about her are rejected with «حُذفت الزوجة من الشجرة.».
+  - In the app this is `OpKind.deleteMarriage` (`FamilyStore.deleteWife`). A wife added on the device and never sent is simply dropped, together with such a record.
 - **`persons.stage`:** documentation stage 1–5, used by the app's stage views. The source data uses 1 (Prophet's lineage), 2 (Ashraf line to برعاص) and 5 (local families).
 - **Seed data:**
   - Real data: `backend/database/data/prophet_family.json`, about 250 persons and 80 generations deep. UI that recurses per generation breaks on it; the full-tree view is a flat list for that reason.
