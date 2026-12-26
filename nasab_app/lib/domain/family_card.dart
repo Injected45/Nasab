@@ -10,6 +10,11 @@ import 'genealogy.dart';
 bool isFamilyDaughter(Person? p) =>
     p != null && p.gender == Gender.female && (p.fatherId != null || p.motherId != null);
 
+/// A wife from outside the family, tapped on a card: her marriage, her record
+/// when she has one, and the name the card gave her. What is written about her
+/// opens in a screen of its own (owner, 2026-12-26).
+typedef WifeRef = ({Marriage? marriage, Person? record, String name});
+
 /// One wife (or husband, when the chosen person is a woman) with the children
 /// of that marriage, split into sons and daughters. [spouseName] is null for
 /// the children not recorded under any marriage.
@@ -161,11 +166,14 @@ abstract final class CardNasab {
 /// and sisters). [partnerName] stands beside: the other parent of the next
 /// person on the line (his mother beside his father; علي beside فاطمة).
 class AncestryLevel {
-  const AncestryLevel({required this.person, required this.siblings, this.partner, this.partnerName});
+  const AncestryLevel({required this.person, required this.siblings, this.partner, this.partnerName, this.partnerMarriage});
   final Person person;
   final List<Person> siblings;
   final Person? partner;
   final String? partnerName;
+
+  /// The marriage his mother stands in, beside his father.
+  final Marriage? partnerMarriage;
 
   /// His mother is a daughter of the family ([isFamilyDaughter]).
   bool get partnerFromFamily => isFamilyDaughter(partner);
@@ -255,6 +263,7 @@ class AncestryCard {
       // Beside him: the other parent of the next one on the line.
       Person? partner;
       String? partnerName;
+      Marriage? partnerMarriage;
       if (n + 1 < line.length) {
         final next = line[n + 1];
         final marriage = g.marriageById(next.marriageId);
@@ -267,10 +276,17 @@ class AncestryCard {
           // name is the full one («كاملة يونس فضيل …»).
           partner = g.motherOf(next);
           partnerName = marriage?.wifeName ?? partner?.firstName;
+          partnerMarriage = marriage;
         }
         if ((partnerName ?? '').isEmpty) partnerName = null;
       }
-      levels.add(AncestryLevel(person: x, siblings: siblings, partner: partner, partnerName: partnerName));
+      levels.add(AncestryLevel(
+        person: x,
+        siblings: siblings,
+        partner: partner,
+        partnerName: partnerName,
+        partnerMarriage: partnerMarriage,
+      ));
     }
     return AncestryCard(main: p, levels: levels, toProphet: toProphet);
   }

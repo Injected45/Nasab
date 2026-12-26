@@ -53,7 +53,8 @@ class Marriage {
 
   /// What is written about a wife from outside the family who has no record of
   /// her own: her four-part name, her tribe. With a record it is the record's
-  /// biography. Never shown on the tree's boxes or the cards.
+  /// biography. Never on the tree's boxes or the card images; a tap on her box
+  /// on a card opens it in a screen of its own (WifeInfoScreen, owner 2026-12-26).
   final String? wifeInfo;
 
   /// [wifeInfo] from what the new-wife dialog asks for; null when all is empty.

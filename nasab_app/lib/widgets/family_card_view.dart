@@ -15,13 +15,26 @@ part 'kinship_card_view.dart';
 /// (440 × 956 points; 1320 × 2868 pixels at ×3). The size is fixed and the
 /// phone's font setting is ignored, so the image is the same on every device.
 class FamilyCardView extends StatelessWidget {
-  const FamilyCardView({super.key, required this.card, required this.genealogy, this.height = 956, this.onOpen});
+  const FamilyCardView({
+    super.key,
+    required this.card,
+    required this.genealogy,
+    this.height = 956,
+    this.onOpen,
+    this.onWife,
+  });
 
   final FamilyCard card;
   final Genealogy genealogy;
 
   /// Called when a name on the card is tapped (on screen; never in the image).
+  /// A wife who is a daughter of the family hands over her father, so that her
+  /// own family opens (owner, 2026-12-26).
   final ValueChanged<Person>? onOpen;
+
+  /// Called when a wife from outside the family is tapped: what is written
+  /// about her (owner, 2026-12-26).
+  final ValueChanged<WifeRef>? onWife;
 
   /// The card's height for its fixed width of 440. The shared image is always
   /// [size] (1320 × 2868); on screen the card takes the phone's proportions so
@@ -39,15 +52,16 @@ class FamilyCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _Sheet(height: height, onOpen: onOpen, child: _Card(card: card, g: genealogy, height: height));
+      _Sheet(height: height, onOpen: onOpen, onWife: onWife, child: _Card(card: card, g: genealogy, height: height));
 }
 
 /// What every card is drawn on: the fixed width, right to left, the cards'
 /// font, and no effect of the phone's font setting.
 class _Sheet extends StatelessWidget {
-  const _Sheet({required this.height, required this.onOpen, required this.child});
+  const _Sheet({required this.height, required this.onOpen, this.onWife, required this.child});
   final double height;
   final ValueChanged<Person>? onOpen;
+  final ValueChanged<WifeRef>? onWife;
   final Widget child;
 
   @override
@@ -62,7 +76,7 @@ class _Sheet extends StatelessWidget {
           child: SizedBox(
             width: FamilyCardView.size.width,
             height: height,
-            child: _OpenScope(onOpen: onOpen, child: child),
+            child: _OpenScope(onOpen: onOpen, onWife: onWife, child: child),
           ),
         ),
       ),
@@ -74,7 +88,14 @@ class _Sheet extends StatelessWidget {
 /// برعاص down to him, each generation with its brothers, his mother beside
 /// his father. Same frame, size and sharing as [FamilyCardView].
 class AncestryCardView extends StatelessWidget {
-  const AncestryCardView({super.key, required this.card, required this.genealogy, this.height = 956, this.onOpen});
+  const AncestryCardView({
+    super.key,
+    required this.card,
+    required this.genealogy,
+    this.height = 956,
+    this.onOpen,
+    this.onWife,
+  });
 
   final AncestryCard card;
   final Genealogy genealogy;
@@ -83,19 +104,27 @@ class AncestryCardView extends StatelessWidget {
   /// Called when a name on the card is tapped (see [FamilyCardView.onOpen]).
   final ValueChanged<Person>? onOpen;
 
+  /// See [FamilyCardView.onWife].
+  final ValueChanged<WifeRef>? onWife;
+
   @override
-  Widget build(BuildContext context) =>
-      _Sheet(height: height, onOpen: onOpen, child: _AncestryCard(card: card, g: genealogy, height: height));
+  Widget build(BuildContext context) => _Sheet(
+    height: height,
+    onOpen: onOpen,
+    onWife: onWife,
+    child: _AncestryCard(card: card, g: genealogy, height: height),
+  );
 }
 
 /// Who a tapped name is handed to (owner, 2026-12-10: «أفتح بطاقة أي شخص من
 /// داخل البطاقة … وأتحرك بين البطاقات وبين الأسر بدون الخروج»).
 class _OpenScope extends InheritedWidget {
-  const _OpenScope({required this.onOpen, required super.child});
+  const _OpenScope({required this.onOpen, this.onWife, required super.child});
   final ValueChanged<Person>? onOpen;
+  final ValueChanged<WifeRef>? onWife;
 
   @override
-  bool updateShouldNotify(_OpenScope old) => old.onOpen != onOpen;
+  bool updateShouldNotify(_OpenScope old) => old.onOpen != onOpen || old.onWife != onWife;
 }
 
 // ---------------------------------------------------------------------------
@@ -270,7 +299,8 @@ class _FittedTree extends StatelessWidget {
         }
       }
       var layout = chosen!;
-      final open = context.dependOnInheritedWidgetOfExactType<_OpenScope>()?.onOpen;
+      final scope = context.dependOnInheritedWidgetOfExactType<_OpenScope>();
+      final open = scope?.onOpen, onWife = scope?.onWife;
       // How much of the room a tree should fill before it stops spreading.
       const fill = 0.82;
       final across = math.min(1.0, box.maxWidth / layout.w);
@@ -297,14 +327,21 @@ class _FittedTree extends StatelessWidget {
               for (final it in layout.items)
                 Positioned.fromRect(
                   rect: it.rect,
-                  child: open == null || it.who == null || it.who!.id == layout.self
-                      ? it.child
-                      : GestureDetector(
-                          key: ValueKey('card-open-${it.who!.id}'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => open(it.who!),
-                          child: it.child,
-                        ),
+                  child: switch (it) {
+                    _Placed(wife: final WifeRef wife) when onWife != null => GestureDetector(
+                      key: ValueKey('card-wife-${wife.marriage?.id ?? 'p${wife.record?.id}'}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onWife(wife),
+                      child: it.child,
+                    ),
+                    _Placed(who: final Person who) when open != null && who.id != layout.self => GestureDetector(
+                      key: ValueKey('card-open-${who.id}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => open(who),
+                      child: it.child,
+                    ),
+                    _ => it.child,
+                  },
                 ),
             ],
           ),
@@ -978,12 +1015,16 @@ class _GroupPill extends StatelessWidget {
 // Layout: every box gets a rectangle, and the gold links are drawn between them.
 
 class _Placed {
-  const _Placed(this.rect, this.child, this.who);
+  const _Placed(this.rect, this.child, this.who, [this.wife]);
   final Rect rect;
   final Widget child;
 
-  /// The person the box names, when he has a record (his card opens on a tap).
+  /// The person whose card opens on a tap: the one the box names, when he has
+  /// a record, or the father of a wife who is a daughter of the family.
   final Person? who;
+
+  /// A wife from outside the family: a tap shows what is written about her.
+  final WifeRef? wife;
 }
 
 class _TreeLayout {
@@ -1071,7 +1112,7 @@ class _TreeLayout {
     // Everything moves down to make room.
     for (var i = 0; i < items.length; i++) {
       final it = items[i];
-      items[i] = _Placed(it.rect.shift(Offset(0, dy)), it.child, it.who);
+      items[i] = _Placed(it.rect.shift(Offset(0, dy)), it.child, it.who, it.wife);
     }
     for (final l in lines) {
       for (var i = 0; i < l.length; i++) {
@@ -1230,16 +1271,20 @@ class _TreeLayout {
         // The other parent beside: his mother, or علي beside فاطمة.
         final mate = lv.partner;
         final mr = Rect.fromLTWH(0, y + (boxH - _chipH) / 2, sideW, _chipH);
-        _put(
-          mr,
-          _ChildChip(
-            partnerName,
-            x.gender == Gender.female ? _father : _mother,
-            deceased: mate != null && !mate.isAlive,
-            emblem: lv.partnerFromFamily,
-          ),
-          mate,
+        final chip = _ChildChip(
+          partnerName,
+          x.gender == Gender.female ? _father : _mother,
+          deceased: mate != null && !mate.isAlive,
+          emblem: lv.partnerFromFamily,
         );
+        // His mother leads where a wife on the family card does (_putSpouse).
+        if (x.gender == Gender.female) {
+          _put(mr, chip, mate);
+        } else if (lv.partnerFromFamily) {
+          _put(mr, chip, _parentOf(mate!));
+        } else {
+          items.add(_Placed(mr, chip, null, (marriage: lv.partnerMarriage, record: mate, name: partnerName)));
+        }
         lines.add([Offset(mr.right, mr.center.dy), Offset(r.left, mr.center.dy)]);
         rings.add(Offset((mr.right + r.left) / 2, mr.center.dy));
         sy = math.max(mr.bottom, r.bottom) + _chipGap;
@@ -1333,6 +1378,19 @@ class _TreeLayout {
 
   void _put(Rect r, Widget w, [Person? who]) => items.add(_Placed(r, w, who));
 
+  /// A spouse's box, and where a tap on it leads (owner, 2026-12-26): a
+  /// husband's card; for a daughter of the family, her father's, so that her
+  /// own family opens (on her card she would only stand where her husband
+  /// stood); for a wife from outside, what is written about her.
+  Person? _parentOf(Person p) => g.byId(p.fatherId) ?? g.byId(p.motherId);
+
+  void _putSpouse(Rect r, FamilyBranch b, {bool large = false}) {
+    final box = _spouseCard(b, large: large);
+    if (b.unclassified || card.mainIsFemale) return _put(r, box, b.spouse);
+    if (b.fromFamily) return _put(r, box, _parentOf(b.spouse!));
+    items.add(_Placed(r, box, null, (marriage: b.marriage, record: b.spouse, name: b.shownSpouseName ?? '')));
+  }
+
   /// One person on top (with the wife beside him when there is one), and the
   /// children below split into sons and daughters.
   void _couple() {
@@ -1346,7 +1404,7 @@ class _TreeLayout {
       final mainR = Rect.fromLTWH(width - w, 0, w, h);
       final wifeR = Rect.fromLTWH(0, 0, w, h);
       _put(mainR, _mainCard(), card.main);
-      _put(wifeR, _spouseCard(b, large: true), b.spouse);
+      _putSpouse(wifeR, b, large: true);
       lines.add([Offset(wifeR.right, h / 2), Offset(mainR.left, h / 2)]);
       rings.add(Offset(cx, h / 2));
       // The children's line leaves from the rings between husband and wife.
@@ -1382,7 +1440,7 @@ class _TreeLayout {
       final b = card.branches[i];
       if (withKids.length == 1 && b.childCount > 0) {
         final r = _spouseRect(x0, cw, top);
-        _put(r, _spouseCard(b), b.spouse);
+        _putSpouse(r, b);
         bottom = math.max(bottom, _kids(0, width, r.bottom + _drop * 1.5, Offset(r.center.dx, r.bottom), b, wide: true));
       } else {
         bottom = math.max(bottom, _block(x0, cw, top, b));
@@ -1429,7 +1487,7 @@ class _TreeLayout {
     }
     if (big != null) {
       final r = _spouseRect((width - cw) / 2, cw, math.max(yRight, yLeft));
-      _put(r, _spouseCard(big), big.spouse);
+      _putSpouse(r, big);
       lines.add([Offset(spineX, mainH), Offset(spineX, r.top)]);
       height = _kids(0, width, r.bottom + _drop * 1.5, Offset(r.center.dx, r.bottom), big, wide: true);
       return;
@@ -1446,7 +1504,7 @@ class _TreeLayout {
   /// A wife's card and her children under it; returns the bottom.
   double _block(double x0, double w, double y, FamilyBranch b) {
     final r = _spouseRect(x0, w, y);
-    _put(r, _spouseCard(b), b.spouse);
+    _putSpouse(r, b);
     if (b.childCount == 0) return r.bottom;
     return _kids(x0, w, r.bottom + _drop * 1.5, Offset(r.center.dx, r.bottom), b);
   }

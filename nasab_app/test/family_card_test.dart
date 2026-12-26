@@ -9,6 +9,7 @@ import 'package:nasab_app/models/marriage.dart';
 import 'package:nasab_app/models/person.dart';
 import 'package:nasab_app/screens/family_card_screen.dart';
 import 'package:nasab_app/screens/person_detail_screen.dart';
+import 'package:nasab_app/screens/wife_info_screen.dart';
 import 'package:nasab_app/widgets/family_card_view.dart';
 
 import 'fakes/fake_family_repository.dart';
@@ -639,6 +640,105 @@ void main() {
       expect(find.text('كاملة'), findsOneWidget);
       expect(find.byKey(const Key('family-emblem')), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+  // Owner, 2026-12-26: «عند الضغط على الزوجة من نفس العائلة فقط يحولني الى
+  // عائلتها ابوها واخوتها … اما الزوجة من خارج العائله … يعرض البطاقة بحجم
+  // الشاشه بعرض ماكتب عنها وعن سيرتها».
+  group('a tap on a wife', () {
+    Future<FamilyStore> openOn(WidgetTester tester, int id, {List<Marriage> marriages = const []}) async {
+      final t = RealTree.load();
+      final store = memoryStore(persons: t.persons, marriages: [...t.marriages, ...marriages], selectedId: id);
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(await testApp(store));
+      await tester.pumpAndSettle();
+      openFamilyCard(tester.element(find.byType(Scaffold).first), id);
+      await tester.pumpAndSettle();
+      return store;
+    }
+
+    testWidgets('a daughter of the family opens her father\'s family, her brothers and sisters', (tester) async {
+      final store = await openOn(tester, 205);
+      final gg = store.genealogy;
+      // كاملة (174), daughter of يونس (170): not her own card, where she would
+      // only stand in her husband's place.
+      expect(find.byKey(const ValueKey('card-open-174')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('card-open-170')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(2));
+      expect(find.text('أسرة ${gg.nameOf(gg.byId(170)!)}'), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-open-174')), findsOneWidget, reason: 'she is among his daughters');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a wife from outside: what is written about her, on a card the size of the screen', (tester) async {
+      final store = await openOn(tester, 205);
+      final gg = store.genealogy;
+      expect(find.byKey(const ValueKey('card-open-307')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('card-wife-135'))); // رابحة عيسى معيوف
+      await tester.pumpAndSettle();
+      expect(find.byType(WifeInfoScreen), findsOneWidget);
+      expect(find.byKey(const Key('wife-info-card')), findsOneWidget);
+      expect(tester.getSize(find.byKey(const Key('wife-info-card'))).width, greaterThan(370));
+      expect(find.text('رابحة عيسى معيوف'), findsOneWidget);
+      expect(find.text('زوجة ${gg.nameOf(gg.byId(205)!)}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen), findsOneWidget);
+    });
+
+    testWidgets('her four-part name and tribe as written in «تعديل الأسرة»; or that nothing is written yet', (tester) async {
+      await openOn(tester, 205, marriages: [
+        const Marriage(
+          id: 9001,
+          husbandId: 205,
+          wifeName: 'سعاد',
+          originType: Marriage.outsideLabel,
+          order: 9,
+          wifeInfo: 'الاسم الرباعي: سعاد علي حسن سالم\nالقبيلة: العواقير\nأم أولاده جميعاً',
+        ),
+        const Marriage(id: 9002, husbandId: 205, wifeName: 'هند', originType: Marriage.outsideLabel, order: 10),
+      ]);
+      await tester.tap(find.byKey(const ValueKey('card-wife-9001')));
+      await tester.pumpAndSettle();
+      expect(find.text('الاسم الرباعي: سعاد علي حسن سالم'), findsOneWidget);
+      expect(find.text('القبيلة: العواقير'), findsOneWidget);
+      expect(find.text('أم أولاده جميعاً'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('card-wife-9002')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('wife-info-empty')), findsOneWidget);
+    });
+
+    testWidgets('a husband on a woman\'s card still opens his own', (tester) async {
+      await openOn(tester, 174); // كاملة, wife of عبدالله (205)
+      await tester.tap(find.byKey(const ValueKey('card-open-205')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FamilyCardScreen, skipOffstage: false), findsNWidgets(2));
+    });
+
+    testWidgets('on the upward card his mother leads the same way', (tester) async {
+      final store = await openOn(tester, 216); // a child of عبدالله (205) and كاملة
+      await tester.tap(find.text('النسب إلى برعاص'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('card-open-174')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('card-open-170')));
+      await tester.pumpAndSettle();
+      final shown = tester.widget<AncestryCardView>(find.byType(AncestryCardView));
+      expect(shown.card.main.id, 170);
+      expect(store.genealogy.byId(170)!.firstName, isNotEmpty);
+    });
+
+    testWidgets('the shared image leads nowhere', (tester) async {
+      tester.view.physicalSize = const Size(1320, 2868);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, g.byId(205)!), genealogy: g)));
+      expect(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('card-')), findsNothing);
     });
   });
 }

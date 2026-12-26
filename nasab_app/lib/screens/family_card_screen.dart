@@ -14,6 +14,7 @@ import '../widgets/common.dart';
 import '../widgets/family_card_view.dart';
 import '../widgets/logo.dart';
 import 'family_edit_screen.dart';
+import 'wife_info_screen.dart';
 
 final _goldOutline = OutlinedButton.styleFrom(
   foregroundColor: AppColors.gold500,
@@ -82,6 +83,12 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
   void _open(Person p) {
     if (_busy || p.id == widget.personId) return;
     openFamilyCard(context, p.id, up: _up, bare: _bare);
+  }
+
+  /// A wife from outside the family: what is written about her, on a card
+  /// the size of the screen (owner, 2026-12-26).
+  void _wife(WifeRef wife) {
+    if (!_busy) openWifeInfo(context, wife);
   }
 
   Future<void> _chooseAlive(FamilyCard card, Genealogy g) async {
@@ -176,8 +183,8 @@ class _FamilyCardScreenState extends State<FamilyCardScreen> {
             Expanded(
               child: CardStage(
                 builder: (height) => up != null
-                    ? AncestryCardView(card: up, genealogy: g, height: height, onOpen: _open)
-                    : FamilyCardView(card: card, genealogy: g, height: height, onOpen: _open),
+                    ? AncestryCardView(card: up, genealogy: g, height: height, onOpen: _open, onWife: _wife)
+                    : FamilyCardView(card: card, genealogy: g, height: height, onOpen: _open, onWife: _wife),
               ),
             ),
             CardShareBar(button: _shareButton, busy: _busy, onShare: () => _share(card, g, up)),
