@@ -317,6 +317,7 @@ Measured on the real tree (2026-12-19); `test/smooth_test.dart` pins it.
 ### Data model notes
 - **Batn (بطن):** a `marriages` row. Children point to `father_id` and `marriage_id`, and the marriage must belong to that father.
 - **A daughter's name is written twice:** in her record and, where she is a linked wife, at the start of `marriages.wife_name` («خديجة بنت عبدالعزيز»). Correct it through `FamilyStore.renamePerson` (✎ in «تعديل الأسرة»), which changes both.
+  - On the family card and the upward card, such a wife shows by her own name alone, with the family's emblem in her medallion in place of her first letter (owner, 2026-12-26). Her whole lineage there made the box's letters tiny. The rule is `isFamilyDaughter`: her record has a father or a mother in the tree. The marriage keeps the full name, and a tap still opens her record.
 - **Another mother for a child:** only his own `marriage_id` changes (`FamilyStore.assignToMarriage`); his branch hangs on him and is never rewritten. In «تعديل الأسرة» each child has ⇄ for it, with the number of his descendants (`Genealogy.descendantCount`, the same number a deletion names). When the new mother already has an empty record of his name (`emptyCopyOf`), the super admin is asked whether to merge it into him, never the other way round: a merge does not carry the record's own fields.
 - **Parents:** fathers must be male and mothers female (validated server-side).
   - A child entered under a woman is recorded under his mother alone (`father_id` null, `mother_id` set). The app converts this before sending.

@@ -496,13 +496,13 @@ void main() {
       final line = {for (final l in a.levels) gg.nameOf(l.person)};
       final sister = a.levels.last.siblings.firstWhere((s) => !line.contains(gg.nameOf(s)));
       expect(find.text(gg.nameOf(sister)), findsWidgets);
-      expect(find.text(a.motherName!), findsOneWidget);
+      expect(find.text(a.shownMotherName!), findsOneWidget);
 
       await tester.tap(find.text('بدون تفاصيل'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text(gg.nameOf(sister)), findsNothing);
-      expect(find.text(a.motherName!), findsNothing);
+      expect(find.text(a.shownMotherName!), findsNothing);
       for (final l in a.levels.skip(1)) {
         expect(find.text(gg.nameOf(l.person)), findsWidgets, reason: 'every man on the line is named');
       }
@@ -597,6 +597,48 @@ void main() {
     testWidgets('no switch for someone outside the line of برعاص', (tester) async {
       await openCard(tester, 33); // علي بن أبي طالب
       expect(find.byKey(const Key('card-direction')), findsNothing);
+    });
+  });
+  // Owner, 2026-12-26: a wife of the family showed her whole lineage in her box,
+  // in tiny letters; her own name, with the family's emblem in the medallion.
+  group('a wife who is a daughter of the family', () {
+    testWidgets('her name alone and the emblem; a wife from outside keeps her name as written', (tester) async {
+      tester.view.physicalSize = const Size(1320, 2868);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      // عبدالله (205): رابحة عيسى معيوف (a record with no parents) and كاملة, daughter of يونس (170).
+      final card = FamilyCard.of(g, g.byId(205)!);
+      expect([for (final b in card.branches) if (!b.unclassified) (b.shownSpouseName, b.fromFamily)],
+          [('رابحة عيسى معيوف', false), ('كاملة', true)]);
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: card, genealogy: g)));
+      expect(find.text('كاملة'), findsOneWidget);
+      expect(find.text('كاملة يونس فضيل محمود الشوبكي'), findsNothing);
+      expect(find.text('رابحة عيسى معيوف'), findsOneWidget);
+      expect(find.byKey(const Key('family-emblem')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('مرزوقة on the card of صالح, and the marriage keeps her full name', (tester) async {
+      tester.view.physicalSize = const Size(1320, 2868);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: FamilyCardView(card: FamilyCard.of(g, g.byId(268)!), genealogy: g)));
+      expect(find.text('مرزوقة'), findsOneWidget);
+      expect(find.textContaining('بنت عبدالرسول'), findsNothing);
+      expect(find.byKey(const Key('family-emblem')), findsOneWidget);
+      expect(g.marriageById(132)!.wifeName, 'مرزوقة بنت عبدالرسول محمود المبروك محمود الشوبكي');
+    });
+
+    testWidgets('beside his father on the upward card, his mother the same way', (tester) async {
+      tester.view.physicalSize = const Size(1320, 3450);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final a = AncestryCard.of(g, g.byId(216)!)!; // a child of عبدالله (205) and كاملة (marriage 136)
+      expect((a.levels[a.levels.length - 2].shownPartnerName, a.levels[a.levels.length - 2].partnerFromFamily), ('كاملة', true));
+      await tester.pumpWidget(MaterialApp(home: AncestryCardView(card: a, genealogy: g)));
+      expect(find.text('كاملة'), findsOneWidget);
+      expect(find.byKey(const Key('family-emblem')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

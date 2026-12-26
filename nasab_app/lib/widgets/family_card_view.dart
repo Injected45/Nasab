@@ -702,10 +702,14 @@ String _initial(String name) {
 }
 
 class _Medallion extends StatelessWidget {
-  const _Medallion(this.text, this.tone, this.size);
+  const _Medallion(this.text, this.tone, this.size, {this.emblem = false});
   final String text;
   final _Tone tone;
   final double size;
+
+  /// The family's emblem instead of the first letter: a wife who is a
+  /// daughter of the family (owner, 2026-12-26).
+  final bool emblem;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -728,18 +732,26 @@ class _Medallion extends StatelessWidget {
           colors: [Color.lerp(tone.hi, Colors.white, 0.18)!, tone.lo],
         ),
       ),
-      child: Center(
-        child: Text(
-          _initial(text),
-          style: TextStyle(
-            fontSize: size * 0.44,
-            fontWeight: FontWeight.w700,
-            color: _goldLight,
-            height: 1.15,
-            shadows: const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))],
+      child: emblem
+          ? Padding(
+              padding: EdgeInsets.all(size * 0.04),
+              child: ClipOval(
+                key: const Key('family-emblem'),
+                child: Image.asset(NasabLogo.asset, fit: BoxFit.cover, filterQuality: FilterQuality.medium),
+              ),
+            )
+          : Center(
+            child: Text(
+              _initial(text),
+              style: TextStyle(
+                fontSize: size * 0.44,
+                fontWeight: FontWeight.w700,
+                color: _goldLight,
+                height: 1.15,
+                shadows: const [Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1))],
+              ),
+            ),
           ),
-        ),
-      ),
     ),
   );
 }
@@ -754,9 +766,13 @@ class _PersonCard extends StatelessWidget {
     this.showMedal = true,
     this.large = false,
     this.deceased = false,
+    this.emblem = false,
   });
 
   final bool showMedal;
+
+  /// The family's emblem in the medallion ([_Medallion.emblem]).
+  final bool emblem;
   final bool deceased;
 
   /// A wife standing beside her husband: as big as his card, so her name is too.
@@ -785,7 +801,7 @@ class _PersonCard extends StatelessWidget {
         child: LayoutBuilder(builder: (context, box) => Row(
           children: [
             if (showMedal) ...[
-              _Medallion(name, tone, math.min(medal, box.maxHeight)),
+              _Medallion(name, tone, math.min(medal, box.maxHeight), emblem: emblem),
               SizedBox(width: big ? 10 : 7),
             ],
             Expanded(
@@ -840,8 +856,11 @@ class _PersonCard extends StatelessWidget {
 
 /// A child: a small raised capsule with a medallion and the name.
 class _ChildChip extends StatelessWidget {
-  const _ChildChip(this.name, this.tone, {this.deceased = false, this.medal});
+  const _ChildChip(this.name, this.tone, {this.deceased = false, this.medal, this.emblem = false});
   final String name;
+
+  /// The family's emblem in the medallion ([_Medallion.emblem]).
+  final bool emblem;
 
   /// The name whose first letter the medallion shows, when [name] begins
   /// with something else («والده محمود»).
@@ -871,7 +890,7 @@ class _ChildChip extends StatelessWidget {
           child: Row(
             children: [
               if (medal) ...[
-                _Medallion(this.medal ?? name, tone, math.min(h - 8, c.maxWidth * 0.27)),
+                _Medallion(this.medal ?? name, tone, math.min(h - 8, c.maxWidth * 0.27), emblem: emblem),
                 const SizedBox(width: 5),
               ],
               Expanded(
@@ -1206,7 +1225,7 @@ class _TreeLayout {
 
       var sy = y;
       double? joinY; // where the side group meets the line
-      final partnerName = lv.partnerName;
+      final partnerName = lv.shownPartnerName;
       if (partnerName != null) {
         // The other parent beside: his mother, or علي beside فاطمة.
         final mate = lv.partner;
@@ -1217,6 +1236,7 @@ class _TreeLayout {
             partnerName,
             x.gender == Gender.female ? _father : _mother,
             deceased: mate != null && !mate.isAlive,
+            emblem: lv.partnerFromFamily,
           ),
           mate,
         );
@@ -1304,9 +1324,10 @@ class _TreeLayout {
       large: large,
       tone: _spouseTone,
       role: role,
-      name: b.spouseName!.isEmpty ? '—' : b.spouseName!,
+      name: b.shownSpouseName!.isEmpty ? '—' : b.shownSpouseName!,
       // Only a spouse with her own record has a known life status.
       deceased: b.spouse != null && !b.spouse!.isAlive,
+      emblem: b.fromFamily,
     );
   }
 

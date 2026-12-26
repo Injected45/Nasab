@@ -2,6 +2,14 @@ import '../models/marriage.dart';
 import '../models/person.dart';
 import 'genealogy.dart';
 
+/// A wife who is a daughter of the family: her own record hangs in the tree.
+/// The card shows her by her own name, with the family's emblem in its
+/// medallion (owner, 2026-12-26): the name written in the marriage carries her
+/// whole lineage («مرزوقة بنت عبدالرسول محمود المبروك محمود الشوبكي») and made
+/// the box's letters tiny. A tap on her box still opens her record.
+bool isFamilyDaughter(Person? p) =>
+    p != null && p.gender == Gender.female && (p.fatherId != null || p.motherId != null);
+
 /// One wife (or husband, when the chosen person is a woman) with the children
 /// of that marriage, split into sons and daughters. [spouseName] is null for
 /// the children not recorded under any marriage.
@@ -24,6 +32,12 @@ class FamilyBranch {
 
   bool get unclassified => spouseName == null;
   int get childCount => sons.length + daughters.length;
+
+  /// A wife who is a daughter of the family ([isFamilyDaughter]).
+  bool get fromFamily => isFamilyDaughter(spouse);
+
+  /// The name the card shows: hers alone for a daughter of the family.
+  String? get shownSpouseName => fromFamily ? spouse!.firstName : spouseName;
 }
 
 /// The first generation of one person, as the family card draws it: the person,
@@ -152,6 +166,12 @@ class AncestryLevel {
   final List<Person> siblings;
   final Person? partner;
   final String? partnerName;
+
+  /// His mother is a daughter of the family ([isFamilyDaughter]).
+  bool get partnerFromFamily => isFamilyDaughter(partner);
+
+  /// The name the card shows beside him: hers alone for a daughter of the family.
+  String? get shownPartnerName => partnerName == null || !partnerFromFamily ? partnerName : partner!.firstName;
 }
 
 /// The upward card (owner, 2026-12-10: «بطاقة لأعلى … من والده وأمه وإخوته
@@ -188,6 +208,9 @@ class AncestryCard {
   /// the tree has one, else the name of the marriage he was born of).
   Person? get mother => _parentRow?.partner;
   String? get motherName => _parentRow?.partnerName;
+
+  /// How the card names her: her own name alone when she is a daughter of the family.
+  String? get shownMotherName => _parentRow?.shownPartnerName;
 
   int get generations => levels.length - 1;
 
